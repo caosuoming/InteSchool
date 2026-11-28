@@ -357,13 +357,15 @@ export function buildGradeTotalScoreSegmentReport(
       if (expectedFullCount > 0 && (fullAttended.length < expectedFullCount
         || !requiredFullCore.every((subject) => fullAttended.includes(subject)))) return [];
       const totalTemplate = { ...effectiveTemplate, subjects: rankedSubjects };
+      const total = gradeTemplateTotal(record, totalTemplate);
+      if (total === null || !Number.isFinite(total)) return [];
       const selected = inferStatisticSubjectsFromSelections(rankedSubjects, [
         record.subjectSelection || studentSelections.get(record.studentId) || "",
       ]);
       const required = selected?.length ? [...new Set([...requiredCoreSubjects, ...selected])] : null;
       if (required && required.length >= expectedSubjectCount) {
         return hasCompleteTotal(record, required, effectiveTemplate.scoreMode)
-          ? [gradeTemplateTotal(record, totalTemplate)] : [];
+          ? [total] : [];
       }
       const modeScores = effectiveTemplate.scoreMode === "raw" ? record.scores : record.assignedScores;
       const attended = rankedSubjects.filter((subject) =>
@@ -372,7 +374,7 @@ export function buildGradeTotalScoreSegmentReport(
       );
       return requiredCoreSubjects.every((subject) => attended.includes(subject))
         && attended.length >= expectedSubjectCount
-        ? [gradeTemplateTotal(record, totalTemplate)] : [];
+        ? [total] : [];
     }),
   ]));
   const unifiedClassIds = new Set(classes

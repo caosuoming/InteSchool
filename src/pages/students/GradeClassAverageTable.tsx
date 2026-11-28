@@ -45,6 +45,7 @@ interface GradeClassAverageTableProps {
   template: GradeStatisticsTemplate;
   context: GradeImportContext;
   onChange: (settings: GradeExamSettings) => void;
+  onAutoSave?: (settings: GradeExamSettings) => void | Promise<void>;
 }
 
 function displayScore(
@@ -61,6 +62,7 @@ export function GradeClassAverageTable({
   template,
   context,
   onChange,
+  onAutoSave,
 }: GradeClassAverageTableProps) {
   const [adjusting, setAdjusting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -105,12 +107,14 @@ export function GradeClassAverageTable({
         ])),
       },
     };
-    onChange({
+    const nextSettings = {
       ...settings,
       templates: settings.templates.map((item) => item.id === effectiveTemplate.id
         ? { ...item, classAverageOptions: nextOptions }
         : item),
-    });
+    };
+    onChange(nextSettings);
+    if (patch.customDifferences !== undefined) void onAutoSave?.(nextSettings);
   };
 
   const updateCustomTotals = (totals: GradeCustomTotalScore[]) => updateOptions({ customTotals: totals });

@@ -473,6 +473,11 @@ describe("grade statistics", () => {
         "class-1": { 数学: "both", 不存在学科: "raw" },
         "removed-class": { 数学: "assigned" },
       },
+      customDifferences: [
+        { id: "diff-1", classIds: ["class-2", "class-1", "removed-class", "class-1"], afterClassId: "class-2" },
+        { id: "diff-2", classIds: ["class-1", "class-2"], afterClassId: "removed-class" },
+        { id: "bad", classIds: ["class-1", "removed-class"], afterClassId: null },
+      ],
       totalScoreMode: "raw",
       showTeacherRows: false,
     };
@@ -491,6 +496,10 @@ describe("grade statistics", () => {
       showTeacherRows: false,
     });
     expect(options?.reportDate).toBeUndefined();
+    expect(options?.customDifferences).toEqual([
+      { id: "diff-1", classIds: ["class-2", "class-1"], afterClassId: "class-2" },
+      { id: "diff-2", classIds: ["class-1", "class-2"], afterClassId: null },
+    ]);
   });
 
   it("preserves valid separate ranking standards when normalizing grade settings", () => {
