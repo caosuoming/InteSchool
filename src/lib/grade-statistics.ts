@@ -350,6 +350,17 @@ function normalizeClassAverageOptions(
       totals.push({ id, name, subjects, scoreMode: value.scoreMode === "raw" ? "raw" : "assigned" });
       return totals;
     }, []),
+    customDifferences: (Array.isArray(options.customDifferences) ? options.customDifferences : []).slice(0, 12)
+      .reduce<NonNullable<GradeClassAverageOptions["customDifferences"]>>((items, value) => {
+        if (!value || typeof value.id !== "string" || !Array.isArray(value.classIds)) return items;
+        const id = value.id.trim().slice(0, 64);
+        const classIds = unique(value.classIds.filter((classId): classId is string =>
+          typeof classId === "string" && classSet.has(classId)));
+        if (!id || classIds.length < 2 || items.some((item) => item.id === id)) return items;
+        items.push({ id, classIds, afterClassId: typeof value.afterClassId === "string"
+          && classSet.has(value.afterClassId) ? value.afterClassId : null });
+        return items;
+      }, []),
     scoreColumnOrder: unique(options.scoreColumnOrder || []).filter((key) => key === "total"
       || (key.startsWith("subject:") && subjectSet.has(key.slice(8)))
       || (key.startsWith("custom:") && (options.customTotals || []).some((total) => total.id === key.slice(7)))),

@@ -12,8 +12,7 @@ export function gradeCustomTotals(template: GradeStatisticsTemplate | undefined,
 
 /** A missing required subject is a missing total, never an implicit zero. */
 export function gradeCustomTotal(record: GradeScoreRecord, total: GradeCustomTotalScore): number | null {
-  if (record.includeInStatistics === false || record.rawTotal === null || (total.scoreMode === "assigned" && record.assignedTotal === null)
-    || total.subjects.length === 0) return null;
+  if (record.includeInStatistics === false || total.subjects.length === 0) return null;
   const scores = total.scoreMode === "raw" ? record.scores : record.assignedScores;
   const values = total.subjects.map((subject) => {
     const raw = record.scores[subject];

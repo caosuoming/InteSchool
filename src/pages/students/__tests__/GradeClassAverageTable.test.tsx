@@ -128,10 +128,11 @@ const context: GradeImportContext = {
 describe("GradeClassAverageTable", () => {
   it("adds, positions, updates and removes multiple configurable class differences", async () => {
     const user = userEvent.setup();
+    const onAutoSave = vi.fn();
     function Harness() {
       const [settings, setSettings] = useState(exam.settings);
       return <GradeClassAverageTable exam={exam} settings={settings}
-        template={template} context={context} onChange={setSettings} />;
+        template={template} context={context} onChange={setSettings} onAutoSave={onAutoSave} />;
     }
     render(<Harness />);
     await user.click(screen.getByRole("button", { name: "调整表格" }));
@@ -152,6 +153,8 @@ describe("GradeClassAverageTable", () => {
     expect(screen.getByRole("checkbox", { name: "个性化分差2选择高三(1)班" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "删除个性化分差1" }));
     expect(screen.getAllByTestId("custom-class-difference-row")).toHaveLength(1);
+    expect(onAutoSave).toHaveBeenCalledTimes(4);
+    expect(onAutoSave.mock.lastCall?.[0].templates.find((item: { kind: string }) => item.kind === "classAverage")?.classAverageOptions?.customDifferences).toHaveLength(1);
   });
 
   it("shows the separately ranked class note beside the school-wide mean", () => {

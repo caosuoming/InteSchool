@@ -29,6 +29,7 @@ vi.mock("@/services/grade", () => ({
     getCohortSettings: vi.fn(),
     listExams: vi.fn(),
     saveExamStatistics: vi.fn(),
+    saveCohortSettings: vi.fn(),
   },
 }));
 
@@ -165,12 +166,19 @@ describe("MyExamsPage", () => {
     const frozen: GradeExam = { ...exam, statisticsSavedAt: "2026-10-19T09:00:00Z" };
     vi.mocked(gradeService.listExams).mockResolvedValue([exam]);
     vi.mocked(gradeService.saveExamStatistics).mockResolvedValue(frozen);
+    vi.mocked(gradeService.saveCohortSettings).mockImplementation(async (schoolId, teacherId, cohortKey, subjects, settings) => ({
+      id: "cohort-settings", schoolId, cohortKey, cohortLabel: cohort.label, subjects, settings,
+      updatedBy: teacherId, createdAt: exam.createdAt, updatedAt: exam.updatedAt,
+    }));
     render(<MemoryRouter initialEntries={["/my-exams/grades"]}><MyExamsPage section="grades" /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "保存本次成绩统计" }));
     await waitFor(() => expect(gradeService.saveExamStatistics).toHaveBeenCalledWith(
       "exam-1138", expect.objectContaining({ classSubjects: [] }),
       expect.objectContaining({ comparisonExamIds: [] }),
     ));
+    expect(gradeService.saveCohortSettings).toHaveBeenCalledWith(
+      "school-1", "teacher-1", "grad-2026", expect.any(Array), expect.objectContaining({ templates: expect.any(Array) }),
+    );
     expect(await screen.findByText(/已独立保存：/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "配置编辑范围" })).toHaveValue("exam");
     expect(screen.getByRole("button", { name: "保存同届配置以复用" })).toBeDisabled();

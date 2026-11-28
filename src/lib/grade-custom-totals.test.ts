@@ -40,7 +40,7 @@ const exam: GradeExam = {
     record("s1", "c1", 120, 80, 90),
     record("s2", "c1", 105, 85, 96),
     record("s3", "c2", 125, 75, 90),
-    record("s4", "c2", null, 70, 85),
+    { ...record("s4", "c2", null, 70, 85), rawTotal: null, assignedTotal: null },
     { ...record("s5", "c2", 150, 100, 100), includeInStatistics: false },
   ],
   settings: {
@@ -107,6 +107,10 @@ describe("multiple custom totals across statistics tables", () => {
       ["s1", 1, 200], ["s3", 1, 200],
     ]);
     expect(buildGradeTotalScoreRankingReport(exam, segment, context, average, assigned).tables[0].rows[0].score).toBe(96);
+    const standard = buildGradeTotalScoreSegmentReport(exam, segment, context, average);
+    expect(standard.summaryRows.find((row) => row.key === "attendedCount")?.values.c2).toBe(1);
+    const customized = buildGradeTotalScoreSegmentReport(exam, segment, context, average, exam.settings, assigned);
+    expect(customized.summaryRows.find((row) => row.key === "attendedCount")?.values.c2).toBe(2);
   });
 
   it("exposes selectable total and rank fields in table six", () => {

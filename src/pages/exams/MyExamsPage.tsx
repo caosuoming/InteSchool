@@ -474,14 +474,17 @@ function GradePreprocessing({
     setSaving(true);
     try {
       await autoSaveQueue.current;
+      const saved = await gradeService.saveCohortSettings(schoolId, teacherId, cohortKey, subjects, draft);
+      setRecord(saved);
+      setCohortDraft(structuredClone(saved.settings));
       await saveExamStatistics(selectedExam, draft, classStatisticsOptions);
-      toast.success("本次成绩统计配置已保存", "任课教师、排名、赋分与表格配置已独立保存，不受同届配置修改影响");
+      toast.success("本次成绩统计配置已保存", "本次配置已独立保存，并更新同届复用配置");
     } catch (error) {
       toast.error("保存本次成绩统计失败", error instanceof Error ? error.message : undefined);
     } finally {
       setSaving(false);
     }
-  }, [selectedExam, draft, canEditSelected, classStatisticsOptions, saveExamStatistics]);
+  }, [selectedExam, draft, canEditSelected, classStatisticsOptions, saveExamStatistics, schoolId, teacherId, cohortKey, subjects]);
 
   const saveTeacherImport = useCallback(async (nextDraft: GradeExamSettings): Promise<GradeExamSettings> => {
     if (!cohortKey || readOnly || selectedExam?.publication) return draft ? structuredClone(draft) : nextDraft;
@@ -523,6 +526,25 @@ function GradePreprocessing({
     });
     return autoSaveQueue.current;
   }, [cohortKey, classStatisticsOptions, readOnly, schoolId, selectedExam, subjects, teacherId, useExamSettings, saveExamStatistics]);
+
+  const autoSaveClassAverageSettings = useCallback((nextDraft: GradeExamSettings) => {
+    if (!cohortKey || readOnly || selectedExam?.publication) return Promise.resolve();
+    autoSaveQueue.current = autoSaveQueue.current.then(async () => {
+      try {
+        const saved = await gradeService.saveCohortSettings(
+          schoolId, teacherId, cohortKey, subjects, nextDraft,
+        );
+        setRecord(saved);
+        if (useExamSettings && selectedExam) {
+          const updated = await gradeService.saveExamStatistics(selectedExam.id, nextDraft, classStatisticsOptions);
+          handleExamUpdated(updated);
+        }
+      } catch (error) {
+        toast.error("个性化分差自动保存失败", error instanceof Error ? error.message : undefined);
+      }
+    });
+    return autoSaveQueue.current;
+  }, [cohortKey, readOnly, selectedExam, schoolId, teacherId, subjects, useExamSettings, classStatisticsOptions, handleExamUpdated]);
 
   const downloadTablesOneToFive = useCallback(async () => {
     if (!selectedExam || !classAverageTemplate || !totalScoreSegmentTemplate) {
@@ -785,6 +807,7 @@ function GradePreprocessing({
                 template={classAverageTemplate}
                 context={context}
                 onChange={readOnly || Boolean(selectedExam?.publication) ? () => {} : setDraft}
+                onAutoSave={readOnly || selectedExam?.publication ? undefined : autoSaveClassAverageSettings}
               />
             )}
             {selectedExam && totalScoreSegmentTemplate && (

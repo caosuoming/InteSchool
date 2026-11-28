@@ -524,6 +524,15 @@ describe("buildGradeTotalScoreSegmentReport", () => {
     expect(report.summaryRows.find((row) => row.key === "firstTierRate")?.values.__total__).toBe("100.0%");
   });
 
+  it("does not count a missing standard total even when enough alternative subject scores exist", () => {
+    const report = buildGradeTotalScoreSegmentReport({
+      ...exam,
+      records: [{ ...exam.records[0], rawTotal: null, assignedTotal: null }, ...exam.records.slice(1)],
+    }, template, context, classAverageTemplate);
+    expect(report.summaryRows.find((row) => row.key === "attendedCount")?.values["class-1"]).toBe(1);
+    expect(report.validTotalCounts.__total__).toBe(3);
+  });
+
   it("does not display a rate when every student has an incomplete total", () => {
     const report = buildGradeTotalScoreSegmentReport(
       { ...exam, records: exam.records.map((record) => ({
