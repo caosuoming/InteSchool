@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ResourceCover } from "../ResourceCover";
-import { buildWebpageCoverDocument } from "@/lib/webpage-cover";
+import { buildWebpageCoverDocument, buildDynamicWebpageCoverDocument, readWebpageCoverSnapshot } from "@/lib/webpage-cover";
 
 describe("resource covers", () => {
   it("uses a custom cover and allows restoring the default", async () => {
@@ -28,4 +28,15 @@ describe("resource covers", () => {
     expect(result).not.toContain("https://example.org");
     expect(result).toContain("default-src 'none'");
   });
+
+  it("restricts dynamic initialization to inline scripts and validates snapshot messages", () => {
+    const result = buildDynamicWebpageCoverDocument('<script src="https://example.org/evil.js"></script><script>document.body.textContent="Ready"</script><iframe src="https://example.org"></iframe>');
+    expect(result).toContain("document.body.textContent");
+    expect(result).toContain("script-src 'unsafe-inline'");
+    expect(result).toContain("default-src 'none'");
+    expect(result).not.toContain("https://example.org");
+    expect(readWebpageCoverSnapshot({ kind: "inteschool-webpage-cover", markup: "<b>Ready</b>" })).toBe("<b>Ready</b>");
+    expect(readWebpageCoverSnapshot({ kind: "unknown", markup: "<b>Ready</b>" })).toBeUndefined();
+  });
+
 });

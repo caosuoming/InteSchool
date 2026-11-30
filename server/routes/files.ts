@@ -19,6 +19,7 @@ import { extractPptxImage } from "../lib/pptx-assets.js";
 import { convertMathTypeDocxToOmml, probeMathTypeRuntime } from "../lib/mathtype-docx.js";
 import { createAsyncLimiter } from "../lib/async-limiter.js";
 import { withReadOnlyState, withSerializedState } from "../rpc.js";
+import { buildDynamicWebpageCoverDocument } from "../../src/lib/webpage-cover.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
 
 function buildSections(text: string): Array<{
@@ -460,6 +461,25 @@ export async function registerFileRoutes(
     reply.header("Cache-Control", "private, max-age=31536000, immutable");
     reply.header("X-Content-Type-Options", "nosniff");
     return reply.send(image.data);
+  });
+
+  // This is a separate sandboxed document rather than srcdoc, which inherits
+  // the application's script-src policy and cannot run inline initialization.
+  app.get("/api/files/:id/cover-document", async (request, reply) => {
+    const teacher = await authenticatedTeacherForFileRequest(store, request);
+    const id = (request.params as { id: string }).id;
+    const file = await store.getFile(id);
+    if (!file) return reply.code(404).send({ error: "文件不存在" });
+    if (!canReadFile(store, teacher, file)) return reply.code(403).send({ error: "无权访问该文件" });
+    if (![".html", ".htm"].includes(extname(file.originalName).toLowerCase()) || file.size > 5 * 1024 * 1024) {
+      return reply.code(400).send({ error: "不支持此网页封面" });
+    }
+    const markup = await readFile(join(config.uploadsDir, file.storageName), "utf8");
+    return reply.type("text/html; charset=utf-8")
+      .header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Cache-Control", "private, no-store")
+      .send(buildDynamicWebpageCoverDocument(markup));
   });
 
   app.get("/api/files/:id", async (request, reply) => {

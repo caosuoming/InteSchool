@@ -59,6 +59,12 @@ describe("PPTX slide parser", () => {
   });
 
 
+  it("extracts only the first page for resource covers", async () => {
+    const slides = await extractPptxSlideOutlines(await fakePptx(), { maxSlides: 1 });
+    expect(slides).toHaveLength(1);
+    expect(slides[0].title).toBe("第一页");
+  });
+
   it("preserves PPT text geometry, rich formatting, line breaks, and embedded images", async () => {
     const zip = new JSZip();
     zip.file("ppt/presentation.xml", `<?xml version="1.0" encoding="UTF-8"?>

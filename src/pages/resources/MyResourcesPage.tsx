@@ -4461,7 +4461,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   <ResourceCard
                   {...batchSelectionCardProps("courseware", item.id)}
                   cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
-                    content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
+                    lessonCoursewareId={item.lessonCoursewareId} content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   remark={item.description}
                   meta={[

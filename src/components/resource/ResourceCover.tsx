@@ -7,6 +7,8 @@ import type { AnswerSheetCoverSource } from "./AnswerSheetCover";
 const AnswerSheetCover = lazy(() => import("./AnswerSheetCover"));
 const WebpageCover = lazy(() => import("./WebpageCover"));
 const PdfCover = lazy(() => import("./PdfCover"));
+const PptCover = lazy(() => import("./PptCover"));
+const LessonCover = lazy(() => import("./LessonCover"));
 
 interface ResourceCoverProps {
   title: string;
@@ -15,6 +17,7 @@ interface ResourceCoverProps {
   fileUrl?: string;
   content?: string;
   answerSheet?: AnswerSheetCoverSource;
+  lessonCoursewareId?: string;
   onSave: (file?: File) => Promise<void>;
 }
 
@@ -24,34 +27,11 @@ function isUploadedFile(url?: string): url is string {
   return Boolean(url && /^\/api\/files\/[\w-]+$/.test(url));
 }
 
-function PptCover({ fileUrl }: { fileUrl: string }) {
-  const [thumbnail, setThumbnail] = useState<string>();
-  useEffect(() => {
-    let active = true;
-    let objectUrl: string | undefined;
-    const controller = new AbortController();
-    void (async () => {
-      const response = await fetch(fileUrl, { signal: controller.signal });
-      if (!response.ok) return;
-      const { default: JSZip } = await import("jszip");
-      const zip = await JSZip.loadAsync(await response.arrayBuffer());
-      const entry = zip.file(/^docProps\/thumbnail\.(?:jpeg|jpg|png)$/i)[0];
-      if (!entry || !active) return;
-      const data = await entry.async("uint8array");
-      if (!active) return;
-      objectUrl = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: entry.name.endsWith(".png") ? "image/png" : "image/jpeg" }));
-      setThumbnail(objectUrl);
-    })().catch(() => {});
-    return () => { active = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [fileUrl]);
-  return thumbnail ? <img src={thumbnail} alt="课件首页" className="h-full w-full object-contain" /> : <CoverPlaceholder />;
-}
-
 function CoverPlaceholder() {
   return <div className="flex h-full flex-col items-center justify-center gap-1 text-ink-400"><FileImage className="h-8 w-8" /><span className="text-xs">暂无首页预览</span></div>;
 }
 
-export function ResourceCover({ title, type, coverUrl, fileUrl, content, answerSheet, onSave }: ResourceCoverProps) {
+export function ResourceCover({ title, type, coverUrl, fileUrl, content, answerSheet, lessonCoursewareId, onSave }: ResourceCoverProps) {
   const [saving, setSaving] = useState(false);
   const [brokenUrl, setBrokenUrl] = useState("");
   const [visible, setVisible] = useState(false);
@@ -92,6 +72,8 @@ export function ResourceCover({ title, type, coverUrl, fileUrl, content, answerS
             onError={() => setBrokenUrl(imageUrl)} />
         ) : answerSheet ? (
           <Suspense fallback={<CoverPlaceholder />}><AnswerSheetCover key={`${answerSheet.id}:${answerSheet.revisionId}`} {...answerSheet} /></Suspense>
+        ) : lessonCoursewareId ? (
+          <Suspense fallback={<CoverPlaceholder />}><LessonCover key={lessonCoursewareId} id={lessonCoursewareId} /></Suspense>
         ) : type === "video" && fileUrl ? (
           <video src={fileUrl} preload="metadata" muted playsInline className="pointer-events-none h-full w-full object-contain" />
         ) : type === "webpage" && isUploadedFile(fileUrl) ? (
@@ -99,7 +81,7 @@ export function ResourceCover({ title, type, coverUrl, fileUrl, content, answerS
         ) : type === "pdf" && isUploadedFile(fileUrl) ? (
           <Suspense fallback={<CoverPlaceholder />}><PdfCover key={fileUrl} fileUrl={fileUrl} /></Suspense>
         ) : type === "ppt" && isUploadedFile(fileUrl) ? (
-          <PptCover key={fileUrl} fileUrl={fileUrl} />
+          <Suspense fallback={<CoverPlaceholder />}><PptCover key={fileUrl} fileUrl={fileUrl} /></Suspense>
         ) : content && (type === "text" || type === "knowledgeBlock") ? (
           <div className="h-full overflow-hidden bg-paper p-3 text-xs leading-relaxed text-ink-700">
             {type === "knowledgeBlock" ? <MathHtml>{content}</MathHtml> : content}

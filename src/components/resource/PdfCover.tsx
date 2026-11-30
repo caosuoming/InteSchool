@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 export default function PdfCover({ fileUrl }: { fileUrl: string }) {
   const [image, setImage] = useState("");
@@ -7,12 +8,9 @@ export default function PdfCover({ fileUrl }: { fileUrl: string }) {
     let active = true;
     let destroy: (() => Promise<void>) | undefined;
     void (async () => {
-      const [pdfjs, worker] = await Promise.all([
-        import("pdfjs-dist"),
-        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
-      ]);
+      const pdfjs = await import("pdfjs-dist");
       if (!active) return;
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
       const task = pdfjs.getDocument({ url: fileUrl, isEvalSupported: false });
       destroy = () => task.destroy();
       const document = await task.promise;
@@ -28,7 +26,7 @@ export default function PdfCover({ fileUrl }: { fileUrl: string }) {
       if (!context) throw new Error("无法创建 PDF 封面");
       await page.render({ canvas, canvasContext: context, viewport }).promise;
       if (active) setImage(canvas.toDataURL("image/png"));
-    })().catch(() => { if (active) setFailed(true); });
+    })().catch((error) => { if (active) { console.warn("PDF cover failed", error); setFailed(true); } });
     return () => { active = false; void destroy?.().catch(() => {}); };
   }, [fileUrl]);
   return image ? <img src={image} alt="PDF 首页" className="h-full w-full object-contain" />
