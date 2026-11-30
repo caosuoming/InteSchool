@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { containsMathDelimiter, renderMathHtml, serializeMathHtml } from "./math-html";
 
 describe("renderMathHtml", () => {
+  it.each([String.raw`{lim}_{x\rightarrow 0}`, String.raw`\lim_{x\rightarrow 0}`, String.raw`\lim\limits_{x\rightarrow 0}`])("stacks imported inline limits below the operator (%s)", (source) => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMathHtml(`求 $${source} f(x)$。`);
+    const formula = container.querySelector<HTMLElement>(".katex-formula");
+    expect(formula?.dataset.latex).toBe(String.raw`\lim\limits_{x\rightarrow 0} f(x)`);
+    expect(formula?.querySelector(".op-limits")).not.toBeNull();
+    expect(formula?.querySelector(".katex-error")).toBeNull();
+  });
+
   it("renders math systems missing dollar delimiters in old decomposition records", () => {
     const source = String.raw`得\begin{cases}x-y-z=0 2x-z=0\end{cases}，取\begin{cases}x=1\\y=-1\end{cases}`;
     const container = document.createElement("div");
