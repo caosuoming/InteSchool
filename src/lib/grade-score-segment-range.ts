@@ -1,5 +1,12 @@
 import type { GradeStatisticsTemplate } from "../types/index.js";
 
+export function parseScoreLineNumbers(value: string): number[] {
+  return value.split(/[\s,，、;；]+/)
+    .filter(Boolean)
+    .map(Number)
+    .filter(Number.isFinite);
+}
+
 export function resolveSubjectSegmentRange(
   template: GradeStatisticsTemplate,
   subject: string,

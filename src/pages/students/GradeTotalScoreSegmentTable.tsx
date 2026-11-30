@@ -16,6 +16,7 @@ import {
   DEFAULT_TOTAL_SCORE_SEGMENT_MIN,
   DEFAULT_TOTAL_SCORE_SEGMENT_SIZE,
 } from "@/lib/grade-total-score-segment";
+import { parseScoreLineNumbers } from "@/lib/grade-score-segment-range";
 import { gradeCustomTotals } from "@/lib/grade-custom-totals";
 import { resolveClassAverageOptions } from "@/lib/grade-class-average";
 import { exportGradeTotalScoreSegmentReport } from "@/lib/grade-spreadsheet";
@@ -228,8 +229,8 @@ export function GradeTotalScoreSegmentTable({
     });
   };
 
-  const parseScoreLines = (value: string) => [...new Set(value.split(/[\\s,，、;；]+/)
-    .map(Number).filter((number) => Number.isFinite(number) && number >= 0 && number <= 2000))]
+  const parseScoreLines = (value: string) => [...new Set(parseScoreLineNumbers(value)
+    .filter((number) => number >= 0 && number <= 2000))]
     .sort((a, b) => b - a).slice(0, 40);
   const updateCustomRange = (id: string, field: "segmentMax" | "segmentMin" | "segmentSize", value: string) => {
     const options = effectiveTemplate.totalScoreSegmentOptions || {};

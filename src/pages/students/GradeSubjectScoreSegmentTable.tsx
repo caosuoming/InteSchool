@@ -1,4 +1,4 @@
-import { resolveSubjectSegmentRange } from "@/lib/grade-score-segment-range";
+import { parseScoreLineNumbers, resolveSubjectSegmentRange } from "@/lib/grade-score-segment-range";
 import { GradeReportNotes } from "./GradeReportNotes";
 import { buildGradeReportNotes } from "@/lib/grade-report-notes";
 import { useMemo, useRef, useState } from "react";
@@ -34,10 +34,7 @@ interface GradeSubjectScoreSegmentTableProps {
 }
 
 function parseThresholds(value: string): number[] {
-  return [...new Set(value
-    .split(/[\s,，、;；]+/)
-    .map((item) => Number(item.trim()))
-    .filter((item) => Number.isFinite(item))
+  return [...new Set(parseScoreLineNumbers(value)
     .map((item) => Math.max(0, Math.min(1000, Math.round(item)))))]
     .sort((left, right) => right - left)
     .slice(0, 40);

@@ -4,6 +4,7 @@ import type {
   GradeImportContext,
   GradeStatisticsTemplate,
 } from "../types/index.js";
+import { parseScoreLineNumbers } from "./grade-score-segment-range.js";
 import { buildGradeTotalScoreSegmentReport } from "./grade-total-score-segment.js";
 
 const template: GradeStatisticsTemplate = {
@@ -547,4 +548,22 @@ describe("buildGradeTotalScoreSegmentReport", () => {
     expect(report.summaryRows.find((row) => row.key === "firstTierRate")?.values.__total__).toBeNull();
   });
 
+});
+
+
+it("clears special score lines from both default and custom totals", () => {
+  const customTotal = { id: "math-only", name: "数学总分", subjects: ["数学"], scoreMode: "raw" as const };
+  const updated = {
+    ...template,
+    totalScoreSegmentOptions: {
+      specialThresholds: parseScoreLineNumbers(""),
+      customTotalSpecialThresholds: { "math-only": parseScoreLineNumbers("， ") },
+      customTotalRanges: { "math-only": { segmentMax: 100, segmentMin: 80, segmentSize: 10 } },
+    },
+  };
+  for (const custom of [undefined, customTotal]) {
+    const report = buildGradeTotalScoreSegmentReport(exam, updated, context, classAverageTemplate, exam.settings, custom);
+    expect(report.rows.map((row) => row.threshold)).toEqual([100, 90, 80]);
+    expect(report.rows.some((row) => row.isSpecial)).toBe(false);
+  }
 });
