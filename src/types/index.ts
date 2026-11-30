@@ -2694,7 +2694,7 @@ export interface ExtractedQuestionItem {
   difficulty: number;
   status: "new" | "duplicate" | "confirmed" | "edited";
   duplicateOf?: Question;
-  duplicateAction?: "merge" | "add";
+  duplicateAction?: "merge" | "add" | "similar";
   duplicateTargetId?: string;
   duplicateFields?: DuplicateQuestionMergeFields;
   createdQuestion?: Question;

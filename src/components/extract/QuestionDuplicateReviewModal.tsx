@@ -24,7 +24,7 @@ export interface QuestionDuplicateReviewItem {
 }
 
 export interface QuestionDuplicateResolution {
-  action: "merge" | "add";
+  action: "merge" | "add" | "similar";
   fields: DuplicateQuestionMergeFields;
 }
 
@@ -230,7 +230,7 @@ export function QuestionDuplicateReviewModal({
   const mergeOnly = mode === "merge";
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [resolutions, setResolutions] = useState<Record<string, {
-    action?: "merge" | "add";
+    action?: "merge" | "add" | "similar";
     fields: DuplicateQuestionMergeFields;
   }>>(() => Object.fromEntries(items.map((item) => [
     item.id,
@@ -250,7 +250,7 @@ export function QuestionDuplicateReviewModal({
     }));
   };
 
-  const setAction = (itemId: string, action: "merge" | "add") => {
+  const setAction = (itemId: string, action: "merge" | "add" | "similar") => {
     setResolutions((current) => ({
       ...current,
       [itemId]: {
@@ -362,6 +362,22 @@ export function QuestionDuplicateReviewModal({
                     <Plus className="h-4 w-4" />
                     新增
                   </button>
+                  {!mergeOnly && (
+                    <button
+                      type="button"
+                      aria-label={`相似题 ${index + 1} 雷同题`}
+                      title="新增独立题目，训练过其中一题后不再主动推荐另一题"
+                      onClick={() => setAction(item.id, "similar")}
+                      className={cn(
+                        "rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
+                        resolution.action === "similar"
+                          ? "border-ink-700 bg-ink-800 text-white"
+                          : "border-ink-200 bg-paper text-ink-700 hover:border-ink-400 hover:bg-mist",
+                      )}
+                    >
+                      新增为雷同题
+                    </button>
+                  )}
                 </div>
               </div>
 

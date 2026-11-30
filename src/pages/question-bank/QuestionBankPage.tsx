@@ -366,7 +366,7 @@ export default function QuestionBankPage({
     const answeredOnlyIds = doneOnly ? new Set(await analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange)) : null;
     if (mode === "use" && !doneOnly && excludeDone && selectedStudentIds.length > 0) {
       const [answeredIds, pendingAssignments] = await Promise.all([
-        analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange),
+        analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange, true),
         analyticsService.listPendingQuestionAssignments(selectedStudentIds),
       ]);
       excludeIds = Array.from(new Set([
