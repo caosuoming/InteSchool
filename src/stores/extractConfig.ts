@@ -106,6 +106,8 @@ const defaultAnalysisKeywords = [
 ];
 
 const defaultSummaryKeywords = [
+  "试题亮点",
+  "【试题亮点】",
   "总结",
   "【总结】",
   "总结：",
