@@ -8,7 +8,7 @@ import {
   FileSpreadsheet, Sparkles, Trash2, Share2, Upload, Filter, Library, FileText,
   PlayCircle, Copy, MessageSquareText, Star, Video,
   ShoppingCart, CheckSquare, Square, Plus, X,
-  Layout, Network,
+  Layout, Network, LayoutGrid, List,
   Gift, Users, Pencil, Check,
   Folder, FolderPlus, FolderMinus, Pin, PinOff, ArrowUp, ArrowDown, Download,
 } from "lucide-react";
@@ -22,6 +22,8 @@ import { examPaperService } from "@/services/examPaper";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
 import { scannerSheetStatistics } from "@/lib/scanner-statistics";
 import { coursewareService } from "@/services/courseware";
+import { ResourceCover } from "@/components/resource/ResourceCover";
+import { uploadFile } from "@/services/api";
 import { materialService } from "@/services/material";
 import { lectureService } from "@/services/lecture";
 import { shareService } from "@/services/share";
@@ -143,6 +145,7 @@ interface AnswerSheetLibraryItem {
   sourceType: "examPaper" | "lecture";
   sourceTitle: string;
   answerSheetRevisionId?: string;
+  coverUrl?: string;
   chapterIds: string[];
   knowledgePointIds: string[];
   grade: string;
@@ -534,6 +537,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     .filter((kind) => isKnowledgeTreeEnabled(teacher, kind)), [teacher]);
   const isTreeEnabled = useCallback((kind: LeftTab) => enabledTreeKinds.includes(kind), [enabledTreeKinds]);
   const [activeTab, setActiveTab] = useState<MyResourceTab>(initialTab);
+  const [cardTabs, setCardTabs] = useState<Partial<Record<MyResourceTab, boolean>>>({});
+  const supportsCards = activeTab === "material" || activeTab === "courseware" || activeTab === "answerSheet";
+  const cardMode = supportsCards && Boolean(cardTabs[activeTab]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState("");
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
@@ -1877,6 +1883,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         sourceType: "examPaper" as const,
         sourceTitle: paper.title,
         answerSheetRevisionId: paper.answerSheetRevisionId,
+        coverUrl: paper.answerSheetCoverUrl,
         chapterIds: paper.chapterIds,
         knowledgePointIds: paper.knowledgePointIds,
         grade: paper.grade,
@@ -1894,6 +1901,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         sourceType: "lecture" as const,
         sourceTitle: lecture.title,
         answerSheetRevisionId: lecture.answerSheetRevisionId,
+        coverUrl: lecture.answerSheetCoverUrl,
         chapterIds: lecture.chapterIds,
         knowledgePointIds: lecture.knowledgePointIds,
         grade: lecture.grade,
@@ -3070,6 +3078,27 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     return actions;
   };
 
+  const saveCover = async (item: Material | Courseware | AnswerSheetLibraryItem, file?: File) => {
+    const coverUrl = file ? (await uploadFile(file)).url : "";
+    if ("sourceType" in item) {
+      if (item.sourceType === "examPaper") {
+        const updated = await examPaperService.updatePaper(item.sourceId, { answerSheetCoverUrl: coverUrl });
+        setExamPapers((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+        setAllExamPapers((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+      } else {
+        const updated = await lectureService.updateLecture(item.sourceId, { answerSheetCoverUrl: coverUrl });
+        setLectures((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+        setAllLectures((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+      }
+    } else if (activeTab === "material") {
+      const updated = await materialService.updateMaterial(item.id, { coverUrl });
+      setMaterials((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+    } else {
+      const updated = await coursewareService.updateCourseware(item.id, { coverUrl });
+      setCoursewares((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+    }
+  };
+
   const renderFolderedResource = (
     resourceType: ResourceFolderType,
     resourceId: string,
@@ -3084,7 +3113,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     const visibleCount = folder.resourceIds.filter((id) => visibleIds.has(id)).length;
 
     return (
-      <div key={`${folder.id}:${normalizedId}`} className="space-y-2">
+      <div key={`${folder.id}:${normalizedId}`} className={cn("space-y-2", cardMode && "col-span-full")}>
         {isFirstVisible && (
           <ResourceFolderHeader
             folder={folder}
@@ -3964,6 +3993,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   {activeTab === "examPaper" || activeTab === "lecture" ? "仅看未做" : "仅看未分类"}
                 </button>
               )}
+              {supportsCards && (
+                <div className="flex items-center rounded border border-ink-200" role="group" aria-label="资源显示模式">
+                  {([{ value: false, label: "列表模式", Icon: List }, { value: true, label: "卡片模式", Icon: LayoutGrid }]).map(({ value, label, Icon }) => (
+                    <button key={label} type="button" aria-label={label} title={label} aria-pressed={cardMode === value}
+                      className={cn("p-1.5 rounded", cardMode === value ? "bg-gold-100 text-gold-800" : "text-ink-500 hover:bg-mist")}
+                      onClick={() => setCardTabs((current) => ({ ...current, [activeTab]: value }))}>
+                      <Icon className="h-4 w-4" />
+                    </button>
+                  ))}
+                </div>
+              )}
               <ArrowUpDown className="w-3.5 h-3.5 text-ink-400" />
               <span className="text-xs text-ink-500">排序：</span>
               <div className="flex items-center gap-1">
@@ -4034,13 +4074,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     : "点击右上角「上传资源」按钮添加资源")}
             />
           ) : (
-            <div className="space-y-3">
+            <div className={cardMode ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3 items-start" : "space-y-3"}>
               {/* 题卡库 */}
               {activeTab === "answerSheet" && (paginatedResourceData as AnswerSheetLibraryItem[]).map((item) => (
                 <ResourceCard
                   key={item.id}
                   title={item.title}
+                  cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type="answerSheet"
+                    answerSheet={{ type: item.sourceType, id: item.sourceId, revisionId: item.answerSheetRevisionId }}
+                    onSave={(file) => saveCover(item, file)} /> : undefined}
                   description={`${item.sourceType === "examPaper" ? "试卷" : "讲义"}：${item.sourceTitle}`}
+                  alwaysShowActions={cardMode}
                   titleIcon={<Layout className="h-4 w-4 text-gold-600" />}
                   titleActions={(
                     <div className="flex flex-wrap items-center gap-2">
@@ -4416,6 +4460,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                 <div key={item.id} className="space-y-2">
                   <ResourceCard
                   {...batchSelectionCardProps("courseware", item.id)}
+                  cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
+                    content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   remark={item.description}
                   meta={[
@@ -4522,6 +4568,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                 <ResourceCard
                   key={item.id}
                   {...batchSelectionCardProps("material", item.id)}
+                  cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
+                    content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   description={item.description}
                   meta={[
@@ -5493,6 +5541,7 @@ export function QuestionListItem({ question, expanded, onToggle, onShare, onDele
 // ============ 资源卡片组件 ============
 interface ResourceCardProps {
   title: string;
+  cover?: React.ReactNode;
   titleIcon?: React.ReactNode;
   titleActions?: React.ReactNode;
   primaryActions?: React.ReactNode;
@@ -5537,7 +5586,7 @@ interface ResourceCardProps {
   additionalActions?: ConfigurableResourceAction[];
 }
 
-export function ResourceCard({ title, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
+export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -5697,7 +5746,8 @@ export function ResourceCard({ title, titleIcon, titleActions, primaryActions, c
         selected && "ring-2 ring-gold-300/60 bg-gold-50/20",
         className,
       )}>
-        <div data-testid="resource-card-main-row" className="flex items-start gap-3">
+        {cover}
+        <div data-testid="resource-card-main-row" className={cn("flex items-start gap-3", cover && "flex-wrap")}>
           {onToggleSelection && (
             <button
               onClick={onToggleSelection}
@@ -5713,7 +5763,7 @@ export function ResourceCard({ title, titleIcon, titleActions, primaryActions, c
                 : <Square className="w-4 h-4" />}
             </button>
           )}
-          {isImage && fileUrl && (
+          {!cover && isImage && fileUrl && (
             <MaterialImageThumbnail
               title={title}
               fileUrl={fileUrl}
@@ -5840,13 +5890,14 @@ export function ResourceCard({ title, titleIcon, titleActions, primaryActions, c
               </div>
             )}
           </div>
-          <div className={cn("flex items-start flex-shrink-0", compactActions ? "gap-1" : "gap-2")}>
+          <div className={cn("flex items-start flex-shrink-0", cover && "w-full flex-wrap", compactActions ? "gap-1" : "gap-2")}>
             {donated && <Badge variant="teal">已捐赠</Badge>}
             {donationLocked && <Badge variant="ink">平台副本</Badge>}
             <div
               data-testid="resource-card-actions"
               className={cn(
                 "flex items-center transition-opacity",
+                cover && "flex-wrap",
                 compactActions ? "gap-0.5" : "gap-1",
                 alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100",
               )}

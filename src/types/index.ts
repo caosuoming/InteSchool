@@ -1862,6 +1862,8 @@ export interface ExamPaper {
   answerSheetCreatedAt?: string;
   /** 本次制作的答题卡唯一版本；旧数据无版本时使用 v1 二维码。 */
   answerSheetRevisionId?: string;
+  /** 题卡库封面，不改变答题卡版式。 */
+  answerSheetCoverUrl?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */
@@ -1894,6 +1896,8 @@ export type CoursewareType = "ppt" | "ggb" | "pdf" | "video" | "image" | "other"
 
 /** 课件 */
 export interface Courseware {
+  /** 用户上传的资源卡片封面。 */
+  coverUrl?: string;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -1943,6 +1947,8 @@ export type MaterialType = "text" | "image" | "audio" | "video" | "webpage" | "p
 
 /** 素材 */
 export interface Material {
+  /** 用户上传的资源卡片封面。 */
+  coverUrl?: string;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -2514,6 +2520,8 @@ export interface Lecture {
   answerSheetCreatedAt?: string;
   /** 本次制作的答题卡唯一版本；旧数据无版本时使用 v1 二维码。 */
   answerSheetRevisionId?: string;
+  /** 题卡库封面，不改变答题卡版式。 */
+  answerSheetCoverUrl?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */

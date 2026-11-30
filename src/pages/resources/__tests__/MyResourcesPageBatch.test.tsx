@@ -603,6 +603,20 @@ describe("MyResourcesPage batch actions", () => {
     expect(screen.queryByRole("button", { name: "仅看未分类" })).not.toBeInTheDocument();
   });
 
+  it("switches resource display modes without losing material metadata or actions", async () => {
+    renderPage("material");
+    expect(await screen.findByText("函数素材")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "列表模式" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "卡片模式" }));
+    expect(screen.getByRole("button", { name: "卡片模式" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "更换封面" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "选择资源：函数素材" })).toBeInTheDocument();
+    expect(screen.getByText("高一 · 2026-2027 · 上学期")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "列表模式" }));
+    expect(screen.queryByRole("button", { name: "更换封面" })).not.toBeInTheDocument();
+    expect(screen.getByText("函数素材")).toBeInTheDocument();
+  });
+
   it("filters materials by the existing material types and places the type filter before grade", async () => {
     vi.mocked(materialService.listMaterials).mockResolvedValue([material, videoMaterial]);
 

@@ -415,6 +415,7 @@ export const examPaperService = {
         hasAnswerSheet: undefined,
         answerSheetCreatedAt: undefined,
         answerSheetRevisionId: undefined,
+        answerSheetCoverUrl: undefined,
         answerSheetSettings: undefined,
         answerSheetExportedAt: undefined,
       };
@@ -576,6 +577,7 @@ export const examPaperService = {
       hasAnswerSheet: undefined,
       answerSheetCreatedAt: undefined,
       answerSheetRevisionId: undefined,
+      answerSheetCoverUrl: undefined,
       answerSheetPublishedAt: undefined,
       answerSheetSettings: undefined,
       createdAt: now,
@@ -716,6 +718,7 @@ export const examPaperService = {
       hasAnswerSheet: undefined,
       answerSheetCreatedAt: undefined,
       answerSheetRevisionId: undefined,
+      answerSheetCoverUrl: undefined,
       answerSheetPublishedAt: undefined,
       answerSheetSettings: undefined,
       status: "draft",
