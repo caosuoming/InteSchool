@@ -396,7 +396,8 @@ export const serviceParameters = {
     ],
     "getAnsweredQuestionIds": [
       "studentIds",
-      "range"
+      "range",
+      "includeSimilar"
     ],
     "getQuestionWeaknessScore": [
       "schoolId",

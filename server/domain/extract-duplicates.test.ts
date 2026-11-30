@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AppState } from "../types.js";
 import type { Question } from "../../src/types/index.js";
 import { computeDuplicateHash, runWithState } from "../runtime-db.js";
+import { analyticsService } from "./analytics.js";
 import { extractService } from "./extract.js";
 
 const now = "2026-08-02T08:00:00.000Z";
@@ -44,6 +45,28 @@ function state(questions: Question[]): AppState {
 }
 
 describe("extracted question duplicate merge", () => {
+  it("creates a separate question and records the similar pair", async () => {
+    const data = state([existingQuestion()]);
+    data.answerRecords = [{ id: "r", studentId: "student", questionId: "question-existing",
+      lectureId: "manual", score: "done", answeredAt: now }];
+    await runWithState(data, async () => {
+      const result = await extractService.confirmExtract("teacher-1", "school-1", {
+        questions: [{
+          id: "uploaded-question", type: "short", stem: existingQuestion().stem,
+          answer: "另一个答案", analysis: "另一个解析", difficulty: 2, status: "confirmed",
+          duplicateAction: "similar", duplicateTargetId: "question-existing",
+        }], knowledgeBlocks: [],
+      }, [], [], "高一", "2026-2027", "上学期", "lecture-1");
+      const [created] = result.createdQuestions;
+      expect(created.id).not.toBe("question-existing");
+      expect(created.answer).toBe("另一个答案");
+      expect(result.mergedQuestions).toEqual([]);
+      expect(await analyticsService.getAnsweredQuestionIds(["student"])).toEqual(new Set(["question-existing"]));
+      expect(await analyticsService.getAnsweredQuestionIds(["student"], undefined, true))
+        .toEqual(new Set(["question-existing", created.id]));
+    });
+  });
+
   it("merges selected fields into the owned existing question", async () => {
     await runWithState(state([existingQuestion()]), async () => {
       const result = await extractService.confirmExtract(

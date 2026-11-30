@@ -2,6 +2,7 @@ import type { AnswerRecord, Question, ExamPaper, Lecture, DocumentRecord, Duplic
 import { computeDuplicateScan, type DuplicateScanInput, type ScanQuestion } from "./duplicateScan.js";
 import { db, computeDuplicateHash } from "../runtime-db.js";
 import { genId } from "../domain-shared.js";
+import { linkSimilarQuestions } from "./similarQuestion.js";
 import { linkSameQuestions } from "./sameQuestion.js";
 import { prepService } from "./prep.js";
 import { assertResourceCapacity } from "./quota.js";
@@ -17,7 +18,7 @@ export interface DuplicateSchedule {
 export interface DuplicateCandidate {
   id: string; teacherId: string; scheduleId: string; kind: DuplicateTaskKind;
   leftQuestionId: string; rightQuestionId: string; similarity: number;
-  status: "pending" | "cancelled" | "keep" | "merged" | "same" | "added";
+  status: "pending" | "cancelled" | "keep" | "similar" | "merged" | "same" | "added";
   studentCount?: number; createdAt: string; resolvedAt?: string;
 }
 
@@ -275,10 +276,10 @@ export const scheduledDuplicateService = {
     }));
     return cancelled;
   },
-  async resolveCandidate(teacherId: string, candidateId: string, decision: "keep" | "merge" | "same" | "add", fields?: DuplicateQuestionMergeFields): Promise<void> {
+  async resolveCandidate(teacherId: string, candidateId: string, decision: "keep" | "merge" | "same" | "add" | "similar", fields?: DuplicateQuestionMergeFields): Promise<void> {
     const candidate = candidates().find((c) => c.id === candidateId && c.teacherId === teacherId && c.status === "pending");
     if (!candidate) throw new Error("待处理题目不存在");
-    if (!(candidate.kind === "library" ? ["keep", "merge"] : ["same", "add"]).includes(decision)) throw new Error("处理方式无效");
+    if (!(candidate.kind === "library" ? ["keep", "merge", "similar"] : ["same", "add"]).includes(decision)) throw new Error("处理方式无效");
     const questions = db.read("questions") as Question[];
     const left = questions.find((q) => q.id === candidate.leftQuestionId && q.teacherId === teacherId);
     const right = [...questions, ...paperQuestionSources()].find((q) => q.id === candidate.rightQuestionId);
@@ -296,6 +297,9 @@ export const scheduledDuplicateService = {
         && item.status === "pending" && (item.leftQuestionId === right.id || item.rightQuestionId === right.id)
           ? { ...item, status: "merged" as const, resolvedAt: new Date().toISOString() }
           : item));
+    } else if (decision === "similar") {
+      if (right.teacherId !== teacherId || left.id === right.id) throw new Error("只能标记本人题库中的不同题目");
+      linkSimilarQuestions(left.id, right.id);
     } else if (decision === "same") {
       if (right.id.startsWith("exam-item:")) {
         // Exam-only questions have no library row to link. Preserve the recorded score
@@ -323,7 +327,7 @@ export const scheduledDuplicateService = {
       }
     }
     db.update("duplicateCandidates", (items: DuplicateCandidate[]) => items.map((c) => c.id === candidate.id
-      ? { ...c, status: decision === "merge" ? "merged" : decision === "add" ? "added" : decision === "same" ? "same" : "keep", resolvedAt: new Date().toISOString() } : c));
+      ? { ...c, status: decision === "merge" ? "merged" : decision === "add" ? "added" : decision === "same" ? "same" : decision === "similar" ? "similar" : "keep", resolvedAt: new Date().toISOString() } : c));
     const id = pairId(candidate.kind, candidate.leftQuestionId, candidate.rightQuestionId);
     db.update("duplicateCheckedPairs", (items: ReturnType<typeof checked> = []) => items.some((p) => p.id === id && p.teacherId === teacherId)
       ? items : [...items, { id, teacherId, kind: candidate.kind, leftQuestionId: left.id, rightQuestionId: right.id }]);

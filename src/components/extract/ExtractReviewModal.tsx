@@ -1096,8 +1096,8 @@ export function ExtractReviewModal({
           ...item,
           status: "confirmed" as const,
           duplicateOf: undefined,
-          duplicateAction: "add" as const,
-          duplicateTargetId: undefined,
+          duplicateAction: check.resolution?.action === "similar" ? "similar" as const : "add" as const,
+          duplicateTargetId: check.resolution?.action === "similar" ? check.candidate.id : undefined,
           duplicateFields: undefined,
         };
       });
