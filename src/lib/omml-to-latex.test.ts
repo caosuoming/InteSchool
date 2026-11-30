@@ -463,7 +463,13 @@ describe("Vector arrows from Word lower-limit and accent layouts", () => {
 
   it("keeps mathematical lower limits intact when they are not vector arrows", () => {
     const xml = `<m:oMath xmlns:m="${MATH_NS}"><m:limLow><m:e><m:r><m:t>lim</m:t></m:r></m:e><m:lim><m:r><m:t>x→0</m:t></m:r></m:lim></m:limLow></m:oMath>`;
-    expect(ommlToLatex(xml)).toBe(String.raw`{lim}_{x\rightarrow 0}`);
+    expect(ommlToLatex(xml)).toBe(String.raw`\lim\limits_{x\rightarrow 0}`);
+  });
+
+  it.each(["limLow", "sSub"])("keeps the limit expression in a Word function (%s)", (tag) => {
+    const indexTag = tag === "limLow" ? "lim" : "sub";
+    const xml = `<m:oMath xmlns:m="${MATH_NS}"><m:func><m:fName><m:${tag}><m:e><m:r><m:t>lim</m:t></m:r></m:e><m:${indexTag}><m:r><m:t>x→0</m:t></m:r></m:${indexTag}></m:${tag}></m:fName><m:e><m:r><m:t>f(x)</m:t></m:r></m:e></m:func></m:oMath>`;
+    expect(ommlToLatex(xml)).toBe(String.raw`\lim\limits_{x\rightarrow 0} f(x)`);
   });
 
   it("stretches explicit Word accents across a two-letter subscripted vector", () => {
