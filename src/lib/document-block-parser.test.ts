@@ -2923,6 +2923,54 @@ describe("math question numbering", () => {
     expect(blocks[0].summary).toContain("2. 再判断");
   });
 
+  it.each(["19．21世纪汽车博览会在上海举行，下表为颜色分布如下表所示：", "19.21世纪汽车博览会在上海举行，下表为颜色分布如下表所示："])(
+    "recognizes a consecutive question with a numeric stem (%s)", (stem) => {
+      const blocks = parseDocumentBlocks([
+        "18．求函数的值。",
+        "【答案】1",
+        "【总结】注意定义域。",
+        stem,
+        "（1）求概率。",
+        "【答案】0.5",
+        "20．求曲线的方程。",
+      ].join("\n"), mathConfig);
+      const questions = blocks.filter((block) => block.type === "question");
+      expect(questions.map((block) => block.content)).toEqual([
+        "18．求函数的值。", `${stem}\n（1）求概率。`, "20．求曲线的方程。",
+      ]);
+      expect(questions[1].answer).toBe("0.5");
+      expect(findMathQuestionNumberSequenceGaps(questions)).toEqual([]);
+    },
+  );
+
+  it("does not mistake an image-only inline answer for a trailing answer key", () => {
+    const blocks = parseDocumentBlocks([
+      "1．计算第一题。",
+      "【答案】![文档图片](/api/files/equation.png)",
+      "【分析】直接计算。",
+      "2．计算第二题。",
+      "【答案】2",
+      "3．计算第三题。",
+      "【答案】3",
+    ].join("\n"), mathConfig);
+    expect(blocks.filter((block) => block.type === "question")).toHaveLength(3);
+    expect(blocks[0].answer).toBe("![文档图片](/api/files/equation.png)");
+  });
+
+  it("keeps decimal values and expressions inside the previous question", () => {
+    const blocks = parseDocumentBlocks([
+      "18．求结果。",
+      "【解析】计算如下：",
+      "19.21+2=21.21",
+      "19．21元",
+      "19.21是近似值。",
+      "19．求另一个结果。",
+    ].join("\n"), mathConfig);
+    const questions = blocks.filter((block) => block.type === "question");
+    expect(questions).toHaveLength(2);
+    expect(questions[0].analysis).toContain("19.21+2=21.21\n19．21元\n19.21是近似值。");
+  });
+
   it("reports missing math numbers and supports teacher-confirmed local repair", () => {
     const blocks = parseDocumentBlocks([
       "12. 已知命题 p，求证。",

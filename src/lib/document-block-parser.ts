@@ -637,6 +637,27 @@ function isConfirmedMathQuestionStart(line: string, config: DocumentParseConfig)
   return Boolean(candidate && config.confirmedMathQuestionNumbers.includes(candidate.number));
 }
 
+// A compact marker such as 19．21世纪… is ambiguous with a decimal.
+// Use the expected top-level number and a prose stem, not the digits alone.
+function isNumericStemMathQuestionStart(
+  line: string,
+  block: Partial<DocumentBlock>,
+  config: DocumentParseConfig,
+): boolean {
+  if (config.subject?.trim() !== "数学") return false;
+  const match = /^([\d０-９]{1,4})\s*([.．])([\d０-９]+)(.*)$/.exec(line);
+  if (!match) return false;
+  const number = Number(normalizeQuestionNumber(match[1]));
+  const current = Number(extractQuestionNumber(block.content || "", config));
+  if (block.type !== "question" || number !== current + 1) return false;
+  const rest = match[4];
+  // Do not cut through decimal arithmetic, bare values or short measurements.
+  if (!/^\s*[\p{Script=Han}]/u.test(rest)) return false;
+  const hanCount = (rest.match(/\p{Script=Han}/gu) || []).length;
+  return hanCount >= 6 && (match[2] === "．"
+    || /(?:求|证明|判断|计算|下列|如下表|如图|多少|是否|[？?])/.test(rest));
+}
+
 function isSequentialMathQuestionStart(
   line: string,
   block: Partial<DocumentBlock>,
@@ -1182,6 +1203,9 @@ function extractQuestionNumber(text: string, config: DocumentParseConfig): strin
 }
 
 function trailingSolutionHeadingKind(text: string): TrailingSolutionHeadingKind | null {
+  // An answer consisting of a Word equation image is still an inline answer,
+  // not an answer-key heading. Images before the heading (e.g. QR codes) are OK.
+  if (/^(?:【\s*)?(?:参考)?答案\s*(?:】)?\s*[:：]?\s*(?:!\[|<img\b)/i.test(text)) return null;
   const withoutImages = text
     .replace(/<img\b[^>]*>/gi, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "");
@@ -1993,12 +2017,13 @@ function parseDocumentBlocksCore(content: string, config: DocumentParseConfig): 
     }
 
     const confirmedMathStart = isConfirmedMathQuestionStart(line, config);
+    const numericStemMathStart = isNumericStemMathQuestionStart(line, currentBlock, config);
     const mathDecimal = config.subject?.trim() === "数学"
-      && /^[\d０-９]{1,4}\s*[.．][\d０-９]/.test(line);
+      && /^[\d０-９]{1,4}\s*[.．][\d０-９]/.test(line) && !numericStemMathStart;
     if (
       currentBlock.type === "question"
       && currentQuestionField === "summary"
-      && !confirmedMathStart
+      && !confirmedMathStart && !numericStemMathStart
       && (mathDecimal || shouldContinueNumberedSummary(line, currentBlock, config, nextNonEmptyLine(lineIndex)))
     ) {
       appendQuestionField(currentBlock, "summary", line);
