@@ -256,6 +256,38 @@ describe("ExamRoomArrangementPage", () => {
     expect(screen.getAllByText(/所选考场最多可安排 32 个位置/).length).toBeGreaterThan(0);
   });
 
+  it("offers optional arts and general subjects only in all-subject mode", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const choices = await screen.findByRole("group", { name: "本次考试包含的学科" });
+    const optionalSubjects = ["音乐", "美术", "通用"];
+    for (const subject of optionalSubjects) {
+      expect(within(choices).queryByRole("button", { name: subject })).not.toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole("radio", { name: /所有学科/ }));
+    expect(within(choices).getAllByRole("button", { pressed: true })).toHaveLength(9);
+    const classSettings = screen.getByRole("group", { name: "高三（1）班批量考试科目" });
+    const studentSettings = screen.getByRole("group", { name: "张同学考试设置" });
+    for (const subject of optionalSubjects) {
+      const choice = within(choices).getByRole("button", { name: subject });
+      expect(choice).toHaveAttribute("aria-pressed", "false");
+      await user.click(choice);
+      expect(choice).toHaveAttribute("aria-pressed", "true");
+      expect(within(classSettings).getByRole("button", { name: subject })).toHaveAttribute("aria-pressed", "true");
+      expect(within(studentSettings).getByRole("button", { name: subject })).toHaveAttribute("aria-pressed", "true");
+    }
+    await user.click(within(choices).getByRole("button", { name: "音乐" }));
+    expect(within(studentSettings).queryByRole("button", { name: "音乐" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /高考六门/ }));
+    await user.click(screen.getByRole("radio", { name: /所有学科/ }));
+    for (const subject of optionalSubjects) {
+      expect(within(choices).getByRole("button", { name: subject })).toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
   it("automatically splits same-time exam combinations and shows the draggable capacity summary", async () => {
     const secondStudent = {
       ...context.students[0],
