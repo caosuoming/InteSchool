@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GradeStatisticsTemplate } from "../types/index.js";
-import { resolveSubjectSegmentRange } from "./grade-score-segment-range.js";
+import { parseScoreLineNumbers, resolveSubjectSegmentRange } from "./grade-score-segment-range.js";
 
 const template: GradeStatisticsTemplate = {
   id: "table-two", kind: "totalScoreSegment", enabled: true,
@@ -33,5 +33,25 @@ describe("subject score segment ranges", () => {
       .toEqual([140, 125, 115, 100]);
     expect(resolveSubjectSegmentRange(updated, "生物", [90, 80]).thresholds)
       .toEqual([90, 80]);
+  });
+});
+
+describe("score line input", () => {
+  it.each(["", " ", "，、;；", " , "])("does not interpret blank input %j as zero", (input) => {
+    expect(parseScoreLineNumbers(input)).toEqual([]);
+  });
+
+  it("preserves explicitly entered zero and ignores empty tokens", () => {
+    expect(parseScoreLineNumbers("，95, 0；85、")).toEqual([95, 0, 85]);
+  });
+
+  it("removes cleared special-only thresholds while preserving regular thresholds", () => {
+    const updated = { ...template, totalScoreSegmentOptions: {
+      subjectScoreSegmentRanges: { 数学: { max: 100, min: 80, step: 10 } },
+      subjectScoreSegmentSpecialThresholds: { 数学: parseScoreLineNumbers("") },
+    } };
+    const range = resolveSubjectSegmentRange(updated, "数学", [80]);
+    expect(range.thresholds).toEqual([100, 90, 80]);
+    expect(range.specialThresholds).toEqual([]);
   });
 });
