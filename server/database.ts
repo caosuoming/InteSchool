@@ -35,7 +35,7 @@ export const COLLECTIONS = [
   "studentInteractions", "studentInteractionFollows", "studentInteractionIgnores", "homeworkAttitudeRecords", "homeworkKnowledgeRecords", "homeworkRecordPreferences", "homeworkClassOverviewRecords", "studentArchiveRecords", "schoolBackups", "platformResourceSettings", "platformResourceCorrections", "schoolAdminApplications",
   "schoolCreationApplications",
   "gradeExams", "gradeExamAccess", "gradeExamAccessGrants", "gradePublications", "gradeTemplateProfiles", "gradeCohortSettings", "examArrangements", "examInvigilationProfiles", "teachingScheduleProfiles",
-  "notifications", "dashboardTodos", "duplicateSchedules", "duplicateCandidates", "duplicateCheckedPairs", "similarQuestionPairs", "parentAuthorizations", "parentAccounts",
+  "chatConversations", "chatMessages", "chatPreferences", "notifications", "dashboardTodos", "duplicateSchedules", "duplicateCandidates", "duplicateCheckedPairs", "similarQuestionPairs", "parentAuthorizations", "parentAccounts",
   "helpTopics", "helpReplies", "helpCategories", "helpChangelogEntries", "helpChangelogShares",
 ] as const;
 

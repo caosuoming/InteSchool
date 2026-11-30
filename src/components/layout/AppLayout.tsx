@@ -24,6 +24,7 @@ import type { School as SchoolRecord } from "@/types";
 import { BrandMark } from "@/components/brand/BrandMark";
 const ExtractTaskCenter = lazy(() => import("@/components/extract/ExtractTaskCenter"));
 import { useExtractTasksStore } from "@/stores/extractTasks";
+import { CommunicationCenter } from "@/components/chat/CommunicationCenter";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { LessonScheduleReminder } from "@/components/layout/LessonScheduleReminder";
 
@@ -643,6 +644,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
         )}
       >
         <main className="min-h-screen">
+          <div className="no-print flex justify-end px-6 lg:px-8 pt-3">
+            <CommunicationCenter key={teacher.id} teacherId={teacher.id} />
+          </div>
           <div className={cn("print-content animate-fade-in", isLessonEditor ? "p-0" : "p-6 lg:p-8")}>{children}</div>
         </main>
       </div>

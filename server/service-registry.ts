@@ -1,3 +1,4 @@
+import { chatService } from "./domain/chat.js";
 import { aiService } from "./domain/ai.js";
 import { analyticsService } from "./domain/analytics.js";
 import { boardService } from "./domain/board.js";
@@ -37,6 +38,7 @@ import { shareService } from "./domain/share.js";
 import { studentInteractionService } from "./domain/studentInteraction.js";
 
 export const serviceRegistry = {
+  chat: chatService,
   ai: aiService,
   analytics: analyticsService,
   basket: basketService,

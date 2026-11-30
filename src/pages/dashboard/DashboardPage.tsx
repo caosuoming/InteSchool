@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
-  Library, FileText, GraduationCap, ShoppingBasket, FileUp, Plus,
+  Library, FileText, GraduationCap, ShoppingBasket, Plus,
   Clock, ArrowRight, TrendingUp, BookOpen, CheckCircle2, FileQuestion,
   Users, Calendar, X, AlertTriangle, ScanLine, Presentation,
 } from "lucide-react";
@@ -378,14 +378,6 @@ export default function DashboardPage() {
         title={`欢迎回来，${teacher.name}老师`}
         description={`${teacher.subject}学科 · ${schoolName} · 工号 ${teacher.employeeNo || "未填写"}`}
         icon={<BookOpen className="w-5 h-5" />}
-        action={
-          <Link to="/import" target="_blank" rel="noreferrer">
-            <Button variant="gold">
-              <FileUp className="w-4 h-4" />
-              导入文档
-            </Button>
-          </Link>
-        }
       />
 
       {loading || !stats ? (
