@@ -2976,6 +2976,10 @@ export type BoardLineRoute = "straight" | "elbow" | "curve";
 export type BoardPort = "top-left" | "top-right" | "bottom-left" | "bottom-right" | "left" | "right";
 
 export interface BoardNode {
+  /** 独立于层级连线的可书写节点，仅用于结构板书。 */
+  free?: boolean;
+  freeScale?: number;
+  freeQuestion?: NonNullable<LessonSlide["questionSnapshot"]>;
   id: string;
   label: string;
   parentId: string | null;

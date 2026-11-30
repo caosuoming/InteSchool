@@ -49,7 +49,8 @@ import { MathHtml } from "@/components/ui/MathHtml";
 import { uploadFile } from "@/services/api";
 import { boardService } from "@/services/board";
 import { BoardCanvas } from "@/components/board/BoardCanvas";
-import type { BoardDocument } from "@/types";
+import { addFreeBoardNode } from "@/components/board/board-free-node";
+import type { BoardDocument, BoardNode } from "@/types";
 import { HomeworkHistoryPanel } from "./HomeworkHistoryPanel";
 import { questionService } from "@/services/question";
 import { analyticsService } from "@/services/analytics";
@@ -1092,6 +1093,7 @@ export function PresentationMode({
   const [boardsVisible, setBoardsVisible] = useState(false);
   const [linkedBoards, setLinkedBoards] = useState<BoardDocument[]>([]);
   const [linkedBoardIndex, setLinkedBoardIndex] = useState<number | null>(null);
+  const [freeNodeStrokes, setFreeNodeStrokes] = useState<Record<string, DrawingStroke[]>>({});
   const [linkedBoardLoading, setLinkedBoardLoading] = useState(false);
   const [savingBoardId, setSavingBoardId] = useState<string | null>(null);
   const [mainClearToken, setMainClearToken] = useState(0);
@@ -1112,7 +1114,7 @@ export function PresentationMode({
   const lotteryFinishTimeoutRef = useRef<number | null>(null);
   const lotteryDismissTimeoutRef = useRef<number | null>(null);
 
-  const presentationSlides = allowBlankPageCreation ? [...slides, ...appendedBlankSlides] : slides;
+  const presentationSlides = [...slides, ...appendedBlankSlides];
   const currentSlide = presentationSlides[currentIndex];
   const currentSlideStateKey = currentSlide?.id || "__empty-slide__";
   const completedQuestionsRef = useRef(new Set<string>());
@@ -1925,6 +1927,7 @@ export function PresentationMode({
       setLinkedBoardIndex(null);
       return;
     }
+    if (linkedBoards.length) { setLinkedBoardIndex(0); return; }
     if (!boardIds?.length || (!boardOwnerId && !deviceToken)) return;
     setLinkedBoardLoading(true);
     try {
@@ -1942,6 +1945,27 @@ export function PresentationMode({
       setLinkedBoardLoading(false);
     }
   };
+
+  const changeLinkedBoard = (next: BoardDocument) => {
+    setLinkedBoards((current) => current.map((board) => board.id === next.id ? next : board));
+  };
+  const openFreeQuestion = (node: BoardNode) => {
+    if (!node.freeQuestion) return;
+    setAppendedBlankSlides((current) => [...current, {
+      ...createBlankPresentationSlide(slides.length + current.length),
+      type: "question", title: "题目", freeformLayout: false, questionSnapshot: node.freeQuestion,
+    }]);
+    setCurrentIndex(presentationSlides.length);
+    setLinkedBoardIndex(null);
+  };
+
+  const renderMainWriting = (className: string) => (
+    <WritableCanvas key={currentSlide?.id || "empty-slide"} tool={tool} preset={selectedDrawingPreset}
+      eraserWidth={eraserWidth} clearToken={mainClearToken} strokes={currentAnnotationStrokes}
+      onStrokesChange={(strokes) => setAnnotationStrokesBySlide((current) => ({
+        ...current, [currentSlideStateKey]: strokes,
+      }))} ariaLabel="课件批注画布" className={className} />
+  );
 
   const toggleBoards = () => {
     if (boards.length === 0) {
@@ -2785,25 +2809,22 @@ export function PresentationMode({
         </div>
 
         {linkedBoardIndex !== null && linkedBoards[linkedBoardIndex] && (
-          <div className="pointer-events-none absolute inset-0 z-[5]" data-testid="linked-board-page">
-            <BoardCanvas board={linkedBoards[linkedBoardIndex]} readonly className="rounded-none" />
+          <div className="absolute inset-0 z-[15]" data-testid="linked-board-page">
+            <BoardCanvas board={linkedBoards[linkedBoardIndex]} classroom selectionMode={tool === "select"}
+              onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
+              renderBackgroundWriting={() => renderMainWriting("z-[15]")}
+              renderFreeWriting={(node) => {
+                const key = `${linkedBoards[linkedBoardIndex].id}:${node.id}`;
+                return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
+                  clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
+                  onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
+              }} />
+            <button type="button" onClick={() => changeLinkedBoard(addFreeBoardNode(linkedBoards[linkedBoardIndex]))}
+              className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded border bg-paper px-3 py-2 text-sm">添加自由节点</button>
           </div>
         )}
 
-        <WritableCanvas
-          key={currentSlide?.id || "empty-slide"}
-          tool={tool}
-          preset={selectedDrawingPreset}
-          eraserWidth={eraserWidth}
-          clearToken={mainClearToken}
-          strokes={currentAnnotationStrokes}
-          onStrokesChange={(strokes) => setAnnotationStrokesBySlide((current) => ({
-            ...current,
-            [currentSlideStateKey]: strokes,
-          }))}
-          ariaLabel="课件批注画布"
-          className="z-10"
-        />
+        {linkedBoardIndex === null && renderMainWriting("z-10")}
 
         {boardIds && boardIds.length > 0 && <>
           {(["left", "right"] as const).map((side) => (
