@@ -894,6 +894,7 @@ interface AnswerSheetComposerProps {
   onInvalidate?: () => Promise<void>;
   exported?: boolean;
   onBack: () => void;
+  thumbnail?: boolean;
 }
 
 function buildInitialSettings(initialSettings?: Partial<AnswerSheetSettings>): AnswerSheetSettings {
@@ -943,6 +944,7 @@ export function AnswerSheetComposer({
   onInvalidate,
   exported = false,
   onBack,
+  thumbnail = false,
 }: AnswerSheetComposerProps) {
   const [settings, setSettings] = useState<AnswerSheetSettings>(() => buildInitialSettings(initialSettings));
   const [viewMode, setViewMode] = useState<"edit" | "preview">(initialViewMode);
@@ -980,7 +982,7 @@ export function AnswerSheetComposer({
   const paperColumns = isWidePaper ? settings.widePaperColumns : settings.a4Columns;
   const columnWidthMm = (paperSize.physicalWidthMm - PAGE_PADDING_MM * 2 - COLUMN_GAP_MM * (paperColumns - 1)) / paperColumns;
   const pageContentHeightPx = (paperSize.heightMm - PAGE_PADDING_MM * 2) * MM_TO_CSS_PX;
-  const isPreview = viewMode === "preview" || published;
+  const isPreview = thumbnail || viewMode === "preview" || published;
   const wideEditor = !isPreview && isWidePaper;
   const choiceRows = useMemo(
     () => groupChoiceRows(choiceItems, settings.concentratedChoiceDirection, columnWidthMm - 7),
@@ -1226,14 +1228,14 @@ export function AnswerSheetComposer({
 
     const heights = flowItems.map((_, index) => {
       const node = flowItemRefs.current.get(index);
-      return node ? node.getBoundingClientRect().height : null;
+      return node ? (thumbnail ? node.offsetHeight : node.getBoundingClientRect().height) : null;
     });
     if (heights.some((height) => height === null)) return;
 
     const nextStarts = [0];
     let usedHeight = 0;
     let columnIndex = 0;
-    const measuredHeaderHeight = headerRef.current?.getBoundingClientRect().height || 0;
+    const measuredHeaderHeight = (thumbnail ? headerRef.current?.offsetHeight : headerRef.current?.getBoundingClientRect().height) || 0;
     const pageNumberHeight = isWidePaper ? WIDE_COLUMN_PAGE_NUMBER_MM * MM_TO_CSS_PX : 0;
 
     for (let index = 0; index < flowItems.length; index += 1) {
@@ -1258,7 +1260,7 @@ export function AnswerSheetComposer({
     }
 
     setPageStarts((current) => sameNumberArray(current, nextStarts) ? current : nextStarts);
-  }, [flowItems, isWidePaper, pageContentHeightPx, paperColumns]);
+  }, [flowItems, isWidePaper, pageContentHeightPx, paperColumns, thumbnail]);
 
   useLayoutEffect(() => {
     recalculatePagination();
@@ -1558,6 +1560,65 @@ export function AnswerSheetComposer({
     </section>
   );
 
+  const renderPages = () => (
+    <div className="answer-sheet-print-shell overflow-x-auto pb-8">
+          <div ref={previewPagesRef} className="answer-sheet-preview-pages space-y-6" data-testid={isPreview ? "answer-sheet-preview-pages" : "answer-sheet-editor-pages"}>
+            {wideEditor ? logicalPages.map((indices, columnIndex) => (
+              <article
+                key={columnIndex}
+                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
+                style={{
+                  width: `${columnWidthMm + PAGE_PADDING_MM * 2}mm`,
+                  height: `${paperSize.heightMm}mm`,
+                }}
+                data-paper-size={settings.paperSize}
+                data-paper-view="edit"
+                data-paper-columns="1"
+                data-layout-columns={paperColumns}
+                data-editor-page={columnIndex + 1}
+              >
+                {renderColumn(indices, columnIndex)}
+              </article>
+            )) : sheets.map((sheetColumns, sheetIndex) => (
+              <article
+                key={sheetIndex}
+                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
+                style={{
+                  width: `${paperSize.physicalWidthMm}mm`,
+                  height: `${paperSize.heightMm}mm`,
+                }}
+                data-paper-size={settings.paperSize}
+                data-paper-view={isPreview ? "preview" : "edit"}
+                data-paper-columns={paperColumns}
+                data-paper-page={sheetIndex + 1}
+              >
+                {!isWidePaper && sheetIndex === 0 && renderHeader()}
+                <div
+                  className="answer-sheet-preview-grid grid min-h-0 flex-1"
+                  style={{
+                    gridTemplateColumns: `repeat(${paperColumns}, minmax(0, 1fr))`,
+                    columnGap: `${COLUMN_GAP_MM}mm`,
+                  }}
+                  data-testid="answer-sheet-column-flow"
+                >
+                  {Array.from({ length: paperColumns }, (_, columnIndex) => (
+                    renderColumn(sheetColumns[columnIndex], sheetIndex * paperColumns + columnIndex)
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+  );
+
+  if (thumbnail) {
+    return (
+      <div aria-hidden="true" style={{ "--answer-sheet-stem-font-size": `${settings.stemFontSize}px` } as CSSProperties}>
+        {renderPages()}
+      </div>
+    );
+  }
+
   return (
     <div
       className="answer-sheet-page-root min-h-screen bg-ink-100 px-4 py-8"
@@ -1811,54 +1872,7 @@ export function AnswerSheetComposer({
           )}
         </div>
 
-        <div className="answer-sheet-print-shell overflow-x-auto pb-8">
-          <div ref={previewPagesRef} className="answer-sheet-preview-pages space-y-6" data-testid={isPreview ? "answer-sheet-preview-pages" : "answer-sheet-editor-pages"}>
-            {wideEditor ? logicalPages.map((indices, columnIndex) => (
-              <article
-                key={columnIndex}
-                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
-                style={{
-                  width: `${columnWidthMm + PAGE_PADDING_MM * 2}mm`,
-                  height: `${paperSize.heightMm}mm`,
-                }}
-                data-paper-size={settings.paperSize}
-                data-paper-view="edit"
-                data-paper-columns="1"
-                data-layout-columns={paperColumns}
-                data-editor-page={columnIndex + 1}
-              >
-                {renderColumn(indices, columnIndex)}
-              </article>
-            )) : sheets.map((sheetColumns, sheetIndex) => (
-              <article
-                key={sheetIndex}
-                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
-                style={{
-                  width: `${paperSize.physicalWidthMm}mm`,
-                  height: `${paperSize.heightMm}mm`,
-                }}
-                data-paper-size={settings.paperSize}
-                data-paper-view={isPreview ? "preview" : "edit"}
-                data-paper-columns={paperColumns}
-                data-paper-page={sheetIndex + 1}
-              >
-                {!isWidePaper && sheetIndex === 0 && renderHeader()}
-                <div
-                  className="answer-sheet-preview-grid grid min-h-0 flex-1"
-                  style={{
-                    gridTemplateColumns: `repeat(${paperColumns}, minmax(0, 1fr))`,
-                    columnGap: `${COLUMN_GAP_MM}mm`,
-                  }}
-                  data-testid="answer-sheet-column-flow"
-                >
-                  {Array.from({ length: paperColumns }, (_, columnIndex) => (
-                    renderColumn(sheetColumns[columnIndex], sheetIndex * paperColumns + columnIndex)
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
+        {renderPages()}
       </div>
     </div>
   );

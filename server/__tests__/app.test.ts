@@ -2769,6 +2769,28 @@ describe("production backend", () => {
     expect(download.headers["content-security-policy"]).toBe("sandbox; default-src 'none'");
   });
 
+  it("serves dynamic webpage cover documents only as authenticated opaque-origin sandbox content", async () => {
+    const session = await login(built.app);
+    const multipart = multipartPayload("cover.html", '<h1 id="title"></h1><script>document.getElementById("title").textContent="Ready"</script><script src="https://example.org/external.js"></script>', "text/html");
+    const upload = await built.app.inject({
+      method: "POST", url: "/api/files",
+      headers: { cookie: session.cookie, "x-inteschool-csrf": session.csrfToken, "content-type": multipart.contentType },
+      payload: multipart.body,
+    });
+    expect(upload.statusCode).toBe(200);
+    const { url } = upload.json<{ url: string }>();
+    const anonymous = await built.app.inject({ method: "GET", url: url + "/cover-document" });
+    expect(anonymous.statusCode).toBe(401);
+    const document = await built.app.inject({ method: "GET", url: url + "/cover-document", headers: { cookie: session.cookie } });
+    expect(document.statusCode).toBe(200);
+    expect(document.headers["content-security-policy"]).toContain("sandbox allow-scripts;");
+    expect(document.headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(document.headers["content-security-policy"]).not.toContain("allow-same-origin");
+    expect(document.body).toContain('textContent="Ready"');
+    expect(document.body).toContain("inteschool-webpage-cover");
+    expect(document.body).not.toContain("https://example.org/external.js");
+  });
+
   it("returns a generic server error when stored file content is missing", async () => {
     const session = await login(built.app);
     const multipart = multipartPayload("missing.txt", "temporary content");

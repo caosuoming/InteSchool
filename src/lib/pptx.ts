@@ -20,6 +20,8 @@ export interface PptxEmbeddedImage {
 }
 
 export interface PptxExtractionOptions {
+  /** Limit work when only the cover slide is needed. */
+  maxSlides?: number;
   imageUrl?: (
     slideNumber: number,
     relationshipId: string,
@@ -622,7 +624,7 @@ export async function extractPptxSlideOutlines(
   const slidePaths = Object.keys(zip.files)
     .filter((path) => PPTX_SLIDE_PATH.test(path))
     .sort((left, right) => slideNumber(left) - slideNumber(right))
-    .slice(0, MAX_SLIDES);
+    .slice(0, Math.min(MAX_SLIDES, options.maxSlides ?? MAX_SLIDES));
 
   return Promise.all(slidePaths.map(async (path, index) => {
     const xml = await zip.file(path)?.async("string") || "";

@@ -98,6 +98,7 @@ export function answerSheetInvalidationPatch<T extends ExamPaper | Lecture>(
     answerSheetPublishedAt: undefined,
     answerSheetSettings: undefined,
     answerSheetRevisionId: undefined,
+    answerSheetCoverUrl: undefined,
   } as Partial<T>;
 }
 
@@ -117,7 +118,7 @@ export function sanitizeExamPaperPatch(
   if (!isExamPaperStructureLocked(current) && !used) return metadataSafePatch;
   if (used) {
     for (const [key, value] of Object.entries(metadataSafePatch)) {
-      if (key === "questions" || key === "totalScore") continue;
+      if (key === "questions" || key === "totalScore" || key === "answerSheetCoverUrl") continue;
       if (!isDeepStrictEqual(current[key as keyof ExamPaper], value)) {
         throw new Error(current.answerSheetPublishedAt ? "答题卡已发布，请先撤回发布才能修改文档结构" : "文档已用，不能修改文档结构");
       }
@@ -193,6 +194,7 @@ export function sanitizeLecturePatch(
   if (!isDocumentStructureLocked(current) && !used) return metadataSafePatch;
   if (used) {
     for (const [key, value] of Object.entries(metadataSafePatch)) {
+      if (key === "answerSheetCoverUrl") continue;
       if (!isDeepStrictEqual(current[key as keyof Lecture], value)) {
         throw new Error(current.answerSheetPublishedAt ? "答题卡已发布，请先撤回发布才能修改文档结构" : "文档已用，不能修改文档结构");
       }
