@@ -79,6 +79,21 @@ describe("classroom example progress", () => {
     });
   });
 
+  it("records an owned personal teaching class even for a draft and synchronizes the source lecture", async () => {
+    const snapshot = state();
+    snapshot.personalClasses = [{ id: "personal-1", teacherId: "teacher-1", studentIds: ["bob", "outsider", "inactive"] }];
+    snapshot.lessonCoursewares[0].classIds = ["personal-1"];
+    snapshot.lessonCoursewares[0].status = "draft";
+    const teacher = { id: "teacher-1", schoolId: "school-1" } as Teacher;
+    await runWithState(snapshot, async () => {
+      await expect(analyticsService.recordClassroomQuestionProgress({ ...input, classId: "personal-1" }, teacher))
+        .resolves.toMatchObject([{ studentId: "bob", score: "done" }, { studentId: "outsider", score: "done" }]);
+      expect(snapshot.lectures[0].classIds).toEqual(["personal-1"]);
+      await expect(analyticsService.recordClassroomQuestionProgress({ ...input, classId: "personal-1" }, { ...teacher, id: "other" }))
+        .rejects.toThrow();
+    });
+  });
+
   it("rejects forged class, non-student, invisible question and cross-school requests", async () => {
     const snapshot = state();
     await runWithState(snapshot, async () => {
