@@ -107,6 +107,35 @@ const context: GradeImportContext = {
 };
 
 describe("buildGradeTotalScoreSegmentReport", () => {
+  it("independently scopes totals and inserts named subtotals without changing class values", () => {
+    const report = buildGradeTotalScoreSegmentReport(exam, {
+      ...template,
+      totalScoreSegmentOptions: {
+        highScore1Threshold: 90, highScore2Threshold: 80,
+        firstTierThreshold: 80, undergraduateThreshold: 70,
+        totalClassIds: { segment: ["class-2"], highScore1: ["class-1"],
+          highScore2: [], firstTier: ["class-2"], undergraduate: ["class-1"] },
+        subtotals: [
+          { id: "first", name: "一班小计", classIds: ["class-1", "class-1", "unknown"], position: 1 },
+          { id: "both", name: "合计", classIds: ["class-1", "class-2"], position: 4 },
+        ],
+      },
+    }, context, classAverageTemplate);
+    expect(report.columns.map((column) => column.label)).toEqual(["二班", "一班小计", "一班", "总计", "合计"]);
+    expect(report.rows.find((row) => row.threshold === 80)?.counts).toEqual({
+      "class-1": 2, "class-2": 1, __total__: 1, __custom_subtotal__first: 2, __custom_subtotal__both: 3,
+    });
+    const summary = Object.fromEntries(report.summaryRows.map((row) => [row.key, row.values]));
+    expect(summary.attendedCount.__total__).toBe(2);
+    expect(summary.highScore1Count.__total__).toBe(1);
+    expect(summary.highScore2Count.__total__).toBeNull();
+    expect(summary.firstTierRate.__total__).toBe("50.0%");
+    expect(summary.undergraduateRate.__total__).toBe("100.0%");
+    expect(summary.firstTierRate.__custom_subtotal__first).toBe("100.0%");
+    expect(summary.firstTierRate.__custom_subtotal__both).toBe("75.0%");
+    expect(report.totalStandardValidCounts.firstTier).toBe(2);
+  });
+
   it("respects shared class order across tracks when only general standards are visible", () => {
     const thirdClass = {
       ...context.classes[0], id: "class-10", name: "高三(10)班",

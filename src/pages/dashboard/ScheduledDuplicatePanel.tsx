@@ -186,6 +186,7 @@ export function ScheduledDuplicatePanel({ teacherId }: { teacherId: string }) {
                 </Button>
                 {item.kind === "library" ? <>
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => void execute(() => rpcCall("scheduledDuplicate", "resolveCandidate", [teacherId, item.id, "keep"]), "已保留两题")}>保留</Button>
+                  <Button variant="ghost" size="sm" disabled={busy || !item.leftQuestion || !item.rightQuestion} onClick={() => void execute(() => rpcCall("scheduledDuplicate", "resolveCandidate", [teacherId, item.id, "similar"]), "已保留两题并标记雷同题")}>保留为雷同题</Button>
                   <Button size="sm" disabled={busy || !item.leftQuestion || !item.rightQuestion} onClick={() => setMergeCandidate(item)}>合并</Button>
                 </> : <>
                   <Button variant="ghost" size="sm" disabled={busy} onClick={() => void execute(() => rpcCall("scheduledDuplicate", "resolveCandidate", [teacherId, item.id, "add"]), "已新增至题库")}>新增</Button>

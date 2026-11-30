@@ -3450,3 +3450,31 @@ describe("issue 1539: interleaved mathematics essay prompts", () => {
     expect(question.analysis).toContain("(2) 过点 A");
   });
 });
+
+describe("issue 1619: math answers and explanations in the same paragraph", () => {
+  const math = { ...config, subject: "数学" };
+
+  it("splits numbered answers with or without analysis labels and preserves highlights", () => {
+    const blocks = parseDocumentBlocks([
+      "一、选择题",
+      "1. 选择正确结论 A. 甲 B. 乙 C. 丙 D. 丁",
+      "2. 选择正确结论 A. 甲 B. 乙 C. 丙 D. 丁",
+      "3. 选择正确结论 A. 甲 B. 乙 C. 丙 D. 丁",
+      "4. 选择正确结论 A. 甲 B. 乙 C. 丙 D. 丁",
+      "参考答案与解析",
+      "1. B 解析 由条件可知。",
+      "2. C 函数单调递增。【试题亮点】考查函数性质。",
+      "3. Ｄ 易知",
+      "【试题亮点】注意边界。",
+      "4. A 初步计算。",
+      "【解析】进一步验证。",
+    ].join("\n"), math).filter((block) => block.type === "question");
+    expect(blocks).toHaveLength(4);
+    expect(blocks.map((block) => block.answer)).toEqual(["B", "C", "Ｄ", "A"]);
+    expect(blocks.map((block) => block.analysis)).toEqual([
+      "由条件可知。", "函数单调递增。", "易知", "初步计算。\n进一步验证。",
+    ]);
+    expect(blocks[1].summary).toBe("考查函数性质。");
+    expect(blocks[2].summary).toBe("注意边界。");
+  });
+});

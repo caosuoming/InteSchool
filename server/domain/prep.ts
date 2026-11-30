@@ -24,6 +24,7 @@ import { lectureService } from "./lecture.js";
 import { db, computeDuplicateHash } from "../runtime-db.js";
 import { delay, genId } from "../domain-shared.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
+import { remapSimilarQuestions } from "./similarQuestion.js";
 import { createNotification } from "./notification.js";
 
 function mergeQuestionTextField(
@@ -1048,6 +1049,8 @@ export const prepService = {
         );
       }
     }
+
+    remapSimilarQuestions(sourceQuestionId, targetQuestionId);
 
     // 删除源题目
     db.update("questions", (list) => list.filter((q) => q.id !== sourceQuestionId));

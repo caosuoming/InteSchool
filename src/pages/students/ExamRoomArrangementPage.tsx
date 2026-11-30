@@ -53,6 +53,8 @@ import {
 import { examGroupsShareExamTime, fixedRoomIdsForSubject, normalizeExamRoomSharing, resolveSameSeatSubjectGroups, summarizeExamGroups, type ExamGroupSummary } from "@/lib/exam-arrangement";
 
 const DEFAULT_SUBJECTS = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理"];
+const OPTIONAL_ALL_SUBJECTS = ["音乐", "美术", "通用"];
+const ALL_SUBJECT_OPTIONS = [...DEFAULT_SUBJECTS, ...OPTIONAL_ALL_SUBJECTS];
 const CORE_SUBJECTS = ["语文", "数学", "英语"];
 const ACADEMIC_TEST_SUBJECTS = ["物理", "化学", "生物", "政治", "历史", "地理"];
 
@@ -296,8 +298,8 @@ function DeskLabelPrintCard({
 function uniqueSubjects(values: string[]): string[] {
   const selected = new Set(values.map((item) => item.trim()).filter(Boolean));
   return [
-    ...DEFAULT_SUBJECTS.filter((subject) => selected.has(subject)),
-    ...[...selected].filter((subject) => !DEFAULT_SUBJECTS.includes(subject)),
+    ...ALL_SUBJECT_OPTIONS.filter((subject) => selected.has(subject)),
+    ...[...selected].filter((subject) => !ALL_SUBJECT_OPTIONS.includes(subject)),
   ];
 }
 
@@ -1279,28 +1281,32 @@ export default function ExamRoomArrangementPage({ embedded = false }: { embedded
   const setSubjectSetupMode = (mode: ExamSubjectSetupMode) => {
     if (!context) return;
     updateDraft((current) => {
+      const enabledSubjects = mode === "all"
+        ? current.subjects
+        : current.subjects.filter((subject) => !OPTIONAL_ALL_SUBJECTS.includes(subject));
       const selectionSubjects = mode === "all"
         ? current.selectionSubjects
         : Object.fromEntries(subjectSelectionNames(context).map((selectionName) => [
           selectionName,
-          subjectsForSetupMode(mode, selectionName, current.subjects),
+          subjectsForSetupMode(mode, selectionName, enabledSubjects),
         ]));
       const studentSubjects = context.students.map((student) => {
         const existing = current.studentSubjects.find((item) => item.studentId === student.id);
         const subjects = mode === "all"
-          ? current.subjects
+          ? enabledSubjects
           : student.subjectSelection
-            ? selectionSubjects?.[student.subjectSelection] || current.subjects
-            : current.subjects;
+            ? selectionSubjects?.[student.subjectSelection] || enabledSubjects
+            : enabledSubjects;
         return { studentId: student.id, subjects: [...subjects], absent: Boolean(existing?.absent) };
       });
       return {
         ...current,
         subjectSetupMode: mode,
+        subjects: enabledSubjects,
         selectionSubjects,
         classRules: current.classRules.map((rule) => ({
           ...rule,
-          defaultSubjects: mostCommonClassSubjects(rule.classId, context, studentSubjects, current.subjects),
+          defaultSubjects: mostCommonClassSubjects(rule.classId, context, studentSubjects, enabledSubjects),
         })),
         studentSubjects,
       };
@@ -1323,11 +1329,21 @@ export default function ExamRoomArrangementPage({ embedded = false }: { embedded
           name,
           enabled ? items.filter((item) => item !== subject) : items,
         ])),
+        classRules: current.classRules.map((rule) => ({
+          ...rule,
+          defaultSubjects: enabled
+            ? rule.defaultSubjects.filter((item) => item !== subject)
+            : current.subjectSetupMode === "all"
+              ? uniqueSubjects([...rule.defaultSubjects, subject])
+              : rule.defaultSubjects,
+        })),
         studentSubjects: current.studentSubjects.map((selection) => ({
           ...selection,
           subjects: enabled
             ? selection.subjects.filter((item) => item !== subject)
-            : selection.subjects,
+            : current.subjectSetupMode === "all"
+              ? uniqueSubjects([...selection.subjects, subject])
+              : selection.subjects,
         })),
       };
     });
@@ -1849,7 +1865,7 @@ export default function ExamRoomArrangementPage({ embedded = false }: { embedded
                   </div>
                   <div className="mt-4">
                     <div className="mb-2 text-xs font-medium text-ink-500">勾选本次考试包含的学科</div>
-                    <div className="flex flex-wrap gap-2">{DEFAULT_SUBJECTS.map((subject) => (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="本次考试包含的学科">{(draft.subjectSetupMode === "all" ? ALL_SUBJECT_OPTIONS : DEFAULT_SUBJECTS).map((subject) => (
                       <CheckboxPill key={subject} checked={draft.subjects.includes(subject)} label={subject} onClick={() => toggleSubject(subject)} />
                     ))}</div>
                   </div>

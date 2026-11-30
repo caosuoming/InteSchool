@@ -166,6 +166,11 @@ describe("DOCX structure-aware text extraction", () => {
     );
   });
 
+  it("preserves the lower limit and operand of an inline Word limit function", async () => {
+    const data = await makeDocx(`<w:p><w:r><w:t>求 </w:t></w:r><m:oMath><m:func><m:fName><m:limLow><m:e><m:r><m:t>lim</m:t></m:r></m:e><m:lim><m:r><m:t>x→0</m:t></m:r></m:lim></m:limLow></m:fName><m:e><m:r><m:t>f(x)</m:t></m:r></m:e></m:func></m:oMath><w:r><w:t>。</w:t></w:r></w:p>`);
+    await expect(extractDocxStructuredText(data)).resolves.toBe(String.raw`求 $\lim\limits_{x\rightarrow 0} f(x)$。`);
+  });
+
   it("preserves statistical mean overbars during document decomposition", async () => {
     const data = await makeDocx(`
       <w:p>

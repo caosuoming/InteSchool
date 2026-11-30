@@ -15,6 +15,7 @@ import {
   questionService,
   createVerifiedExtractQuestions,
 } from "./question.js";
+import { linkSimilarQuestions } from "./similarQuestion.js";
 import { materialService } from "./material.js";
 import { lectureService } from "./lecture.js";
 import { examPaperService } from "./examPaper.js";
@@ -130,6 +131,7 @@ export const extractService = {
       item.duplicateAction !== "merge"
       && !(item.status === "duplicate" && item.duplicateOf)
       && item.duplicateAction !== "add"
+      && item.duplicateAction !== "similar"
       && item.status !== "confirmed",
     );
     for (const item of items.questions) {
@@ -192,6 +194,13 @@ export const extractService = {
         continue;
       }
       if (!item.stem.trim()) throw new Error("题干不能为空");
+      if (item.duplicateAction === "similar") {
+        const target = item.duplicateTargetId && await questionService.getQuestion(item.duplicateTargetId);
+        if (!target || (target.schoolId !== schoolId && !target.isShared)
+          || questionContentSimilarity(item, target) < HIGH_SIMILARITY_THRESHOLD) {
+          throw new Error("雷同题不存在、不可访问或相似度不足");
+        }
+      }
       newQuestionItems.push(item);
     }
 
@@ -224,6 +233,10 @@ export const extractService = {
       }),
     );
     newQuestions.forEach((created, index) => {
+      const item = newQuestionItems[index];
+      if (item.duplicateAction === "similar" && item.duplicateTargetId) {
+        linkSimilarQuestions(created.id, item.duplicateTargetId);
+      }
       createdQuestions.push(created);
       questionIdByItemId[newQuestionItems[index].id] = created.id;
     });

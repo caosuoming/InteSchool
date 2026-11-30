@@ -9,6 +9,8 @@ import type {
   GradeImportContext,
   GradeStatisticsTemplate,
   GradeTotalScoreTargetKey,
+  GradeTotalScoreAggregateKey,
+  GradeTotalScoreSubtotal,
 } from "@/types";
 import {
   buildGradeTotalScoreSegmentReport,
@@ -124,7 +126,7 @@ export function GradeTotalScoreSegmentTable({
     const row = report.summaryRows.find((item) => item.key === `general-${targetKey}Count`)
       || report.summaryRows.find((item) => item.key === `${targetKey}Count`);
     const count = row?.values.__total__;
-    const total = report.unifiedValidTotalCounts.__total__;
+    const total = report.totalStandardValidCounts[targetKey];
     return typeof count === "number" ? `${count}人（${total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "—"}）` : "—人（—）";
   };
   const separateStandardStats = (classIds: string[], targetKey: GradeTotalScoreTargetKey) => {
@@ -173,6 +175,37 @@ export function GradeTotalScoreSegmentTable({
       ...patch,
     },
   });
+
+  const updateAggregateClasses = (key: GradeTotalScoreAggregateKey, classIds: string[] | undefined) => {
+    updateSegmentOptions({
+      totalClassIds: { ...effectiveTemplate.totalScoreSegmentOptions?.totalClassIds, [key]: classIds },
+    });
+    void autoSave();
+  };
+
+  const subtotals = effectiveTemplate.totalScoreSegmentOptions?.subtotals || [];
+  const saveSubtotals = (next: GradeTotalScoreSubtotal[]) => {
+    updateSegmentOptions({ subtotals: next });
+    void autoSave();
+  };
+  const subtotalColumnKey = (id: string) => `__custom_subtotal__${id}`;
+  const updateSubtotal = (id: string, patch: Partial<GradeTotalScoreSubtotal>) => {
+    const columns = report.columns.map((column) => column.key);
+    if (patch.position !== undefined) {
+      const current = columns.indexOf(subtotalColumnKey(id));
+      if (current >= 0) {
+        columns.splice(current, 1);
+        columns.splice(patch.position, 0, subtotalColumnKey(id));
+      }
+    }
+    saveSubtotals(subtotals.map((item) => ({
+      ...item,
+      ...(item.id === id ? patch : {}),
+      position: columns.indexOf(subtotalColumnKey(item.id)),
+    })));
+  };
+  const toggleClass = (ids: string[], id: string, checked: boolean) =>
+    checked ? [...new Set([...ids, id])] : ids.filter((entry) => entry !== id);
 
   const updateGeneralThreshold = (targetKey: GradeTotalScoreTargetKey, value: string) => {
     const options = effectiveTemplate.totalScoreSegmentOptions || {};
@@ -458,6 +491,77 @@ export function GradeTotalScoreSegmentTable({
               </div>
             </div>
           )}
+          <div className="mt-3 space-y-3 border-t border-ink-200 pt-3" data-testid="total-aggregate-settings">
+            <div className="text-xs font-semibold text-ink-800">总计及个性化小计</div>
+            <p className="text-xs text-ink-500">各总计独立选择班级。达线总计仍遵循单独排名规则；个性化小计可按所选班级统计并调整列位置。</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {([["segment", "总分分数段"], ...TOTAL_SCORE_STANDARD_LABELS] as Array<[GradeTotalScoreAggregateKey, string]>).map(([key, label]) => {
+                const selected = effectiveTemplate.totalScoreSegmentOptions?.totalClassIds?.[key];
+                return (
+                  <fieldset key={key} className="rounded border border-ink-200 p-2">
+                    <legend className="px-1 text-xs font-semibold">{label}总计</legend>
+                    <div className="mb-2 flex gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => updateAggregateClasses(key, undefined)}>全部班级</Button>
+                      <Button size="sm" variant="ghost" onClick={() => updateAggregateClasses(key, [])}>清空</Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {report.classes.map((item) => (
+                        <label key={item.classId} className="flex items-center gap-1 text-xs">
+                          <input type="checkbox" checked={selected?.includes(item.classId) ?? true}
+                            aria-label={`${label}总计包含${item.classLabel}`}
+                            onChange={(event) => updateAggregateClasses(key, toggleClass(selected ?? visibleClassIds, item.classId, event.target.checked))} />
+                          {item.classLabel}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                );
+              })}
+            </div>
+            {subtotals.map((subtotal, index) => (
+              <fieldset key={subtotal.id} className="space-y-2 rounded border border-ink-200 p-2">
+                <legend className="px-1 text-xs font-semibold">个性化小计 {index + 1}</legend>
+                <div className="flex flex-wrap items-end gap-2">
+                  <Input label={`小计 ${index + 1} 名称`} value={subtotal.name}
+                    onChange={(event) => updateSegmentOptions({ subtotals: subtotals.map((item) => item.id === subtotal.id ? { ...item, name: event.target.value } : item) })}
+                    onBlur={() => void autoSave()} />
+                  <label className="text-xs">列位置
+                    <select className="ml-2 rounded border border-ink-200 bg-paper p-1"
+                      aria-label={`小计 ${index + 1} 列位置`}
+                      value={report.columns.findIndex((column) => column.key === subtotalColumnKey(subtotal.id))}
+                      onChange={(event) => updateSubtotal(subtotal.id, { position: Number(event.target.value) })}>
+                      {report.columns.map((_, position) => <option key={position} value={position}>第 {position + 1} 列</option>)}
+                    </select>
+                  </label>
+                  <Button size="sm" variant="ghost" onClick={() => {
+                    const columns = report.columns.filter((column) => column.key !== subtotalColumnKey(subtotal.id));
+                    saveSubtotals(subtotals.filter((item) => item.id !== subtotal.id)
+                      .map((item) => ({ ...item, position: columns.findIndex((column) => column.key === subtotalColumnKey(item.id)) })));
+                  }}>删除小计</Button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {report.classes.map((item) => (
+                    <label key={item.classId} className="flex items-center gap-1 text-xs">
+                      <input type="checkbox" checked={subtotal.classIds.includes(item.classId)}
+                        aria-label={`小计 ${index + 1} 包含${item.classLabel}`}
+                        onChange={(event) => updateSubtotal(subtotal.id, { classIds: toggleClass(subtotal.classIds, item.classId, event.target.checked) })} />
+                      {item.classLabel}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+            <Button size="sm" variant="outline" onClick={() => {
+              const position = report.columns.findIndex((column) => column.kind === "total");
+              saveSubtotals([...subtotals.map((item) => {
+                const current = report.columns.findIndex((column) => column.key === subtotalColumnKey(item.id));
+                return { ...item, position: current >= position ? current + 1 : current };
+              }), {
+                id: crypto.randomUUID(), name: `小计${subtotals.length + 1}`,
+                classIds: [...visibleClassIds], position,
+              }]);
+            }}>新增小计</Button>
+          </div>
           <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-ink-200 pt-3" data-testid="general-standard-settings">
             <span className="mb-2 text-xs font-semibold text-ink-800">通用总分标准</span>
             {TOTAL_SCORE_STANDARD_LABELS.map(([targetKey, label]) => (

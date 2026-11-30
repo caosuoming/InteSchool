@@ -4,6 +4,7 @@ import type { AppState, SessionUser } from "../types.js";
 import type { DatabaseStore } from "../database.js";
 import { enqueueDueDuplicateSchedules, invokeRpc, withSerializedState } from "../rpc.js";
 import type { AnswerRecord, Question, ExamPaper, Lecture } from "../../src/types/index.js";
+import { analyticsService } from "./analytics.js";
 import { runWithState } from "../runtime-db.js";
 import { nextExecution, runDueDuplicateSchedules, scheduledDuplicateService } from "./scheduledDuplicate.js";
 
@@ -40,6 +41,26 @@ describe("scheduled duplicate scan", () => {
       await scheduledDuplicateService.resolveCandidate("teacher", candidate.id, "keep");
       expect(await scheduledDuplicateService.runSchedule("teacher", task.id)).toBe(0);
       expect(await scheduledDuplicateService.listCandidates("teacher")).toHaveLength(0);
+    });
+  });
+
+  it("keeps similar questions independent and excludes only direct neighbors from training recommendations", async () => {
+    const data = state(["a", "b", "c"].map((id) => question(id, "一元二次方程的求根公式是什么？")));
+    data.answerRecords = [record("r", "a")];
+    await runWithState(data, async () => {
+      const task = await makeTask("library");
+      await scheduledDuplicateService.runSchedule("teacher", task.id);
+      const candidates = await scheduledDuplicateService.listCandidates("teacher");
+      for (const candidate of candidates) {
+        const ids = [candidate.leftQuestionId, candidate.rightQuestionId];
+        await scheduledDuplicateService.resolveCandidate("teacher", candidate.id,
+          ids.includes("b") ? "similar" : "keep");
+      }
+      expect((data.questions as Question[]).map((q) => q.id)).toEqual(["a", "b", "c"]);
+      expect(await analyticsService.getAnsweredQuestionIds(["student"])).toEqual(new Set(["a"]));
+      expect(await analyticsService.getAnsweredQuestionIds(["student"], undefined, true)).toEqual(new Set(["a", "b"]));
+      expect(await analyticsService.getAnsweredQuestionIds(["other"], undefined, true)).toEqual(new Set());
+      expect(await scheduledDuplicateService.runSchedule("teacher", task.id)).toBe(0);
     });
   });
 
