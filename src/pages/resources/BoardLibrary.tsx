@@ -9,9 +9,12 @@ import { BoardChapterTree } from "@/components/board/BoardChapterTree";
 import { chapterOptions } from "@/components/board/board-chapters";
 import { Modal } from "@/components/ui/Modal";
 import { TreeView } from "@/components/tree/TreeView";
+import { questionService } from "@/services/question";
+import { MathHtml } from "@/components/ui/MathHtml";
 import { BoardCanvas } from "@/components/board/BoardCanvas";
+import { addFreeBoardNode } from "@/components/board/board-free-node";
 import { BoardRichTextField } from "@/components/board/BoardRichTextField";
-import type { BoardDocument, BoardEdge, BoardNode, TreeNode } from "@/types";
+import type { BoardDocument, BoardEdge, BoardNode, TreeNode, Question } from "@/types";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "未知错误";
@@ -49,6 +52,12 @@ export function BoardLibrary() {
   const [chapterTree, setChapterTree] = useState<TreeNode | null>(null);
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
   const [chapterPickerOpen, setChapterPickerOpen] = useState(false);
+  const [questionNodeId, setQuestionNodeId] = useState<string | null>(null);
+  const [questionKeyword, setQuestionKeyword] = useState("");
+  const [questionResults, setQuestionResults] = useState<Question[]>([]);
+  const [questionPage, setQuestionPage] = useState(1);
+  const [questionTotal, setQuestionTotal] = useState(0);
+  const [questionLoading, setQuestionLoading] = useState(false);
   const [richEditorOpen, setRichEditorOpen] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [libraryCollapsed, setLibraryCollapsed] = useState(false);
@@ -150,6 +159,30 @@ export function BoardLibrary() {
 
   const selected = board?.nodes.find((item) => item.id === selectedNodeId);
   const edge = board?.edges.find((item) => item.id === selectedEdgeId);
+  const addFreeNode = () => {
+    if (!board || board.kind !== "structure") return;
+    const next = addFreeBoardNode(board);
+    setBoard(next);
+    setSelectedNodeId(next.nodes.at(-1)!.id);
+    setSelectedEdgeId(null);
+  };
+  const searchQuestions = async (page = 1, keyword = questionKeyword) => {
+    if (!board) return;
+    setQuestionLoading(true);
+    try {
+      const result = await questionService.listQuestionPage({ subject: board.subject, keyword }, page, 20);
+      setQuestionResults(result.items);
+      setQuestionPage(page);
+      setQuestionTotal(result.total);
+    } catch (error) { toast.error("题目加载失败", errorMessage(error)); }
+    finally { setQuestionLoading(false); }
+  };
+  const insertFreeQuestion = (question: Question) => {
+    setBoard((current) => current ? { ...current, nodes: current.nodes.map((node) => node.id === questionNodeId && node.free
+      ? { ...node, freeQuestion: { stem: question.stem, type: question.type, options: question.options,
+        answer: question.answer, analysis: question.analysis, summary: question.summary } } : node) } : current);
+    setQuestionNodeId(null);
+  };
   const addNode = () => {
     if (!board || !selected) return;
     const title = window.prompt("请输入子节点名称");
@@ -268,6 +301,7 @@ export function BoardLibrary() {
           <div className="truncate text-sm font-semibold text-ink-800">{board.title}</div>
           {board.kind === "structure" && board.chapterId && <div className="truncate text-[11px] text-amber-700">章节：{chapterPath(chapterTree, board.chapterId) || "节点已失效"}</div>}
         </div>
+        {board.kind === "structure" && <button type="button" onClick={addFreeNode} className="rounded-md border px-2 py-1.5 text-xs">添加自由节点</button>}
         {board.kind === "structure" && <button type="button" aria-label="关联章节课目录" onClick={() => setChapterPickerOpen(true)}
           className="flex shrink-0 items-center gap-1 rounded-md border border-ink-200 px-2 py-1.5 text-xs text-ink-700 hover:bg-mist">
           <FolderTree className="h-3.5 w-3.5" />章节课目录
@@ -384,6 +418,10 @@ export function BoardLibrary() {
             className="sr-only" onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
         {selected.imageUrl && <button type="button" className="text-xs text-red-600" onClick={() => changeNode({ imageUrl: undefined })}>移除图片</button>}
+        {selected.free && <div className="space-y-2">
+          <button type="button" className="rounded-md border px-2 py-1.5 text-xs" onClick={() => { setQuestionNodeId(selected.id); setQuestionKeyword(""); setQuestionResults([]); void searchQuestions(1, ""); }}>插入题目</button>
+          {selected.freeQuestion && <><MathHtml>{selected.freeQuestion.stem}</MathHtml><button type="button" className="text-xs text-red-600" onClick={() => changeNode({ freeQuestion: undefined })}>移除题目</button></>}
+        </div>}
         <div className="flex gap-2">
           <button onClick={addNode} className="flex items-center gap-1 rounded-md border border-ink-200 px-2 py-1.5 text-xs"><GitBranchPlus className="h-3.5 w-3.5" />添加子节点</button>
           {(board.kind === "structure" || !selected.sourceKnowledgeId) && selected.id !== board.rootNodeId &&
@@ -438,6 +476,23 @@ export function BoardLibrary() {
           <button type="button" onClick={() => { patch({ chapterId: undefined }); setSelectedChapterId(null); setChapterPickerOpen(false); }}
             className="text-xs text-red-600">清除关联</button>
           <span className="text-xs text-ink-400">选择节点后点击“保存”以生效</span>
+        </div>
+      </div>
+    </Modal>
+    <Modal open={!!questionNodeId} onClose={() => setQuestionNodeId(null)} title="选择自由节点题目" size="lg">
+      <div className="space-y-3 p-4">
+        <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void searchQuestions(); }}>
+          <input aria-label="搜索题目" className="min-w-0 flex-1 rounded border p-2" value={questionKeyword} onChange={(event) => setQuestionKeyword(event.target.value)} />
+          <button type="submit" disabled={questionLoading} className="rounded border px-3">搜索</button>
+        </form>
+        <div className="max-h-[55vh] space-y-2 overflow-auto">
+          {questionResults.map((question) => <button type="button" key={question.id} onClick={() => insertFreeQuestion(question)} className="block w-full rounded border p-2 text-left text-sm hover:bg-mist"><MathHtml>{question.stem}</MathHtml></button>)}
+          {!questionResults.length && <p className="text-sm text-ink-500">{questionLoading ? "加载中…" : "暂无题目"}</p>}
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <button type="button" disabled={questionLoading || questionPage <= 1} onClick={() => void searchQuestions(questionPage - 1)}>上一页</button>
+          <span>第 {questionPage} 页，共 {questionTotal} 题</span>
+          <button type="button" disabled={questionLoading || questionPage * 20 >= questionTotal} onClick={() => void searchQuestions(questionPage + 1)}>下一页</button>
         </div>
       </div>
     </Modal>

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { BoardDocument } from "@/types";
+import { addFreeBoardNode, freeNodeGeometry } from "./board-free-node";
 import { BoardCanvas } from "./BoardCanvas";
 import { focusBoardNodes } from "./board-layout";
 
@@ -58,6 +59,28 @@ describe("board canvas focus view", () => {
     expect(button.style.borderColor).toBe("rgb(18, 58, 188)");
     expect(wrapper.querySelectorAll("[data-board-port]")).toHaveLength(6);
     expect(wrapper.querySelector("[data-board-port] span")?.className).toContain("h-[2.4px]");
+  });
+
+  it("creates independent free nodes with move and scale handles", () => {
+    const structure = addFreeBoardNode({ ...board, kind: "structure" });
+    const node = structure.nodes.at(-1)!;
+    expect(node.free).toBe(true);
+    expect(structure.edges).toEqual(board.edges);
+    expect(addFreeBoardNode(board)).toBe(board);
+    const open = vi.fn();
+    const change = vi.fn();
+    const modified = { ...structure, nodes: structure.nodes.map((item) => item.id === node.id
+      ? { ...item, freeQuestion: { type: "single", stem: "自由节点题干", options: ["选项"], answer: "", analysis: "" } } : item) };
+    const { container } = render(<BoardCanvas board={modified} classroom onChange={change}
+      onOpenFreeQuestion={open} renderFreeWriting={() => <span>书写层</span>} />);
+    const wrapper = container.querySelector(`[data-board-node-id="${node.id}"]`)!;
+    expect(within(wrapper as HTMLElement).getByText("自由节点题干")).toBeInTheDocument();
+    expect(within(wrapper as HTMLElement).getByText("书写层")).toBeInTheDocument();
+    expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /移动自由节点/ })).toHaveLength(2);
+    expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /缩放自由节点/ })).toHaveLength(2);
+    fireEvent.doubleClick(wrapper);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: node.id }));
+    expect(freeNodeGeometry(99, 99, 2, 1000, 600)).toMatchObject({ freeScale: 2, x: 75.2, y: 72 });
   });
 
   it("creates a connected node only when a handle is released on empty canvas", () => {

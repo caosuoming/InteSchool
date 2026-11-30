@@ -1,5 +1,6 @@
 import type { BoardDocument, BoardEdge, BoardNode, BoardPort, BoardLineRoute, TreeNode } from "../../src/types/index.js";
 import type { TeacherRecord } from "../types.js";
+import { containsHtmlTag, protectMathAnglesForHtmlParsing, sanitizeRichText } from "../../src/lib/question-rich-text.js";
 import { cleanBoardRichText } from "../../src/lib/board-rich-text.js";
 import { selectedSubject } from "../lib/resource-subject.js";
 import { personalResourceScopeId } from "../../src/lib/personal-resource-scope.js";
@@ -13,6 +14,12 @@ const PORTS: readonly BoardPort[] = ["top-left", "top-right", "bottom-left", "bo
 function safeRichText(value: unknown, allowImages = true): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
   return cleanBoardRichText(value, allowImages) || undefined;
+}
+function safeFreeQuestionContent(value: unknown): string {
+  if (typeof value !== "string") return "";
+  if (value.length > 1000000) throw new Error("题目内容过大");
+  const protectedContent = protectMathAnglesForHtmlParsing(value);
+  return containsHtmlTag(protectedContent) ? sanitizeRichText(protectedContent) : value;
 }
 function safeImage(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return undefined;
@@ -109,6 +116,16 @@ function normalizeNodes(raw: BoardNode[], rootNodeId: string): BoardNode[] {
     if (node.parentId !== null && typeof node.parentId !== "string") throw new Error("父节点不合法");
     return {
       id: node.id,
+      ...(node.free === true && node.id !== rootNodeId ? {
+        free: true,
+        freeScale: Number.isFinite(node.freeScale) ? Math.max(0.4, Math.min(3, node.freeScale!)) : 1,
+        ...(node.freeQuestion && typeof node.freeQuestion.stem === "string" && typeof node.freeQuestion.type === "string" ? { freeQuestion: {
+          type: node.freeQuestion.type, stem: safeFreeQuestionContent(node.freeQuestion.stem),
+          answer: safeFreeQuestionContent(node.freeQuestion.answer), analysis: safeFreeQuestionContent(node.freeQuestion.analysis),
+          options: Array.isArray(node.freeQuestion.options) ? node.freeQuestion.options.slice(0, 100).map(safeFreeQuestionContent) : undefined,
+          summary: node.freeQuestion.summary === undefined ? undefined : safeFreeQuestionContent(node.freeQuestion.summary),
+        } } : {}),
+      } : {}),
       label,
       parentId: node.parentId,
       ...(typeof node.sourceKnowledgeId === "string" ? { sourceKnowledgeId: node.sourceKnowledgeId } : {}),
@@ -305,6 +322,7 @@ export const boardService = {
     }
     let nodes = normalizeNodes(patch.nodes, existing.rootNodeId);
     if (existing.kind === "master") {
+      if (nodes.some((node) => node.free)) throw new Error("总导图不支持自由节点");
       const sources = new Map(master.nodes.filter((node) => node.sourceKnowledgeId).map((node) => [node.id, node]));
       for (const node of nodes) {
         if (node.sourceKnowledgeId && !sources.has(node.id)) throw new Error("无法伪造知识树节点");

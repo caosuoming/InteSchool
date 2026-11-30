@@ -124,6 +124,28 @@ describe("board library", () => {
     });
   });
 
+  it("persists independent free nodes with question markup and bounded scale", async () => {
+    await runWithState(fixture(), async () => {
+      const board = await boardService.createBoard("alice", "a");
+      const saved = await boardService.saveBoard(board.id, "alice", {
+        ...patch(board), nodes: [...board.nodes, {
+          id: "free", parentId: board.rootNodeId, label: "自由节点", x: 40, y: 50, free: true,
+          freeScale: 5, freeQuestion: { type: "single", stem: '<p>计算 x<sup>2</sup><img src="/uploads/sample.png" onerror="alert(1)"></p>', options: ["1", "2"], answer: "1", analysis: "说明" },
+        }],
+      });
+      const node = (await boardService.getBoard(saved.id, "alice")).nodes.find((item) => item.id === "free")!;
+      expect(node).toMatchObject({ free: true, freeScale: 3, freeQuestion: { options: ["1", "2"] } });
+      expect(node.freeQuestion?.stem).toContain("<sup>2</sup>");
+      expect(node.freeQuestion?.stem).toContain("/uploads/sample.png");
+      expect(node.freeQuestion?.stem).not.toContain("onerror");
+      expect(saved.edges.some((edge) => edge.to === "free")).toBe(false);
+      const master = (await boardService.listBoards("alice"))[0];
+      await expect(boardService.saveBoard(master.id, "alice", { ...patch(master), nodes: [...master.nodes,
+        { ...node, parentId: master.rootNodeId }],
+      })).rejects.toThrow("总导图不支持自由节点");
+    });
+  });
+
   it("persists border settings and validates chapter associations", async () => {
     const state = fixture();
     state.chapters = [

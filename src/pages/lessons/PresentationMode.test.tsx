@@ -188,6 +188,32 @@ describe("PresentationMode", () => {
     expect(screen.queryByTestId("linked-board-page")).not.toBeInTheDocument();
   });
 
+  it("adds writable free nodes, retains them on reopen and opens a question on a new page", async () => {
+    serviceMocks.getLessonBoards.mockResolvedValue([{
+      id: "linked-one", teacherId: "teacher-1", schoolId: "school-1", kind: "structure",
+      subject: "数学", title: "结构板书", rootNodeId: "root",
+      nodes: [
+        { id: "root", parentId: null, label: "结构板书", x: 50, y: 9 },
+        { id: "free", parentId: "root", label: "备课自由节点", x: 50, y: 50, free: true,
+          freeQuestion: { type: "essay", stem: "独立例题题干", answer: "答案", analysis: "" } },
+      ], edges: [], createdAt: "", updatedAt: "",
+    }]);
+    render(<PresentationMode slides={slides} initialIndex={0} students={[]} boardIds={["linked-one"]}
+      boardOwnerId="teacher-1" coursewareId="course-1" relatedQuestionsById={{}} onExit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "左侧打开结构板书" }));
+    await waitFor(() => expect(screen.getByTestId("linked-board-page")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "右侧打开结构板书" }));
+    fireEvent.click(screen.getByRole("button", { name: "左侧打开结构板书" }));
+    expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+    fireEvent.doubleClick(screen.getByLabelText("备课自由节点"));
+    expect(screen.queryByTestId("linked-board-page")).not.toBeInTheDocument();
+    expect(screen.getByText("独立例题题干")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
+    expect(screen.getByText("第二页内容")).toBeInTheDocument();
+  });
+
   it("does not credit a question when a slide changes before the two-minute threshold", async () => {
     vi.useFakeTimers();
     try {

@@ -1,5 +1,5 @@
 import katex from "katex";
-import sanitizeHtml from "sanitize-html";
+import { containsHtmlTag, protectMathAnglesForHtmlParsing, sanitizeRichText } from "@/lib/question-rich-text";
 import { normalizeLegacyOmmlMathText } from "@/lib/legacy-omml-formulas";
 import { normalizePlainMathText } from "@/lib/plain-math";
 import {
@@ -15,55 +15,6 @@ const ESCAPED_MATH_VARIABLE_PATTERN = /&lt;i\s+class=(?:&quot;|&#34;|&#x22;|&#39
 const ESCAPED_VERTICAL_SCRIPT_PATTERN = /&lt;(sub|sup|u)&gt;([\s\S]*?)&lt;\/\1&gt;/gi;
 const ESCAPED_ANSWER_BLANK_PATTERN = /&lt;span\s+class=(?:&quot;|&#34;|&#x22;|")knowledge-answer-blank(?:&quot;|&#34;|&#x22;|")\s+data-answer-index=(?:&quot;|&#34;|&#x22;|")(\d+)(?:&quot;|&#34;|&#x22;|")&gt;(_{4,})&lt;\/span&gt;/gi;
 
-const SAFE_RICH_TEXT_TAGS = sanitizeHtml.defaults.allowedTags.concat([
-  "img",
-  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col",
-  "math", "semantics", "annotation",
-  "mrow", "mi", "mo", "mn", "ms", "mtext", "mspace",
-  "msup", "msub", "msubsup", "mfrac", "msqrt", "mroot",
-  "mover", "munder", "munderover", "mtable", "mtr", "mtd",
-  "menclose", "mpadded", "mphantom",
-]);
-
-function sanitizeRichText(content: string): string {
-  return sanitizeHtml(content, {
-    allowedTags: SAFE_RICH_TEXT_TAGS,
-    allowedAttributes: {
-      "*": ["class", "title", "role", "aria-hidden", "data-latex", "data-answer-index", "data-answer-step", "style"],
-      a: ["href", "title", "target", "rel"],
-      img: ["src", "alt", "title", "width", "height", "loading"],
-      th: ["colspan", "rowspan", "scope"],
-      td: ["colspan", "rowspan"],
-      col: ["span"],
-      math: ["xmlns", "display"],
-      annotation: ["encoding"],
-    },
-    allowedStyles: {
-      "*": {
-        "font-family": [/^[^;{}<>]{1,120}$/],
-        "font-size": [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)$/],
-        "font-weight": [/^(?:normal|bold|[1-9]00)$/],
-        "font-style": [/^(?:normal|italic|oblique)$/],
-        "text-decoration": [/^(?:none|underline|line-through)$/],
-        color: [/^(?:#[0-9a-f]{3,8}|rgba?\([^;{}<>]+\)|hsla?\([^;{}<>]+\)|[a-z]+)$/i],
-        "background-color": [/^(?:#[0-9a-f]{3,8}|rgba?\([^;{}<>]+\)|hsla?\([^;{}<>]+\)|[a-z]+)$/i],
-        "text-align": [/^(?:left|center|right|justify)$/],
-        "vertical-align": [/^(?:top|middle|bottom)$/],
-        width: [/^\d+(?:\.\d+)?%$/],
-        height: [/^\d+(?:\.\d+)?%$/],
-      },
-    },
-    allowedSchemes: ["http", "https", "data"],
-    allowedSchemesByTag: {
-      img: ["http", "https", "data"],
-    },
-    allowProtocolRelative: false,
-    transformTags: {
-      a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer" }),
-      img: sanitizeHtml.simpleTransform("img", { loading: "lazy" }),
-    },
-  });
-}
 
 interface MathSegment {
   type: "text" | "inline" | "block";
@@ -351,21 +302,4 @@ function restoreEscapedStructuredMathMarkup(content: string): string {
   }
 
   return restored;
-}
-
-function protectMathAnglesForHtmlParsing(content: string): string {
-  return content.replace(
-    /\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g,
-    (_match, blockLatex: string | undefined, inlineLatex: string | undefined) => {
-      const latex = blockLatex ?? inlineLatex ?? "";
-      const protectedLatex = latex.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      return blockLatex !== undefined
-        ? `$$${protectedLatex}$$`
-        : `$${protectedLatex}$`;
-    },
-  );
-}
-
-function containsHtmlTag(content: string): boolean {
-  return /<[a-z][\s\S]*?>/i.test(content);
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { Eye, Pin, Search, X } from "lucide-react";
 import sanitizeHtml from "sanitize-html";
 import { cleanBoardRichText } from "@/lib/board-rich-text";
@@ -6,6 +6,8 @@ import type { BoardDocument, BoardNode, BoardPort } from "@/types";
 import { focusBoardNodes, type PositionedNode } from "./board-layout";
 import { addBoardNodeAtPoint, canReparent, connectBoardPorts, edgeGeometry, portPoint, PORTS, type NodeBounds, type Point } from "./board-routing";
 import { cn } from "@/lib/utils";
+import { MathHtml } from "@/components/ui/MathHtml";
+import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, freeNodeGeometry } from "./board-free-node";
 import { genId } from "@/lib/service-utils";
 
 interface BoardCanvasProps {
@@ -16,6 +18,11 @@ interface BoardCanvasProps {
   onSelectEdge?: (id: string) => void;
   onChange?: (board: BoardDocument) => void;
   readonly?: boolean;
+  classroom?: boolean;
+  selectionMode?: boolean;
+  renderBackgroundWriting?: () => ReactNode;
+  renderFreeWriting?: (node: BoardNode) => ReactNode;
+  onOpenFreeQuestion?: (node: BoardNode) => void;
   className?: string;
 }
 
@@ -33,10 +40,11 @@ function htmlNotes(html?: string) {
 }
 
 export function BoardCanvas({
-  board, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, onChange, readonly = false, className,
+  board, selectedNodeId, selectedEdgeId, onSelectNode, onSelectEdge, onChange, readonly = false, className, classroom = false, selectionMode = true, renderBackgroundWriting, renderFreeWriting, onOpenFreeQuestion,
 }: BoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; originalX: number; originalY: number; moved: boolean } | null>(null);
+  const freeDragRef = useRef<{ id: string; x: number; y: number; scale: number; startX: number; startY: number; direction: number; resize: boolean } | null>(null);
   const connectRef = useRef<{ id: string; port: BoardPort; startX: number; startY: number } | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [measured, setMeasured] = useState<Record<string, NodeBounds>>({});
@@ -87,7 +95,7 @@ export function BoardCanvas({
   });
 
   const handleDown = (event: ReactPointerEvent<HTMLButtonElement>, node: BoardNode) => {
-    if (readonly || !onChange || node.id === board.rootNodeId) return;
+    if (readonly || classroom || !onChange || node.id === board.rootNodeId) return;
     dragRef.current = { id: node.id, startX: event.clientX, startY: event.clientY,
       originalX: node.x, originalY: node.y, moved: false };
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -122,6 +130,28 @@ export function BoardCanvas({
     }];
     onChange({ ...board, nodes, edges });
   };
+  const startFree = (event: ReactPointerEvent<HTMLElement>, node: BoardNode, resize = false, direction = 1) => {
+    if (!onChange || readonly) return;
+    event.stopPropagation();
+    event.preventDefault();
+    onSelectNode?.(node.id);
+    freeDragRef.current = { id: node.id, x: node.x, y: node.y, scale: node.freeScale || 1, startX: event.clientX, startY: event.clientY, direction, resize };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const moveFree = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = freeDragRef.current;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!drag || !onChange || !rect?.width || !rect.height) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    const scaleDelta = (dx * FREE_NODE_WIDTH + dy * drag.direction * FREE_NODE_HEIGHT)
+      / (FREE_NODE_WIDTH ** 2 + FREE_NODE_HEIGHT ** 2);
+    const changes = drag.resize
+      ? freeNodeGeometry(drag.x, drag.y, drag.scale + scaleDelta, rect.width, rect.height)
+      : freeNodeGeometry(drag.x + dx / rect.width * 100, drag.y + dy / rect.height * 100, drag.scale, rect.width, rect.height);
+    onChange({ ...board, nodes: board.nodes.map((node) => node.id === drag.id ? { ...node, ...changes } : node) });
+  };
+  const endFree = () => { freeDragRef.current = null; };
   const startConnection = (event: ReactPointerEvent<HTMLButtonElement>, id: string, port: BoardPort) => {
     if (readonly || !onChange) return;
     event.stopPropagation();
@@ -204,7 +234,7 @@ export function BoardCanvas({
         {preview && <path d={`M${preview.start.x} ${preview.start.y} L${preview.end.x} ${preview.end.y}`}
           fill="none" stroke="#b88a35" strokeWidth="2" strokeDasharray="6 4" />}
       </svg>
-      {!readonly && <svg viewBox="0 0 1000 600" preserveAspectRatio="none"
+      {!readonly && !classroom && <svg viewBox="0 0 1000 600" preserveAspectRatio="none"
         className="absolute inset-0 h-full w-full" aria-label="板书连线">
         {lines.map(({ edge, geometry }) => <path key={edge.id} d={geometry.path}
           fill="none" stroke="transparent" strokeWidth="16" className="cursor-pointer"
@@ -216,7 +246,32 @@ export function BoardCanvas({
         style={{ left: `${geometry.midpoint.x / 10}%`, top: `${geometry.midpoint.y / 6}%`, fontSize: edge.fontSize || 13 }}
         onClick={() => !readonly && onSelectEdge?.(edge.id)}
         dangerouslySetInnerHTML={{ __html: htmlNotes(edge.richText) }} />)}
+      {renderBackgroundWriting?.()}
       {positioned.map(({ node, x, y, distance }) => {
+        if (node.free && board.kind === "structure") return <div key={node.id} data-board-node-id={node.id}
+          aria-label={node.label} className={cn("pointer-events-auto absolute z-20 touch-none rounded border border-ink-300 bg-white/90 shadow-sm", selectionMode && "cursor-move", selectedNodeId === node.id && "ring-2 ring-amber-500")}
+          style={{ left: `${x}%`, top: `${y}%`, width: FREE_NODE_WIDTH, height: FREE_NODE_HEIGHT, transform: `translate(-50%, -50%) scale(${node.freeScale || 1})` }}
+          onClick={() => onSelectNode?.(node.id)}
+          onDoubleClick={() => { if (node.freeQuestion && selectionMode) onOpenFreeQuestion?.(node); }}
+          onPointerDown={(event) => { if (selectionMode && event.button === 0) startFree(event, node); }}
+          onPointerMove={moveFree} onPointerUp={endFree} onPointerCancel={endFree}>
+          <div className="pointer-events-none absolute inset-2 overflow-hidden break-words text-xs" style={{ fontSize: node.fontSize || 14 }}>
+            {!node.hideLabel && <div className="font-semibold">{node.label}</div>}
+            {node.freeQuestion && <><MathHtml>{node.freeQuestion.stem}</MathHtml>{node.freeQuestion.options?.map((option, index) => <MathHtml key={index}>{option}</MathHtml>)}</>}
+            {node.richText && <div dangerouslySetInnerHTML={{ __html: htmlNotes(node.richText) }} />}
+            {node.imageUrl && <img src={node.imageUrl} alt={node.label} className="max-h-full max-w-full object-contain" />}
+          </div>
+          {renderFreeWriting?.(node)}
+          {!readonly && onChange && (["top-left", "bottom-left", "top-right", "bottom-right"] as const).map((corner) => {
+            const resize = corner.endsWith("right");
+            const top = corner.startsWith("top");
+            return <button key={corner} type="button" aria-label={`${resize ? "缩放" : "移动"}自由节点 ${corner}`}
+              className={cn("absolute z-30 h-4 w-4 touch-none rounded border border-ink-400 bg-white", top ? "-top-2" : "-bottom-2", resize ? "-right-2 cursor-nwse-resize" : "-left-2 cursor-move")}
+              onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => startFree(event, node, resize, top ? -1 : 1)}
+              onPointerMove={(event) => { event.stopPropagation(); moveFree(event); }} onPointerUp={endFree} onPointerCancel={endFree} />;
+          })}
+        </div>;
         const root = node.id === board.rootNodeId;
         const selected = node.id === selectedNodeId;
         const fontSize = node.fontSize || (root && board.kind === "structure" ? 26 : board.kind === "master"
@@ -242,7 +297,7 @@ export function BoardCanvas({
             {node.richText && <span className="mt-1 block break-words text-left font-normal [&_img]:max-h-48 [&_img]:max-w-full [&_img]:object-contain"
               dangerouslySetInnerHTML={{ __html: htmlNotes(node.richText) }} />}
           </button>
-          {!readonly && onChange && PORTS.map((port) => <button type="button" key={port}
+          {!readonly && !classroom && onChange && PORTS.map((port) => <button type="button" key={port}
             data-board-node={node.id} data-board-port={port}
             aria-label={`连接点 ${node.label} ${port}`} title={`拖动连接：${port}`}
             onPointerDown={(event) => startConnection(event, node.id, port)}
@@ -252,7 +307,7 @@ export function BoardCanvas({
             style={portPositions[port]}><span aria-hidden="true" className="h-[2.4px] w-[2.4px] rounded-full border-[0.5px] border-amber-700 bg-white group-hover:bg-amber-100" /></button>)}
         </div>;
       })}
-      {!readonly && <div className="absolute bottom-3 left-3 z-30 w-52 max-w-[42%]">
+      {!readonly && !classroom && <div className="absolute bottom-3 left-3 z-30 w-52 max-w-[42%]">
         <div className="flex items-center gap-1 rounded-md border border-ink-200 bg-white/95 px-2 shadow-sm">
           <Search size={14} className="text-ink-400" />
           <input aria-label="搜索导图节点" placeholder="搜索节点..." value={query} onChange={(event) => setQuery(event.target.value)}
