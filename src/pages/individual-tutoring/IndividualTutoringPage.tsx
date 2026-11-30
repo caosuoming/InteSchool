@@ -571,7 +571,7 @@ export default function IndividualTutoringPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => navigate(`${editPath}&preview=1`)}>上课</Button>
+                  <Button size="sm" onClick={() => navigate(`${editPath}&preview=1&teaching=1`)}>上课</Button>
                   <Button variant="outline" size="sm" onClick={() => navigate(editPath)}>编辑</Button>
                   <Button variant="outline" size="sm" disabled={coursewareActionId !== null} onClick={() => void changePersonalCoursewareLifecycle(courseware, "complete")}>已上课</Button>
                   <Button variant="outline" size="sm" disabled={coursewareActionId !== null} onClick={() => void changePersonalCoursewareLifecycle(courseware, "delete")}>删除</Button>

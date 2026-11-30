@@ -277,6 +277,7 @@ export function LessonEditorPage() {
   const [basketMaterialsLoading, setBasketMaterialsLoading] = useState(false);
 
   // 预览模式
+  const [personalTeaching, setPersonalTeaching] = useState(() => searchParams.get("teaching") === "1");
   const [previewMode, setPreviewMode] = useState(() => searchParams.get("preview") === "1");
   const [isEditorFullscreen, setIsEditorFullscreen] = useState(false);
   const editorFullscreenRef = useRef(false);
@@ -426,7 +427,7 @@ export function LessonEditorPage() {
   }, [id, loadCourseware, teacher]);
 
   useEffect(() => {
-    if (!teacher?.schoolId) return;
+    if (!teacher) return;
     Promise.all([
       classService.listMyStudents(teacher.schoolId, teacher.id),
       classService.listMyClasses(teacher.schoolId, teacher.id),
@@ -453,6 +454,8 @@ export function LessonEditorPage() {
     ? `/individual-tutoring/coursewares${returnClassId ? `?classId=${encodeURIComponent(returnClassId)}` : ""}`
     : "/my-lessons";
   const selectableClasses = isPersonalCourseware ? personalClasses : classes;
+  const teachingClass = personalTeaching && isPersonalCourseware
+    ? personalClasses.find((item) => item.id === returnClassId) : undefined;
 
   const currentSlide = slides[currentIndex];
   const selectedElement = currentSlide?.elements?.find((item) => item.id === selectedElementId) || null;
@@ -1563,6 +1566,7 @@ export function LessonEditorPage() {
   };
 
   const closePreview = () => {
+    setPersonalTeaching(false);
     setPreviewMode(false);
     if (document.fullscreenElement && document.exitFullscreen) {
       void document.exitFullscreen().catch(() => undefined);
@@ -1950,6 +1954,7 @@ export function LessonEditorPage() {
                     followedStudentIds={followedStudentIds}
                     studentWeaknessById={studentWeaknessById}
                     currentQuestion={currentQuestion}
+                    teacherId={previewMode ? undefined : teacherId}
                     relatedQuestions={relatedQuestions}
                     relatedQuestionsLoading={relatedQuestionsLoading}
                     relatedQuestionsById={relatedQuestionsMap}
@@ -2172,6 +2177,7 @@ export function LessonEditorPage() {
         open={questionMetadataOpen}
         onClose={() => setQuestionMetadataOpen(false)}
         question={currentQuestion}
+        showLessonCatalogs
         onSaved={(question) => {
           setCurrentQuestion(question);
           setRelatedQuestionsMap((questions) => (
@@ -2263,11 +2269,13 @@ export function LessonEditorPage() {
       {/* 预览模式（全屏覆盖） */}
       {previewMode && (
         <PresentationMode
-          slides={slides}
-          initialIndex={currentIndex}
+          slides={teachingClass ? slides.filter((slide) => !(slide.hiddenClassIds || []).includes(teachingClass.id)) : slides}
+          initialIndex={teachingClass ? 0 : currentIndex}
+          coursewareId={teachingClass ? courseware?.id : undefined}
+          classId={teachingClass?.id}
           boardIds={courseware?.boardIds}
           boardOwnerId={teacher?.id}
-          students={students}
+          students={teachingClass ? students.filter((student) => teachingClass.studentIds.includes(student.id)) : students}
           followedStudentIds={followedStudentIds}
           ignoredStudentIds={ignoredStudentIds}
           relatedQuestionsById={relatedQuestionsMap}

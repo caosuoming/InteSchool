@@ -126,6 +126,9 @@ function selectedAudienceStudentIds(
 export const analyticsService = {
   async recordClassroomQuestionProgress(input: ClassroomQuestionProgressInput, teacher: Teacher): Promise<AnswerRecord[]> {
     const courseware = db.read("lessonCoursewares").find((item) => item.id === input?.coursewareId);
+    if (courseware && teacher?.id === courseware.teacherId && ((db.read("personalClasses") || []) as PersonalClass[]).some(
+      (item) => item.id === input.classId && item.teacherId === teacher.id,
+    )) return recordClassroomQuestionProgress(input, courseware.schoolId, teacher.id);
     if (!teacher?.schoolId || courseware?.schoolId !== teacher.schoolId) throw new Error("无权访问该学校课件");
     const currentAffiliation = teacher.affiliations?.find((item) => item.id === teacher.currentAffiliationId);
     const assignedClasses = new Set([

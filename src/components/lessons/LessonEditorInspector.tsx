@@ -31,6 +31,7 @@ import type {
   SchoolClass,
   Student,
 } from "@/types";
+import { QuestionPageProperties } from "./QuestionPageProperties";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
@@ -60,6 +61,7 @@ interface LessonEditorInspectorProps {
   followedStudentIds: ReadonlySet<string>;
   studentWeaknessById: Readonly<Record<string, number | null | undefined>>;
   currentQuestion: Question | null;
+  teacherId?: string;
   relatedQuestions: Question[];
   relatedQuestionsLoading: boolean;
   relatedQuestionsById: Record<string, Question>;
@@ -207,6 +209,7 @@ export function LessonEditorInspector({
   followedStudentIds,
   studentWeaknessById,
   currentQuestion,
+  teacherId,
   relatedQuestions,
   relatedQuestionsLoading,
   relatedQuestionsById,
@@ -524,6 +527,10 @@ export function LessonEditorInspector({
               返回页面属性
             </Button>
           </div>
+        )}
+
+        {tab === "properties" && slide.type === "question" && currentQuestion?.id === slide.questionId && teacherId && (
+          <QuestionPageProperties key={currentQuestion.id} question={currentQuestion} teacherId={teacherId} students={students} onEdit={onEditQuestionMetadata} />
         )}
 
         {tab === "properties" && !selectedTextRegion && selectedElement && (

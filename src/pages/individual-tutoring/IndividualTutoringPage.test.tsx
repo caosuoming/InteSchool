@@ -339,7 +339,7 @@ describe("IndividualTutoringPage", () => {
     expect(screen.getByText(/0 页 · 可直接上课/)).toBeInTheDocument();
     expect(screen.queryByText("草稿")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "上课" }));
-    expect(await screen.findByTestId("editor-destination")).toHaveTextContent("preview=1");
+    expect(await screen.findByTestId("editor-destination")).toHaveTextContent("preview=1&teaching=1");
   });
 
   it("pushes homework only to personal classes not yet covered by a lesson deck", async () => {

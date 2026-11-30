@@ -1,4 +1,4 @@
-import type { AnswerRecord, AnswerScore, LessonCourseware, Lecture, Question, SchoolClass, Student } from "../../src/types/index.js";
+import type { AnswerRecord, AnswerScore, LessonCourseware, Lecture, PersonalClass, Question, SchoolClass, Student } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
 import { genId } from "../domain-shared.js";
 
@@ -11,10 +11,14 @@ export interface ClassroomQuestionProgressInput {
 }
 
 /** Persist an actual classroom question, not an arbitrary client-supplied student roster. */
-export function recordClassroomQuestionProgress(input: ClassroomQuestionProgressInput, schoolId: string): AnswerRecord[] {
+export function recordClassroomQuestionProgress(input: ClassroomQuestionProgressInput, schoolId: string, personalTeacherId?: string): AnswerRecord[] {
+  const personalClass = personalTeacherId ? ((db.read("personalClasses") || []) as PersonalClass[]).find((item) => (
+    item.id === input.classId && item.teacherId === personalTeacherId
+  )) : undefined;
   const courseware = (db.read("lessonCoursewares") as LessonCourseware[]).find((item) => (
     item.id === input?.coursewareId && item.schoolId === schoolId
-    && item.status === "published" && (item.lifecycleStatus || "active") === "active"
+    && (personalClass ? item.teacherId === personalTeacherId : item.status === "published")
+    && (item.lifecycleStatus || "active") === "active"
     && item.classIds.includes(input.classId)
   ));
   if (!courseware) throw new Error("课件不存在或未向该班级发布");
@@ -22,7 +26,7 @@ export function recordClassroomQuestionProgress(input: ClassroomQuestionProgress
     item.id === input.classId && item.schoolId === schoolId
     && item.status !== "deleted" && item.status !== "graduated"
   ));
-  if (!classroom) throw new Error("班级不存在或已停用");
+  if (!classroom && !personalClass) throw new Error("班级不存在或已停用");
   if (!courseware.slides.some((slide) => slide.type === "question"
     && slide.questionId === input.questionId
     && !(slide.hiddenClassIds || []).includes(input.classId))) {
@@ -38,7 +42,9 @@ export function recordClassroomQuestionProgress(input: ClassroomQuestionProgress
   }
   if (scored !== Boolean(input.studentId)) throw new Error("请选择有效的学生及掌握情况");
   const students = (db.read("students") as Student[]).filter((student) => (
-    student.schoolId === schoolId && student.classId === input.classId && student.status === "active"
+    student.status === "active" && (personalClass
+      ? personalClass.studentIds.includes(student.id)
+      : student.schoolId === schoolId && student.classId === input.classId)
   ));
   const participants = scored
     ? students.filter((student) => student.id === input.studentId)

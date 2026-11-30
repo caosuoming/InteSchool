@@ -22,6 +22,7 @@ interface QuickEditModalProps {
   onClose: () => void;
   question: Question | null;
   onSaved: (question: Question) => void;
+  showLessonCatalogs?: boolean;
 }
 
 type DirectoryTab = "chapter" | "knowledge" | "method" | "error";
@@ -32,10 +33,10 @@ function formatTimestamp(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function QuickEditModal({ open, onClose, question, onSaved }: QuickEditModalProps) {
+export function QuickEditModal({ open, onClose, question, onSaved, showLessonCatalogs = false }: QuickEditModalProps) {
   const { teacher } = useAuthStore();
   const enabledKinds = useMemo(() => knowledgeTreeKinds.map(({ kind }) => kind)
-    .filter((kind) => isKnowledgeTreeEnabled(teacher, kind)), [teacher]);
+    .filter((kind) => (showLessonCatalogs && kind !== "error") || isKnowledgeTreeEnabled(teacher, kind)), [teacher, showLessonCatalogs]);
   const isEnabled = useCallback((kind: DirectoryTab) => enabledKinds.includes(kind), [enabledKinds]);
   const [chapterIds, setChapterIds] = useState<string[]>([]);
   const [knowledgePointIds, setKnowledgePointIds] = useState<string[]>([]);
