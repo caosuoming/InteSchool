@@ -450,6 +450,19 @@ function normalizeTotalScoreSegmentOptions(
     undergraduate: normalizeThreshold(values?.undergraduate),
   });
   return {
+    totalClassIds: Object.fromEntries((["segment", "highScore1", "highScore2", "firstTier", "undergraduate"] as const)
+      .flatMap((key) => Array.isArray(options.totalClassIds?.[key])
+        ? [[key, [...new Set(options.totalClassIds[key].filter((id) => typeof id === "string" && id.length > 0))]]] : [])),
+    subtotals: (Array.isArray(options.subtotals) ? options.subtotals : [])
+      .filter((item, index, all) => item && typeof item.id === "string" && item.id.length > 0
+        && all.findIndex((other) => other?.id === item.id) === index)
+      .map((item) => ({
+        id: item.id,
+        name: typeof item.name === "string" ? item.name.trim() || "小计" : "小计",
+        classIds: [...new Set((Array.isArray(item.classIds) ? item.classIds : [])
+          .filter((id) => typeof id === "string" && id.length > 0))],
+        position: Number.isFinite(item.position) ? Math.max(0, Math.round(item.position)) : 0,
+      })),
     specialThresholds: normalizeSpecial(options.specialThresholds),
     customTotalSpecialThresholds: Object.fromEntries(customEntries(options.customTotalSpecialThresholds)
       .map(([id, values]) => [id, normalizeSpecial(values)])),

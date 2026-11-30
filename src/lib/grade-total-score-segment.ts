@@ -7,6 +7,8 @@ import type {
   GradeScoreRecord,
   GradeStatisticsTemplate,
   GradeTotalScoreTargetKey,
+  GradeTotalScoreAggregateKey,
+  GradeTotalScoreSegmentOptions,
 } from "../types/index.js";
 import { gradeCustomTotal } from "./grade-custom-totals.js";
 import { resolveClassAverageOptions } from "./grade-class-average.js";
@@ -79,6 +81,7 @@ export interface GradeTotalScoreSegmentReport {
   validTotalCounts: Record<string, number>;
   /** Denominators for the unified track and general standards; separate groups are excluded. */
   unifiedValidTotalCounts: Record<string, number>;
+  totalStandardValidCounts: Record<GradeTotalScoreTargetKey, number>;
 }
 
 export const DEFAULT_TOTAL_SCORE_SEGMENT_MAX = 700;
@@ -189,6 +192,7 @@ export function inferGradeClassAcademicTrack(
 function buildColumns(
   classes: GradeTotalScoreSegmentClass[],
   trackVisibility: Record<GradeAcademicTrack, Record<GradeTotalScoreTargetKey, boolean>>,
+  options: GradeTotalScoreSegmentOptions,
 ): GradeTotalScoreSegmentColumn[] {
   const columns: GradeTotalScoreSegmentColumn[] = [];
   // Preserve the shared class order, including interleaved science/arts classes.
@@ -217,8 +221,17 @@ function buildColumns(
     key: TOTAL_KEY,
     label: "总计",
     kind: "total",
-    classIds: classes.map((item) => item.classId),
+    classIds: classes.map((item) => item.classId).filter((id) => options.totalClassIds?.segment?.includes(id) ?? true),
   });
+  const available = new Set(classes.map((item) => item.classId));
+  for (const subtotal of [...(options.subtotals || [])].sort((a, b) => a.position - b.position)) {
+    columns.splice(Math.max(0, Math.min(columns.length, subtotal.position)), 0, {
+      key: `__custom_subtotal__${subtotal.id}`,
+      label: subtotal.name || "小计",
+      kind: "subtotal",
+      classIds: [...new Set(subtotal.classIds)].filter((id) => available.has(id)),
+    });
+  }
   return columns;
 }
 
@@ -332,7 +345,7 @@ export function buildGradeTotalScoreSegmentReport(
     ])),
   ])) as GradeTotalScoreSegmentReport["trackVisibility"];
   const classes = sourceClasses;
-  const columns = buildColumns(classes, trackVisibility);
+  const columns = buildColumns(classes, trackVisibility, options);
 
   const studentSelections = new Map(context.students.map((student) => [student.id, student.subjectSelection || ""]));
   const electiveSubjects = new Set<string>(ELECTIVE_GRADE_SUBJECTS);
@@ -461,14 +474,21 @@ export function buildGradeTotalScoreSegmentReport(
   // Separate-ranking classes retain their own per-class figures, evaluated
   // against their own thresholds, and are shown under their group standard.
   const unifiedIds = (classIds: string[]) => classIds.filter((id) => unifiedClassIds.has(id));
+  const totalIds = (key: GradeTotalScoreAggregateKey) => classes.map((item) => item.classId)
+    .filter((id) => options.totalClassIds?.[key]?.includes(id) ?? true);
+  const standardIds = (key: GradeTotalScoreTargetKey) => unifiedIds(totalIds(key));
+  const totalStandardValidCounts = Object.fromEntries(TARGET_KEYS.map((key) => [
+    key, standardIds(key).reduce((sum, id) => sum + (totalsByClass.get(id)?.length || 0), 0),
+  ])) as Record<GradeTotalScoreTargetKey, number>;
   const valuesByColumns = (
+    key: GradeTotalScoreTargetKey,
     classValues: Record<string, number | string | null>,
     aggregate: (classIds: string[]) => number | string | null,
   ) => Object.fromEntries(columns.map((column) => [
     column.key,
     column.kind === "class" && column.classId
       ? classValues[column.classId] ?? null
-      : aggregate(unifiedIds(column.classIds)),
+      : aggregate(column.kind === "total" ? standardIds(key) : column.track ? unifiedIds(column.classIds) : column.classIds),
   ]));
 
   const targetValues = (key: GradeTotalScoreTargetKey) => {
@@ -476,11 +496,11 @@ export function buildGradeTotalScoreSegmentReport(
       classItem.classId,
       targets[classItem.classId]?.[key] ?? null,
     ]));
-    return valuesByColumns(perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId] as number | null)));
+    return valuesByColumns(key, perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId] as number | null)));
   };
   const countValues = (key: GradeTotalScoreTargetKey) => {
     const perClass = Object.fromEntries(classes.map((classItem) => [classItem.classId, lineCounts[key][classItem.classId]]));
-    return valuesByColumns(perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId] as number | null)));
+    return valuesByColumns(key, perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId] as number | null)));
   };
   const statusValues = (key: GradeTotalScoreTargetKey) => {
     const perClass = Object.fromEntries(classes.map((classItem) => {
@@ -490,7 +510,7 @@ export function buildGradeTotalScoreSegmentReport(
       const difference = actual - target;
       return [classItem.classId, difference >= 0 ? `完成（+${difference}）` : `未完成（${difference}）`];
     }));
-    return valuesByColumns(perClass, (classIds) => {
+    return valuesByColumns(key, perClass, (classIds) => {
       const target = sumNumbers(classIds.map((classId) => targets[classId]?.[key]));
       const actual = sumNumbers(classIds.map((classId) => lineCounts[key][classId]));
       if (target === null || actual === null) return null;
@@ -507,7 +527,7 @@ export function buildGradeTotalScoreSegmentReport(
         typeof actual === "number" && total > 0 ? `${((actual / total) * 100).toFixed(1)}%` : null,
       ];
     }));
-    return valuesByColumns(perClass, (classIds) => {
+    return valuesByColumns(key, perClass, (classIds) => {
       const actual = sumNumbers(classIds.map((classId) => lineCounts[key][classId]));
       const total = classIds.reduce((sum, classId) => sum + (totalsByClass.get(classId)?.length || 0), 0);
       return actual !== null && total > 0 ? `${((actual / total) * 100).toFixed(1)}%` : null;
@@ -521,7 +541,7 @@ export function buildGradeTotalScoreSegmentReport(
       threshold === null || !unifiedClassIds.has(classItem.classId) ? null : (totalsByClass.get(classItem.classId) || [])
         .filter((total) => total >= threshold).length,
     ]));
-    return valuesByColumns(perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId])));
+    return valuesByColumns(key, perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId])));
   };
   const extraGeneralRows = TARGET_KEYS.filter((key) => generalVisibility[key]
     && (["science", "arts"] as const).some((track) => trackVisibility[track][key]))
@@ -582,5 +602,6 @@ export function buildGradeTotalScoreSegmentReport(
     }),
     validTotalCounts,
     unifiedValidTotalCounts,
+    totalStandardValidCounts,
   };
 }

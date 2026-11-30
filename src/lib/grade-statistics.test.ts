@@ -542,6 +542,20 @@ describe("grade statistics", () => {
     });
   });
 
+  it("persists selected total classes and custom subtotal definitions", () => {
+    const settings = buildDefaultGradeSettings(["数学"], ["class-1", "class-2"]);
+    const segment = settings.templates.find((item) => item.kind === "totalScoreSegment")!;
+    segment.totalScoreSegmentOptions = {
+      totalClassIds: { segment: ["class-1", "class-1"], highScore1: [] },
+      subtotals: [{ id: "custom-1", name: "  实验班  ", classIds: ["class-2", "class-2"], position: 2 }],
+    };
+    const normalized = normalizeGradeSettings(settings, ["数学"], ["class-1", "class-2"]);
+    expect(normalized.templates.find((item) => item.kind === "totalScoreSegment")?.totalScoreSegmentOptions).toMatchObject({
+      totalClassIds: { segment: ["class-1"], highScore1: [] },
+      subtotals: [{ id: "custom-1", name: "实验班", classIds: ["class-2"], position: 2 }],
+    });
+  });
+
   it("normalizes the separate ranking top-N independently", () => {
     const settings = buildDefaultGradeSettings(["数学"], ["class-1"]);
     const template = settings.templates.find((item) => item.kind === "totalScoreSegment")!;
