@@ -39,6 +39,15 @@ const item: QuestionDuplicateReviewItem = {
 };
 
 describe("QuestionDuplicateReviewModal", () => {
+  it("allows creating a separate similar question", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(<QuestionDuplicateReviewModal items={[item]} onClose={vi.fn()} onConfirm={onConfirm} />);
+    await user.click(screen.getByRole("button", { name: "相似题 1 雷同题" }));
+    await user.click(screen.getByRole("button", { name: "完成重题处理并入库" }));
+    expect(onConfirm).toHaveBeenCalledWith({ [item.id]: expect.objectContaining({ action: "similar" }) });
+  });
+
   it("keeps each comparison in two columns and highlights only incoming differences", () => {
     render(
       <QuestionDuplicateReviewModal

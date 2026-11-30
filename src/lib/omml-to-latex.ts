@@ -318,7 +318,7 @@ function convertSub(el: Element): string {
     return e;
   }
   const vector = vectorLimitAccent(sub, e);
-  return vector || `{${e}}_{${sub}}`;
+  return vector || stackedLimit(e, sub) || `{${e}}_{${sub}}`;
 }
 
 /**
@@ -332,8 +332,9 @@ function convertSubSup(el: Element): string {
   // Imported Word vectors may encode the arrow as the lower index of
   // m:sSubSup, not only m:sSub or m:limLow. Keep a real superscript.
   const vector = sub ? vectorLimitAccent(sub, e) : null;
-  let result = vector || e;
-  if (sub && sub.trim() !== "" && !vector) {
+  const limit = sub ? stackedLimit(e, sub) : null;
+  let result = vector || limit || e;
+  if (sub && sub.trim() !== "" && !vector && !limit) {
     result += `_{${sub}}`;
   }
   if (sup && sup.trim() !== "") {
@@ -465,16 +466,12 @@ function convertFunc(el: Element): string {
   const fName = getMathChild(el, "fName");
   const e = getMathChild(el, "e");
 
-  // 检查是否是极限等特殊函数
   const funcName = fName.trim();
 
-  if (/lim/i.test(funcName)) {
-    // 极限特殊处理
-    const limLow = el.getElementsByTagNameNS(MATH_NS, "limLow")[0];
-    if (limLow) {
-      return convertLimLow(limLow);
-    }
-    return `\\lim ${e}`;
+  // A function name may itself be a lower-limit structure. Keep the
+  // converted operator and append the function argument exactly once.
+  if (/^\\lim(?:sup|inf)?\\limits_/.test(funcName)) {
+    return `${funcName} ${e}`;
   }
 
   const latexFunc = mapFunction(funcName);
@@ -518,6 +515,8 @@ function mapFunction(name: string): string | null {
     "inf": "\\inf",
     "sup": "\\sup",
     "lim": "\\lim",
+    "limsup": "\\limsup",
+    "liminf": "\\liminf",
     "det": "\\det",
     "dim": "\\dim",
     "gcd": "\\gcd",
@@ -725,6 +724,12 @@ function convertBar(el: Element): string {
   return `\\overline{${e}}`;
 }
 
+function stackedLimit(base: string, condition: string): string | null {
+  const name = base.trim().replace(/^\\/, "");
+  if (!/^(lim|limsup|liminf)$/.test(name) || !condition.trim()) return null;
+  return `\\${name}\\limits_{${condition}}`;
+}
+
 /**
  * 下极限 m:limLow
  */
@@ -735,7 +740,7 @@ function convertLimLow(el: Element): string {
   // Certain imported MathType/Word vectors use a lower-limit arrow instead
   // of an accent, yielding a tiny arrow beneath AF₂ or F₂B.
   const vector = vectorLimitAccent(lim, e);
-  return vector || `{${e}}_{${lim}}`;
+  return vector || stackedLimit(e, lim) || `{${e}}_{${lim}}`;
 }
 
 /**

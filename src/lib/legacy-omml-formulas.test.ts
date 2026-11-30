@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { normalizeLegacyOmmlMathText } from "./legacy-omml-formulas";
 
 describe("normalizeLegacyOmmlMathText", () => {
+  it("stacks legacy limits without rewriting text commands or explicit side limits", () => {
+    const source = String.raw`$ {lim}_{x\rightarrow 0} + \limsup_{n\rightarrow\infty} + \lim\nolimits_{x\to0} + \text{lim}_{1}$`;
+    const expected = String.raw`$ \lim\limits_{x\rightarrow 0} + \limsup\limits_{n\rightarrow\infty} + \lim\nolimits_{x\to0} + \text{lim}_{1}$`;
+    expect(normalizeLegacyOmmlMathText(source)).toBe(expected);
+    expect(normalizeLegacyOmmlMathText(expected)).toBe(expected);
+  });
+
   it("repairs legacy curve and point labels", () => {
     expect(
       normalizeLegacyOmmlMathText(

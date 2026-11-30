@@ -118,8 +118,8 @@ export const analyticsService = {
     return rpcCall("analytics", "batchSaveAnswerRecords", [items]) as any;
   },
 
-  async getAnsweredQuestionIds(studentIds: string[], range?: DateRange): Promise<Set<string>> {
-    return rpcCall("analytics", "getAnsweredQuestionIds", [studentIds, range]) as any;
+  async getAnsweredQuestionIds(studentIds: string[], range?: DateRange, includeSimilar = false): Promise<Set<string>> {
+    return rpcCall("analytics", "getAnsweredQuestionIds", includeSimilar ? [studentIds, range, true] : [studentIds, range]) as any;
   },
 
   async getQuestionWeaknessScore(schoolId: string, studentIds: string[], range?: DateRange): Promise<Map<string, number>> {

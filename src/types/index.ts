@@ -1154,7 +1154,20 @@ export interface GradeTotalScoreTrackThresholds {
   undergraduate?: number;
 }
 
+export type GradeTotalScoreAggregateKey = "segment" | GradeTotalScoreTargetKey;
+
+export interface GradeTotalScoreSubtotal {
+  id: string;
+  name: string;
+  classIds: string[];
+  position: number;
+}
+
 export interface GradeTotalScoreSegmentOptions {
+  /** 缺省为全部班级；空数组表示不纳入任何班级。 */
+  totalClassIds?: Partial<Record<GradeTotalScoreAggregateKey, string[]>>;
+  /** 按显示位置插入的自定义小计。 */
+  subtotals?: GradeTotalScoreSubtotal[];
   /** 通用总分达线标准，适用于全部班级。 */
   generalThresholds?: GradeTotalScoreTrackThresholds;
   /** 通用标准是否展示；旧数据默认关闭。 */
@@ -2694,7 +2707,7 @@ export interface ExtractedQuestionItem {
   difficulty: number;
   status: "new" | "duplicate" | "confirmed" | "edited";
   duplicateOf?: Question;
-  duplicateAction?: "merge" | "add";
+  duplicateAction?: "merge" | "add" | "similar";
   duplicateTargetId?: string;
   duplicateFields?: DuplicateQuestionMergeFields;
   createdQuestion?: Question;

@@ -389,6 +389,8 @@ function isHeading(text: string, config: DocumentParseConfig): boolean {
 }
 
 const builtInSummaryKeywords = [
+  "试题亮点",
+  "【试题亮点】",
   "思维升华",
   "【思维升华】",
   "规律方法",
@@ -1275,16 +1277,16 @@ function splitNumberedTrailingEntries(line: string): NumberedTrailingEntry[] {
 }
 
 function splitMathConciseTrailingAnswer(solution: TrailingSolution): void {
-  if (!solution.answer || solution.analysis) return;
+  if (!solution.answer) return;
   // In answer keys, "1. B 由题意..." and "13. -2 代入..." have no
   // explicit 解析 label. Only split a short, unmistakable answer token.
-  const match = /^([A-H]{1,4}(?:[、,，;；][A-H]{1,4})*|[+\-−]?\d+(?:\.\d+)?(?:[/／]\d+)?|\$[^$\n]{1,70}\$)[ \t\u3000]+([^\n]+(?:\n[\s\S]*)?)$/i.exec(solution.answer.trim());
+  const match = /^([A-HＡ-Ｈａ-ｈ]{1,4}(?:[、,，;；][A-HＡ-Ｈａ-ｈ]{1,4})*|[+\-−]?\d+(?:\.\d+)?(?:[/／]\d+)?|\$[^$\n]{1,70}\$)[ \t\u3000]+([^\n]+(?:\n[\s\S]*)?)$/i.exec(solution.answer.trim());
   if (!match) return;
-  const isChoiceAnswer = /^[A-H]{1,4}(?:[、,，;；][A-H]{1,4})*$/i.test(match[1]);
+  const isChoiceAnswer = /^[A-HＡ-Ｈａ-ｈ]{1,4}(?:[、,，;；][A-HＡ-Ｈａ-ｈ]{1,4})*$/i.test(match[1]);
   const hasExplanationCue = /^(?:由|根据|因为|所以|故|利用|可得|可知|解得|代入|结合|设|当|因此|从|作|令|对|若|注意|本题|首先|∵|∴)/.test(match[2]);
-  if (!hasExplanationCue && (!isChoiceAnswer || match[2].length < 3)) return;
+  if (!hasExplanationCue && (!isChoiceAnswer || !/[\p{Script=Han}]/u.test(match[2]))) return;
   solution.answer = match[1];
-  solution.analysis = match[2].trim();
+  solution.analysis = [match[2].trim(), solution.analysis].filter(Boolean).join("\n");
 }
 
 function normalizeTableHeader(value: string): string {
@@ -2936,7 +2938,7 @@ export function parseDocumentBlocks(content: string, config: DocumentParseConfig
       kind: "answerAnalysis",
       embedded: { prefix: line.slice(0, marker.index), remainder: line.slice(marker.index + marker[0].length) },
     }] : [];
-  }).reverse();
+  }).reverse().sort((left, right) => Number(Boolean(left.embedded)) - Number(Boolean(right.embedded)));
 
   for (const { index: headingIndex, kind, embedded } of solutionHeadingIndexes) {
     const headingLine = lines[headingIndex].trim();

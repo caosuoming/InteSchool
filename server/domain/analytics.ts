@@ -20,6 +20,7 @@ import { delay, genId } from "../domain-shared.js";
 import { publishAnswerSheetsForUsage } from "./document-resource-lock.js";
 import { annotateTreeWithQuestionCounts } from "./tree-counts.js";
 import { recordClassroomQuestionProgress, type ClassroomQuestionProgressInput } from "./classroomQuestionProgress.js";
+import { similarTrainingExclusions } from "./similarQuestion.js";
 import { sameQuestionIds, sameQuestionKey } from "./sameQuestion.js";
 
 /** 知识点掌握情况统计项 */
@@ -483,11 +484,15 @@ export const analyticsService = {
   },
 
   // 获取指定学生列表做过的题目 ID 集合
-  async getAnsweredQuestionIds(studentIds: string[], range?: DateRange): Promise<Set<string>> {
+  async getAnsweredQuestionIds(studentIds: string[], range?: DateRange, includeSimilar = false): Promise<Set<string>> {
     await delay(150);
-    let records = db.read("answerRecords").filter((a) => studentIds.includes(a.studentId));
-    records = filterByDateRange(records, range);
-    return sameQuestionIds(records.map((r) => r.questionId), db.read("questions") as Question[]);
+    const records = db.read("answerRecords").filter((a) => studentIds.includes(a.studentId));
+    const questions = db.read("questions") as Question[];
+    const ids = sameQuestionIds(filterByDateRange(records, range).map((r) => r.questionId), questions);
+    if (includeSimilar) {
+      for (const id of similarTrainingExclusions(records.map((r) => r.questionId), questions)) ids.add(id);
+    }
+    return ids;
   },
 
   // 获取指定学生列表在每道题上的平均正确率（用于推荐排序）

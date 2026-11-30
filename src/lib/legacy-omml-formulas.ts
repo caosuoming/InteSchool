@@ -48,6 +48,10 @@ function normalizeLegacyOmmlDelimiters(latex: string): string {
 
 export function normalizeOmmlLatexStructures(latex: string): string {
   return latex
+    // Old imports used an ordinary italic subscript or an inline limit.
+    // Keep explicit \\nolimits and unrelated variable subscripts unchanged.
+    .replace(/(?<![A-Za-z\\])\{(?:\\)?(lim(?:sup|inf)?)\}\s*(?=_)/g, String.raw`\$1\limits`)
+    .replace(/\\(lim(?:sup|inf)?)\s*(?=_)/g, String.raw`\$1\limits`)
     .replace(LEGACY_CROSSED_MATRIX_DELIMITER_PATTERN,
       String.raw`\left\{\begin{matrix}$1\end{matrix}\right.`)
     .replace(LEGACY_REDUNDANT_CASES_DELIMITER_PATTERN, "$1")

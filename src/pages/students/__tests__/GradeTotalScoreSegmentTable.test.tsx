@@ -106,6 +106,32 @@ const context: GradeImportContext = {
 };
 
 describe("GradeTotalScoreSegmentTable", () => {
+  it("saves independent class selection and allows adding, moving and removing subtotals", async () => {
+    const user = userEvent.setup();
+    const onAutoSave = vi.fn();
+    function Harness() {
+      const [settings, setSettings] = useState(exam.settings);
+      return <GradeTotalScoreSegmentTable exam={exam} settings={settings} template={template}
+        classAverageTemplate={classAverageTemplate} context={context} onChange={setSettings}
+        onAutoSave={onAutoSave} />;
+    }
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "调整分数段" }));
+    const segment = screen.getByRole("checkbox", { name: "总分分数段总计包含1班" });
+    expect(segment).toBeChecked();
+    await user.click(segment);
+    expect(segment).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "高分1总计包含1班" })).toBeChecked();
+    expect(onAutoSave.mock.lastCall?.[0].templates[1].totalScoreSegmentOptions.totalClassIds.segment).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "新增小计" }));
+    expect(screen.getByRole("columnheader", { name: "小计1" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "小计 1 列位置" }), "0");
+    expect(screen.getAllByRole("columnheader")[1]).toHaveTextContent("小计1");
+    await user.click(screen.getByRole("button", { name: "删除小计" }));
+    expect(screen.queryByRole("columnheader", { name: "小计1" })).not.toBeInTheDocument();
+    expect(onAutoSave.mock.lastCall?.[0].templates[1].totalScoreSegmentOptions.subtotals).toEqual([]);
+  });
+
   it("renders cumulative class counts and saves score range changes", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
