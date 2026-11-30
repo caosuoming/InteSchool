@@ -620,6 +620,7 @@ function authorize(
     !teacher.schoolId
     && service !== "school"
     && service !== "help"
+    && service !== "chat"
     && service !== "knowledge"
     && !personalResourceAccess
     && !(isPlatformAdmin(teacher) && (service === "organization" || service === "quota"))

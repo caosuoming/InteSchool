@@ -1,4 +1,13 @@
 export const serviceParameters = {
+  chat: {
+    getOverview: ["teacher"],
+    createConversation: ["input", "teacher"],
+    listMessages: ["conversationId", "teacher", "beforeId"],
+    sendMessage: ["conversationId", "text", "teacher"],
+    setPinned: ["contactId", "pinned", "teacher"],
+    createPersonalGroup: ["name", "memberIds", "teacher"],
+    deletePersonalGroup: ["groupId", "teacher"],
+  },
   "scheduledDuplicate": {
     "listSchedules": ["teacherId"], "listCandidates": ["teacherId"],
     "createSchedule": ["teacherId", "kind", "repeat", "nextRunAt", "timezoneOffsetMinutes"],
