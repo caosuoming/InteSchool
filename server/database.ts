@@ -135,7 +135,9 @@ function questionSearchWhere(filter: QuestionFilter): { clauses: string[]; param
       if (field === "remark") return `(coalesce(data_json->>'remark','') || ' ' || coalesce((data_json->'remarks')::text,''))`;
       return `coalesce(data_json->>'${field}','')`;
     });
-    add(`lower(${expressions.join(" || ' ' || ")}) LIKE __PARAM__`, `%${filter.keyword.trim().toLowerCase()}%`);
+    for (const keyword of filter.keyword.toLowerCase().split(/\s+/).filter(Boolean)) {
+      add(`(${expressions.map((expression) => `strpos(lower(${expression}), __PARAM__) > 0`).join(" OR ")})`, keyword);
+    }
   }
   if (filter.ids?.length) add("id = ANY(__PARAM__::text[])", filter.ids);
   if (filter.noChapter) clauses.push("jsonb_array_length(coalesce(data_json->'chapterIds', '[]'::jsonb)) = 0");
