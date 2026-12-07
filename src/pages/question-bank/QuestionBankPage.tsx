@@ -51,6 +51,7 @@ import { getQuestionOptionGridColumns } from "@/lib/question-option-layout";
 import { inferScore } from "@/services/analytics";
 import { generateQuestionDocx } from "@/lib/docx";
 import { treeNameMap } from "@/lib/basket-audience";
+import { QuestionStudentUsage } from "./QuestionStudentUsage";
 
 const QuestionDetail = lazy(() => import("@/components/question/QuestionDetail"));
 const QuestionEditor = lazy(() => import("@/components/question/QuestionEditor"));
@@ -1997,6 +1998,7 @@ export default function QuestionBankPage({
                 </div>
               );
             })()}
+            <QuestionStudentUsage key={usageDetailModal.question.id} questionId={usageDetailModal.question.id} />
           </div>
         )}
       </Modal>

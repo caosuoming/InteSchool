@@ -9,6 +9,7 @@ import type {
   LectureSection,
   PersonalClass,
   Question,
+  QuestionStudentUsage,
   SchoolClass,
   Student,
   Teacher,
@@ -144,6 +145,34 @@ export const analyticsService = {
     await delay(200);
     const records = db.read("answerRecords").filter((a) => a.questionId === questionId);
     return filterByDateRange(records, range);
+  },
+
+  async listQuestionStudentUsage(questionId: string, teacher: TeacherRecord): Promise<QuestionStudentUsage[]> {
+    const questions = db.read("questions") as Question[];
+    const question = questions.find((item) => item.id === questionId);
+    if (!question || (question.teacherId !== teacher.id && !question.isShared)) throw new Error("无权访问该资源");
+
+    const ids = sameQuestionIds([questionId], questions);
+    const personalStudentIds = new Set((db.read("personalClasses") || [])
+      .filter((item) => item.teacherId === teacher.id).flatMap((item) => item.studentIds));
+    const ownDocumentIds = new Set([
+      ...(db.read("lectures") || []), ...(db.read("examPapers") || []),
+    ].filter((item) => item.teacherId === teacher.id).map((item) => item.id));
+    const students = new Map<string, Student>(((db.read("students") || []) as Student[]).map((student) => [student.id, student]));
+    return (db.read("answerRecords") || []).flatMap((record) => {
+      if (!ids.has(record.questionId)) return [];
+      const student = students.get(record.studentId);
+      if (!student || !(
+        (teacher.schoolId && student.schoolId === teacher.schoolId)
+        || personalStudentIds.has(student.id)
+        || ownDocumentIds.has(record.lectureId)
+      )) return [];
+      const score = inferScore(record);
+      const scoreRate = record.earnedScore !== undefined && record.maxScore !== undefined && record.maxScore > 0
+        ? record.earnedScore / record.maxScore
+        : score === "done" ? null : score === "correct" ? 1 : score === "partial" ? 0.5 : 0;
+      return [{ id: record.id, studentName: student.name, answeredAt: record.answeredAt, scoreRate }];
+    }).sort((a, b) => Date.parse(b.answeredAt) - Date.parse(a.answeredAt));
   },
 
   async listAnswerRecordsByStudent(studentId: string, range?: DateRange): Promise<AnswerRecord[]> {

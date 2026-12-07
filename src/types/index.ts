@@ -2690,6 +2690,13 @@ export interface AnswerRecord {
   answeredAt: string;
 }
 
+export interface QuestionStudentUsage {
+  id: string;
+  studentName: string;
+  answeredAt: string;
+  scoreRate: number | null;
+}
+
 // ============ AI 拆解类型 ============
 
 export type DuplicateQuestionFieldChoice = "existing" | "incoming" | "both";
