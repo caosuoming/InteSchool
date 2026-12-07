@@ -1,4 +1,12 @@
 import { rpcCall } from "./api";
+import { clearResourceCache } from "@/lib/resource-cache";
+
+async function mutateDirectory(method: string, args: unknown[]): Promise<unknown> {
+  const result = await rpcCall("knowledge", method, args);
+  clearResourceCache("question-directory");
+  clearResourceCache("question");
+  return result;
+}
 
 import type {
   Chapter,
@@ -43,11 +51,11 @@ export const knowledgeService = {
   },
 
   async addErrorReason(schoolId: string, parentId: string | null, name: string): Promise<ErrorReason> {
-    return rpcCall("knowledge", "addErrorReason", [schoolId, parentId, name]) as any;
+    return mutateDirectory("addErrorReason", [schoolId, parentId, name]) as any;
   },
 
   async addThoughtMethod(schoolId: string, parentId: string | null, name: string): Promise<ThoughtMethod> {
-    return rpcCall("knowledge", "addThoughtMethod", [schoolId, parentId, name]) as any;
+    return mutateDirectory("addThoughtMethod", [schoolId, parentId, name]) as any;
   },
 
   async getAliasIds(knowledgePointId: string, schoolId: string): Promise<string[]> {
@@ -75,7 +83,7 @@ export const knowledgeService = {
     type: TreeNodeType,
     name: string,
   ): Promise<DirectoryCatalogSummary> {
-    return rpcCall("knowledge", "createDirectoryCatalog", [teacherId, type, name]) as any;
+    return mutateDirectory("createDirectoryCatalog", [teacherId, type, name]) as any;
   },
 
   async renameDirectoryCatalog(
@@ -83,7 +91,7 @@ export const knowledgeService = {
     catalogId: string,
     name: string,
   ): Promise<DirectoryCatalogSummary> {
-    return rpcCall("knowledge", "renameDirectoryCatalog", [teacherId, catalogId, name]) as any;
+    return mutateDirectory("renameDirectoryCatalog", [teacherId, catalogId, name]) as any;
   },
 
   async listDirectoryNodeAssociations(
@@ -100,7 +108,7 @@ export const knowledgeService = {
     targetCatalogId: string,
     targetNodeId: string,
   ): Promise<DirectoryNodeAssociation> {
-    return rpcCall("knowledge", "createDirectoryNodeAssociation", [
+    return mutateDirectory("createDirectoryNodeAssociation", [
       teacherId,
       sourceCatalogId,
       sourceNodeId,
@@ -113,7 +121,7 @@ export const knowledgeService = {
     teacherId: string,
     associationId: string,
   ): Promise<void> {
-    return rpcCall("knowledge", "deleteDirectoryNodeAssociation", [teacherId, associationId]) as any;
+    return mutateDirectory("deleteDirectoryNodeAssociation", [teacherId, associationId]) as any;
   },
 
   async listDirectoryDonations(teacherId: string, type: TreeNodeType): Promise<DirectoryDonation[]> {
@@ -121,7 +129,7 @@ export const knowledgeService = {
   },
 
   async donateDirectory(teacherId: string, type: TreeNodeType): Promise<DirectoryDonationUpsertResult> {
-    return rpcCall("knowledge", "donateDirectory", [teacherId, type]) as any;
+    return mutateDirectory("donateDirectory", [teacherId, type]) as any;
   },
 
   async acceptDirectoryDonation(
@@ -129,19 +137,19 @@ export const knowledgeService = {
     donationId: string,
     mode: DirectoryDonationAcceptMode,
   ): Promise<DirectoryCatalogSummary> {
-    return rpcCall("knowledge", "acceptDirectoryDonation", [teacherId, donationId, mode]) as any;
+    return mutateDirectory("acceptDirectoryDonation", [teacherId, donationId, mode]) as any;
   },
 
   async activateDirectoryCatalog(teacherId: string, catalogId: string): Promise<DirectoryCatalogSummary> {
-    return rpcCall("knowledge", "activateDirectoryCatalog", [teacherId, catalogId]) as any;
+    return mutateDirectory("activateDirectoryCatalog", [teacherId, catalogId]) as any;
   },
 
   async addChapter(schoolId: string, parentId: string | null, name: string): Promise<Chapter> {
-    return rpcCall("knowledge", "addChapter", [schoolId, parentId, name]) as any;
+    return mutateDirectory("addChapter", [schoolId, parentId, name]) as any;
   },
 
   async addKnowledgePoint(schoolId: string, parentId: string | null, name: string, questionCount: number = 0): Promise<KnowledgePoint> {
-    return rpcCall("knowledge", "addKnowledgePoint", [schoolId, parentId, name, questionCount]) as any;
+    return mutateDirectory("addKnowledgePoint", [schoolId, parentId, name, questionCount]) as any;
   },
 
   async getChapterPath(chapterId: string): Promise<string> {
@@ -158,26 +166,26 @@ export const knowledgeService = {
     nodeId: string,
     prerequisites: NodePrerequisite[],
   ): Promise<void> {
-    return rpcCall("knowledge", "setNodePrerequisites", [teacherId, type, nodeId, prerequisites]) as any;
+    return mutateDirectory("setNodePrerequisites", [teacherId, type, nodeId, prerequisites]) as any;
   },
 
   async renameNode(id: string, type: TreeNodeType, newName: string): Promise<void> {
-    return rpcCall("knowledge", "renameNode", [id, type, newName]) as any;
+    return mutateDirectory("renameNode", [id, type, newName]) as any;
   },
 
   async deleteNode(id: string, type: TreeNodeType): Promise<void> {
-    return rpcCall("knowledge", "deleteNode", [id, type]) as any;
+    return mutateDirectory("deleteNode", [id, type]) as any;
   },
 
   async mergeNodes(sourceId: string, targetId: string, type: TreeNodeType): Promise<void> {
-    return rpcCall("knowledge", "mergeNodes", [sourceId, targetId, type]) as any;
+    return mutateDirectory("mergeNodes", [sourceId, targetId, type]) as any;
   },
 
   async moveNode(id: string, type: TreeNodeType, newParentId: string | null): Promise<void> {
-    return rpcCall("knowledge", "moveNode", [id, type, newParentId]) as any;
+    return mutateDirectory("moveNode", [id, type, newParentId]) as any;
   },
 
   async reorderSiblings(ids: string[], type: TreeNodeType): Promise<void> {
-    return rpcCall("knowledge", "reorderSiblings", [ids, type]) as any;
+    return mutateDirectory("reorderSiblings", [ids, type]) as any;
   }
 };

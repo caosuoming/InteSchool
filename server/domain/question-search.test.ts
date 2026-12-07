@@ -129,6 +129,32 @@ describe("question pagination", () => {
     });
   });
 
+  it("filters and sorts use-mode criteria before pagination without exposing private questions", async () => {
+    const teacher = { id: "teacher-1", schoolId: "school-1" } as TeacherRecord;
+    const questions = [
+      question("high", { knowledgePointIds: ["high"] }),
+      question("low", { knowledgePointIds: ["low"] }),
+      question("untrained", { knowledgePointIds: ["none"] }),
+      question("private", { teacherId: "teacher-2", knowledgePointIds: ["low"] }),
+    ];
+    await runWithState(state(questions), async () => {
+      const criteria = { trainingStatus: "trained" as const, mastery: [
+        { knowledgePointId: "high", totalAttempts: 4, correctRate: 0.8 },
+        { knowledgePointId: "low", totalAttempts: 4, correctRate: 0.25 },
+        { knowledgePointId: "none", totalAttempts: 0, correctRate: 0 },
+      ] };
+      const first = await questionService.listQuestionPage({}, 1, 1, "newest", teacher, criteria);
+      const second = await questionService.listQuestionPage({}, 2, 1, "newest", teacher, criteria);
+      expect(first.total).toBe(2);
+      expect(first.items.map((item) => item.id)).toEqual(["low"]);
+      expect(second.items.map((item) => item.id)).toEqual(["high"]);
+      const done = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { answeredOnlyIds: ["private", "high"] });
+      expect(done.items.map((item) => item.id)).toEqual(["high"]);
+      const empty = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { answeredOnlyIds: [] });
+      expect(empty.total).toBe(0);
+    });
+  });
+
   it("keeps teacher subject-filtered pages on indexed pagination", async () => {
     const teacher = { id: "teacher-1", schoolId: "school-1" } as TeacherRecord;
     const filter = { teacherId: teacher.id, subject: "数学" };
@@ -165,6 +191,7 @@ describe("question pagination", () => {
       );
       expect(result).toEqual({
         ...backendPage,
+        directoryNames: { chapter: {}, knowledge: {}, method: {} },
         items: [expect.objectContaining({ id: "db-page", usageCount: 0 })],
       });
     }, { searchQuestions, searchQuestionPage });

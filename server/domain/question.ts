@@ -6,6 +6,8 @@ import type {
   Question,
   QuestionAdaptationInput,
   QuestionFilter,
+  QuestionPageCriteria,
+  QuestionPageDirectoryNames,
   QuestionLink,
   QuestionType,
   QuestionRemark,
@@ -18,7 +20,7 @@ import type { TeacherRecord } from "../types.js";
 import { db, computeDuplicateHash, type QuestionSortKey } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { resourceSubject, selectedSubject } from "../lib/resource-subject.js";
-import { knowledgeService } from "./knowledge.js";
+import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 import { assertResourceCapacity } from "./quota.js";
 import { linkSameQuestions } from "./sameQuestion.js";
 import {
@@ -65,7 +67,14 @@ function collectLectureQuestionIds(sections: readonly LectureSection[]): string[
   return ids;
 }
 
+const usageCountsCache = new WeakMap<Lecture[], WeakMap<ExamPaper[], Map<string, number>>>();
+
 function currentQuestionUsageCounts(): Map<string, number> {
+  const lectures = (db.read("lectures") || []) as Lecture[];
+  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  const immutable = Object.isFrozen(lectures) && Object.isFrozen(papers);
+  const cached = immutable ? usageCountsCache.get(lectures)?.get(papers) : undefined;
+  if (cached) return cached;
   const counts = new Map<string, number>();
   const addDocumentReferences = (questionIds: readonly string[]) => {
     for (const questionId of new Set(questionIds)) {
@@ -73,13 +82,18 @@ function currentQuestionUsageCounts(): Map<string, number> {
     }
   };
 
-  for (const lecture of (db.read("lectures") || []) as Lecture[]) {
+  for (const lecture of lectures) {
     addDocumentReferences(collectLectureQuestionIds(lecture.sections || []));
   }
-  for (const paper of (db.read("examPapers") || []) as ExamPaper[]) {
+  for (const paper of papers) {
     addDocumentReferences(
       paper.questions.flatMap((question) => question.questionId ? [question.questionId] : []),
     );
+  }
+  if (immutable) {
+    let byPaper = usageCountsCache.get(lectures);
+    if (!byPaper) usageCountsCache.set(lectures, byPaper = new WeakMap());
+    byPaper.set(papers, counts);
   }
   return counts;
 }
@@ -398,30 +412,55 @@ export const questionService = {
     pageSize = 20,
     sortKey: QuestionSortKey = "newest",
     teacher: TeacherRecord,
-  ): Promise<{ items: Question[]; total: number }> {
+    criteria?: QuestionPageCriteria,
+  ): Promise<{ items: Question[]; total: number; directoryNames: QuestionPageDirectoryNames }> {
     const requiresCurrentUsageSort = sortKey === "usage" || sortKey === "weakness";
-    if (!requiresCurrentUsageSort && (!filter.subject || filter.teacherId)) {
+    if (!criteria && !requiresCurrentUsageSort && (!filter.subject || filter.teacherId)) {
       const indexed = await db.searchQuestionPage(filter, page, pageSize, sortKey, teacher.id);
       if (indexed) {
         return {
           ...indexed,
           items: withCurrentUsageCounts(indexed.items),
+          directoryNames: questionDirectoryNames(teacher.id, indexed.items),
         };
       }
     }
 
     const data = await this.listQuestions(filter);
-    const visible = data.filter((question) => question.teacherId === teacher.id || question.isShared);
-    const sorted = sortQuestions(visible, sortKey);
+    const answered = Array.isArray(criteria?.answeredOnlyIds) ? new Set(criteria.answeredOnlyIds) : null;
+    let visible = data.filter((question) => (question.teacherId === teacher.id || question.isShared)
+      && (!answered || answered.has(question.id)));
+    let sorted: Question[];
+    if (criteria?.trainingStatus === "trained" || criteria?.trainingStatus === "untrained") {
+      const mastery = new Map((criteria.mastery || []).map((item) => [item.knowledgePointId, item]));
+      const trained = (item: NonNullable<QuestionPageCriteria["mastery"]>[number]) =>
+        item.totalAttempts > 0 || (item.doneCount ?? 0) > 0;
+      const rate = (question: Question) => Math.min(...question.knowledgePointIds.flatMap((id) => {
+        const item = mastery.get(id);
+        return item && trained(item) ? [item.totalAttempts > 0 ? item.correctRate : 2] : [];
+      }));
+      if (criteria.trainingStatus === "trained") {
+        visible = visible.filter((question) => rate(question) !== Infinity);
+        sorted = visible.sort((a, b) => rate(a) - rate(b) || a.difficulty - b.difficulty || b.recommendation - a.recommendation);
+      } else {
+        sorted = visible.filter((question) => question.knowledgePointIds.some((id) => {
+          const item = mastery.get(id);
+          return item && !trained(item);
+        })).sort((a, b) => a.difficulty - b.difficulty || b.recommendation - a.recommendation);
+      }
+    } else if (criteria?.weakness && sortKey === "weakness") {
+      const weakness = new Map(criteria.weakness);
+      sorted = visible.sort((a, b) => (weakness.get(b.id) ?? 0) - (weakness.get(a.id) ?? 0) || b.recommendation - a.recommendation);
+    } else {
+      sorted = sortQuestions(visible, sortKey);
+    }
     const safePageSize = Math.max(1, Math.min(200, Math.floor(pageSize) || 20));
     const total = sorted.length;
     const totalPages = Math.max(1, Math.ceil(total / safePageSize));
     const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
     const start = (safePage - 1) * safePageSize;
-    return {
-      items: sorted.slice(start, start + safePageSize),
-      total,
-    };
+    const items = sorted.slice(start, start + safePageSize);
+    return { items, total, directoryNames: questionDirectoryNames(teacher.id, items) };
   },
 
   async getQuestion(id: string): Promise<Question | null> {

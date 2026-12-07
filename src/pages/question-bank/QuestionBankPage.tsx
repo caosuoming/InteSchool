@@ -1,3 +1,4 @@
+import type { QuestionPageCriteria, QuestionPageDirectoryNames } from "@/types";
 import { isGeographyChoiceGroup } from "@/lib/geography-paper-layout";
 import { geographyOptionLabelClass } from "@/lib/geography-question-markup";
 import { openPage } from "@/lib/navigation";
@@ -22,7 +23,7 @@ import { basketService } from "@/services/basket";
 import { classService } from "@/services/class";
 import { studentInteractionService } from "@/services/studentInteraction";
 import { StudentPickerModal } from "@/components/student/StudentPickerModal";
-import { analyticsService, type DateRange, type KnowledgeMastery, type SchoolQuestionStat } from "@/services/analytics";
+import { analyticsService, type DateRange, type SchoolQuestionStat } from "@/services/analytics";
 import { lectureService } from "@/services/lecture";
 import { examPaperService } from "@/services/examPaper";
 import { quotaService } from "@/services/quota";
@@ -179,13 +180,18 @@ export default function QuestionBankPage({
   hideStudentPicker = false,
 }: QuestionBankPageProps = {}) {
   const { teacher } = useAuthStore();
+  const [firstPageScope, setFirstPageScope] = useState("");
+  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject } : null;
+  const scopeKey = resourceScope ? resourceCacheKey("scope", resourceScope, null) : "";
+  const firstPageReady = !!scopeKey && firstPageScope === scopeKey;
+  const metadataSchoolId = firstPageReady ? teacher?.schoolId : undefined;
   const enabledTreeKinds = useMemo(() => knowledgeTreeKinds
     .map(({ kind }) => kind)
     .filter((kind) => isKnowledgeTreeEnabled(teacher, kind)), [teacher]);
   const isTreeEnabled = useCallback((kind: LeftTab) => enabledTreeKinds.includes(kind), [enabledTreeKinds]);
   const hasEnabledTree = enabledTreeKinds.length > 0;
-  const { gradeOptions, schoolYearOptions, semesterOptions } = useSchoolResourceOptions(teacher?.schoolId);
-  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(teacher?.schoolId, teacher?.subject);
+  const { gradeOptions, schoolYearOptions, semesterOptions } = useSchoolResourceOptions(metadataSchoolId);
+  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(metadataSchoolId, teacher?.subject);
   const {
     sourceOptions,
     categoryOptions,
@@ -193,7 +199,7 @@ export default function QuestionBankPage({
     getCategoryLabel,
     normalizeCategory,
     expandCategoryFilter,
-  } = useQuestionMetadataOptions(teacher?.schoolId);
+  } = useQuestionMetadataOptions(metadataSchoolId);
   const tagPrefs = useTagPrefsStore((state) => state.prefs);
   const [leftTab, setLeftTab] = useState<LeftTab>("chapter");
   const visibleLeftTab = isTreeEnabled(leftTab) ? leftTab : enabledTreeKinds[0] || "chapter";
@@ -215,6 +221,7 @@ export default function QuestionBankPage({
   const [errorTree, setErrorTree] = useState<TreeNode | null>(null);
   const [directoryLoadErrors, setDirectoryLoadErrors] = useState<string[]>([]);
   const [directoryReloadToken, setDirectoryReloadToken] = useState(0);
+  const loadedDirectoryKeys = useRef(new Set<string>());
   const [checkedChapters, setCheckedChapters] = useState<string[]>([]);
   const [checkedKnowledge, setCheckedKnowledge] = useState<string[]>([]);
   const [checkedMethods, setCheckedMethods] = useState<string[]>([]);
@@ -244,13 +251,16 @@ export default function QuestionBankPage({
 
   const [detailQuestion, setDetailQuestion] = useState<Question | null>(null);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [basketsLoading, setBasketsLoading] = useState(true);
+  const [metadataReloadToken, setMetadataReloadToken] = useState(0);
   const [baskets, setBaskets] = useState<{ id: string; name: string; isDefault?: boolean; questionIds?: string[] }[]>([]);
   const [addToBasketFor, setAddToBasketFor] = useState<Question | null>(null);
 
   // 章节、知识点和思想方法名称映射（用于卡片显示）
-  const [chapterMap, setChapterMap] = useState<Map<string, string>>(new Map());
-  const [knowledgeMap, setKnowledgeMap] = useState<Map<string, string>>(new Map());
-  const [methodMap, setMethodMap] = useState<Map<string, string>>(new Map());
+  const [pageDirectoryNames, setPageDirectoryNames] = useState<QuestionPageDirectoryNames | undefined>();
+  const chapterMap = useMemo(() => new Map([...Object.entries(pageDirectoryNames?.chapter || {}), ...(chapterTree ? treeNameMap(chapterTree) : [])]), [pageDirectoryNames, chapterTree]);
+  const knowledgeMap = useMemo(() => new Map([...Object.entries(pageDirectoryNames?.knowledge || {}), ...(knowledgeTree ? treeNameMap(knowledgeTree) : [])]), [pageDirectoryNames, knowledgeTree]);
+  const methodMap = useMemo(() => new Map([...Object.entries(pageDirectoryNames?.method || {}), ...(methodTree ? treeNameMap(methodTree) : [])]), [pageDirectoryNames, methodTree]);
 
   const [showStudentPicker, setShowStudentPicker] = useState(false);
   const [localStudentIds, setLocalStudentIds] = useState<string[]>([]);
@@ -356,159 +366,92 @@ export default function QuestionBankPage({
     searchFields.length > 0 ||
     selectedStudentIds.length > 0;
 
+  const expandedCategoryKey = JSON.stringify(expandCategoryFilter(selectedCategories));
   const loadQuestions = useCallback(async () => {
     const loadId = ++questionsLoadIdRef.current;
     if (!teacher) return;
     setLoading(true);
 
-    let excludeIds: string[] = [];
-    const doneOnly = mode === "use" && showDoneOnly && selectedStudentIds.length > 0;
-    const answeredOnlyIds = doneOnly ? new Set(await analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange)) : null;
-    if (mode === "use" && !doneOnly && excludeDone && selectedStudentIds.length > 0) {
-      const [answeredIds, pendingAssignments] = await Promise.all([
-        analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange, true),
-        analyticsService.listPendingQuestionAssignments(selectedStudentIds),
-      ]);
-      excludeIds = Array.from(new Set([
-        ...answeredIds,
-        ...pendingAssignments.map((item) => item.questionId),
-      ]));
-    }
+    try {
+      let excludeIds: string[] = [];
+      const doneOnly = mode === "use" && showDoneOnly && selectedStudentIds.length > 0;
+      const answeredOnlyIds = doneOnly ? new Set(await analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange)) : null;
+      if (mode === "use" && !doneOnly && excludeDone && selectedStudentIds.length > 0) {
+        const [answeredIds, pendingAssignments] = await Promise.all([
+          analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange, true),
+          analyticsService.listPendingQuestionAssignments(selectedStudentIds),
+        ]);
+        excludeIds = Array.from(new Set([
+          ...answeredIds,
+          ...pendingAssignments.map((item) => item.questionId),
+        ]));
+      }
 
-    const filter = {
-      teacherId: teacher.id,
-      keyword: debouncedKeyword,
-      searchFields,
-      chapterIds: isTreeEnabled("chapter") ? checkedChapters : [],
-      chapterLogic,
-      knowledgePointIds: isTreeEnabled("knowledge") ? checkedKnowledge : [],
-      knowledgeLogic,
-      thoughtMethodIds: isTreeEnabled("method") ? checkedMethods : [],
-      methodLogic,
-      errorReasonIds: isTreeEnabled("error") ? checkedErrors : [],
-      errorReasonLogic: errorLogic,
-      noChapter: isTreeEnabled("chapter") && noChapter,
-      noKnowledge: isTreeEnabled("knowledge") && noKnowledge,
-      noMethod: isTreeEnabled("method") && noMethod,
-      difficulty: selectedDifficulties,
-      type: selectedTypes as any,
-      grade: selectedGrade || undefined,
-      schoolYear: selectedYear || undefined,
-      semester: (selectedSemester || undefined) as ResourceSemester | undefined,
-      sourceType: selectedSources,
-      category: expandCategoryFilter(selectedCategories),
-      excludeQuestionIds: excludeIds,
-    };
+      const filter = {
+        teacherId: teacher.id,
+        keyword: debouncedKeyword,
+        searchFields,
+        chapterIds: isTreeEnabled("chapter") ? checkedChapters : [],
+        chapterLogic,
+        knowledgePointIds: isTreeEnabled("knowledge") ? checkedKnowledge : [],
+        knowledgeLogic,
+        thoughtMethodIds: isTreeEnabled("method") ? checkedMethods : [],
+        methodLogic,
+        errorReasonIds: isTreeEnabled("error") ? checkedErrors : [],
+        errorReasonLogic: errorLogic,
+        noChapter: isTreeEnabled("chapter") && noChapter,
+        noKnowledge: isTreeEnabled("knowledge") && noKnowledge,
+        noMethod: isTreeEnabled("method") && noMethod,
+        difficulty: selectedDifficulties,
+        type: selectedTypes as any,
+        grade: selectedGrade || undefined,
+        schoolYear: selectedYear || undefined,
+        semester: (selectedSemester || undefined) as ResourceSemester | undefined,
+        sourceType: selectedSources,
+        category: JSON.parse(expandedCategoryKey) as string[],
+        excludeQuestionIds: excludeIds,
+      };
 
-    void quotaService.getQuota(teacher.id).then(setQuota).catch(() => undefined);
-
-    if (mode === "manage") {
+      const criteria: QuestionPageCriteria = {};
+      if (answeredOnlyIds) criteria.answeredOnlyIds = [...answeredOnlyIds];
+      if (mode === "use" && selectedStudentIds.length > 0 && isTreeEnabled("knowledge") && trainingStatus !== "all") {
+        criteria.trainingStatus = trainingStatus;
+        criteria.mastery = await analyticsService.getKnowledgeMastery(selectedStudentIds, teacher.schoolId!, dateRange);
+      } else if (mode === "use" && selectedStudentIds.length > 0 && sortKey === "weakness") {
+        criteria.weakness = [...await analyticsService.getQuestionWeaknessScore(teacher.schoolId!, selectedStudentIds, dateRange)];
+      }
+      if (questionsLoadIdRef.current !== loadId) return;
       const cacheKey = resourceCacheKey("question", {
         teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject,
       }, { filter, currentPage, pageSize, sortKey });
-      const cached = readResourceCache<QuestionPage>(cacheKey);
+      const cached = mode === "manage" ? readResourceCache<QuestionPage>(cacheKey) : null;
       if (cached && Array.isArray(cached.items) && Number.isFinite(cached.total)) {
         setQuestions(cached.items);
+        setPageDirectoryNames(cached.directoryNames);
         setTotalQuestionCount(cached.total);
         setLoading(false);
       }
-      try {
-        const page = await questionService.listQuestionPage(filter, currentPage, pageSize, sortKey);
-        if (questionsLoadIdRef.current !== loadId) return;
-        setQuestions(page.items);
-        setTotalQuestionCount(page.total);
-        writeResourceCache(cacheKey, page);
-      } catch (error) {
-        if (questionsLoadIdRef.current === loadId) console.error("加载题库失败", error);
-      } finally {
-        if (questionsLoadIdRef.current === loadId) setLoading(false);
-      }
-      return;
-    }
-
-    const data = await questionService.listQuestions(filter);
-
-    let sorted = answeredOnlyIds ? data.filter((question) => answeredOnlyIds.has(question.id)) : [...data];
-    if (mode === "use" && selectedStudentIds.length > 0 && isTreeEnabled("knowledge") && trainingStatus !== "all") {
-      const mastery = await analyticsService.getKnowledgeMastery(
-        selectedStudentIds,
-        teacher.schoolId!,
-        dateRange,
-      );
-      const masteryByKnowledgePointId = new Map<string, KnowledgeMastery>(
-        mastery.map((item) => [item.knowledgePointId, item]),
-      );
-      const isTrained = (item: KnowledgeMastery): boolean =>
-        item.totalAttempts > 0 || (item.doneCount ?? 0) > 0;
-      const masteryPriorities = (question: Question): number[] => question.knowledgePointIds
-        .map((id) => masteryByKnowledgePointId.get(id))
-        .filter((item): item is KnowledgeMastery => Boolean(item && isTrained(item)))
-        .map((item) => item.totalAttempts > 0 ? item.correctRate : 2);
-      const knownMastery = (question: Question): KnowledgeMastery[] => question.knowledgePointIds
-        .map((id) => masteryByKnowledgePointId.get(id))
-        .filter((item): item is KnowledgeMastery => Boolean(item));
-
-      if (trainingStatus === "trained") {
-        sorted = sorted
-          .filter((question) => masteryPriorities(question).length > 0)
-          .sort((a, b) => {
-            const aRate = Math.min(...masteryPriorities(a));
-            const bRate = Math.min(...masteryPriorities(b));
-            return aRate - bRate || a.difficulty - b.difficulty || b.recommendation - a.recommendation;
-          });
-      } else {
-        sorted = sorted
-          .filter((question) => {
-            const masteryItems = knownMastery(question);
-            return masteryItems.some((item) => !isTrained(item));
-          })
-          .sort((a, b) => a.difficulty - b.difficulty || b.recommendation - a.recommendation);
-      }
-    } else if (mode === "use" && selectedStudentIds.length > 0 && sortKey === "weakness") {
-      const weakness = await analyticsService.getQuestionWeaknessScore(
-        teacher.schoolId!,
-        selectedStudentIds,
-        dateRange,
-      );
-      sorted.sort((a, b) => {
-        const wa = weakness.get(a.id) ?? 0;
-        const wb = weakness.get(b.id) ?? 0;
-        return wb - wa || b.recommendation - a.recommendation;
-      });
-    } else {
-      switch (sortKey) {
-        case "usage":
-          sorted.sort((a, b) => b.usageCount - a.usageCount);
-          break;
-        case "recentUse":
-          sorted.sort((a, b) => {
-            const ta = a.lastUsedAt ? new Date(a.lastUsedAt).getTime() : 0;
-            const tb = b.lastUsedAt ? new Date(b.lastUsedAt).getTime() : 0;
-            return tb - ta || b.usageCount - a.usageCount;
-          });
-          break;
-        case "recommendation":
-          sorted.sort((a, b) => b.recommendation - a.recommendation || b.usageCount - a.usageCount);
-          break;
-        case "newest":
-          sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-          break;
-        case "weakness":
-        default:
-          sorted.sort((a, b) => b.usageCount - a.usageCount);
-          break;
+      const page = Object.keys(criteria).length > 0
+        ? await questionService.listQuestionPage(filter, currentPage, pageSize, sortKey, criteria)
+        : await questionService.listQuestionPage(filter, currentPage, pageSize, sortKey);
+      if (questionsLoadIdRef.current !== loadId) return;
+      setQuestions(page.items);
+      setPageDirectoryNames(page.directoryNames);
+      setTotalQuestionCount(page.total);
+      if (mode === "manage") writeResourceCache(cacheKey, page);
+    } catch (error) {
+      if (questionsLoadIdRef.current === loadId) console.error("加载题库失败", error);
+    } finally {
+      if (questionsLoadIdRef.current === loadId) {
+        setLoading(false);
+        setFirstPageScope(resourceCacheKey("scope", { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject }, null));
       }
     }
-
-    if (questionsLoadIdRef.current !== loadId) return;
-    setQuestions(sorted);
-    setTotalQuestionCount(sorted.length);
-    setLoading(false);
   }, [
     teacher, debouncedKeyword, searchFields, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors, chapterLogic, knowledgeLogic, methodLogic, errorLogic,
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
-    selectedSources, selectedCategories, expandCategoryFilter, mode, selectedStudentIds, excludeDone, showDoneOnly, sortKey, trainingStatus, dateRange,
+    selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, sortKey, trainingStatus, dateRange,
     currentPage, pageSize, isTreeEnabled,
   ]);
 
@@ -527,64 +470,60 @@ export default function QuestionBankPage({
   }, [teacher?.id, isTreeEnabled, enabledTreeKinds, leftTab]);
 
   useEffect(() => {
-    if (!teacher) return;
-    let cancelled = false;
+    setPageDirectoryNames(undefined);
+    setQuestions([]); setTotalQuestionCount(0);
+    setBaskets([]); setBasketsLoading(true); setQuota(null); setSchoolQuestionStats(new Map());
+  }, [scopeKey]);
+
+  useEffect(() => {
+    loadedDirectoryKeys.current.clear();
+    setChapterTree(null); setKnowledgeTree(null); setMethodTree(null); setErrorTree(null);
     setDirectoryLoadErrors([]);
+  }, [scopeKey, directoryReloadToken, refreshToken]);
 
-    // Show each directory as soon as its own request resolves. Class, student and
-    // basket metadata must not hold back the visible knowledge tree.
-    const loadTree = (
-      enabled: boolean,
-      label: string,
-      request: () => Promise<TreeNode>,
-      update: (tree: TreeNode | null) => void,
-    ) => {
-      update(null);
-      if (!enabled) return;
-      void request().then((tree) => {
-        if (!cancelled) update(tree);
-      }).catch(() => {
-        if (cancelled) return;
-        update(null);
-        setDirectoryLoadErrors((errors) => [...errors, label]);
-      });
+  useEffect(() => {
+    if (!teacher || !firstPageReady || !isTreeEnabled(visibleLeftTab)) return;
+    let cancelled = false;
+    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject };
+    const requests = {
+      chapter: { label: "章节课", request: () => knowledgeService.getChapterTree(teacher.id, false), update: setChapterTree },
+      knowledge: { label: "知识点", request: () => knowledgeService.getKnowledgeTree(teacher.id, false), update: setKnowledgeTree },
+      method: { label: "思想方法", request: () => knowledgeService.getMethodTree(teacher.id, false), update: setMethodTree },
+      error: { label: "错因库", request: () => knowledgeService.getErrorReasonTree(teacher.id, false), update: setErrorTree },
     };
+    const { label, request, update } = requests[visibleLeftTab];
+    const key = resourceCacheKey("question-directory", scope, visibleLeftTab);
+    if (loadedDirectoryKeys.current.has(key)) return;
+    const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
+    if (cached) update(cached);
+    void request().then((tree) => {
+      if (cancelled) return;
+      update(tree);
+      loadedDirectoryKeys.current.add(key);
+      writeResourceCache(key, tree);
+      setDirectoryLoadErrors((errors) => errors.filter((error) => error !== label));
+    }).catch(() => {
+      if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, label])]);
+    });
+    return () => { cancelled = true; };
+  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken]);
 
-    loadTree(isTreeEnabled("chapter"), "章节课",
-      () => knowledgeService.getChapterTree(teacher.id, false),
-      (tree) => {
-        setChapterTree(tree);
-        setChapterMap(tree ? treeNameMap(tree) : new Map());
-      });
-    loadTree(isTreeEnabled("knowledge"), "知识点",
-      () => knowledgeService.getKnowledgeTree(teacher.id, false),
-      (tree) => {
-        setKnowledgeTree(tree);
-        setKnowledgeMap(tree ? treeNameMap(tree) : new Map());
-      });
-    loadTree(isTreeEnabled("method"), "思想方法",
-      () => knowledgeService.getMethodTree(teacher.id, false),
-      (tree) => {
-        setMethodTree(tree);
-        setMethodMap(tree ? treeNameMap(tree) : new Map());
-      });
-    loadTree(isTreeEnabled("error"), "错因库",
-      () => knowledgeService.getErrorReasonTree(teacher.id, false),
-      setErrorTree);
-
-    const reportMetadataError = (label: string) => {
-      if (!cancelled) setDirectoryLoadErrors((errors) => [...errors, label]);
-    };
-    // Auxiliary metadata is independent of the directory requests.
+  useEffect(() => {
+    if (!teacher || !firstPageReady) return;
+    let cancelled = false;
+    setBasketsLoading(true);
+    void quotaService.getQuota(teacher.id).then((value) => { if (!cancelled) setQuota(value); }).catch(() => undefined);
     void basketService.listBaskets(teacher.id)
       .then((items) => {
         if (!cancelled) setBaskets(items.map((basket) => ({
           id: basket.id, name: basket.name, isDefault: basket.isDefault,
           questionIds: basket.questionIds,
         })));
-      }).catch(() => { if (!cancelled) setBaskets([]); reportMetadataError("资源篮"); });
+      }).catch(() => {
+        if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, "资源篮"])]);
+      }).finally(() => { if (!cancelled) setBasketsLoading(false); });
     return () => { cancelled = true; };
-  }, [teacher, directoryReloadToken, isTreeEnabled]);
+  }, [teacher, firstPageReady, directoryReloadToken, metadataReloadToken, refreshToken]);
 
   useEffect(() => {
     // Student data is only required after opening the picker or selecting students.
@@ -629,7 +568,7 @@ export default function QuestionBankPage({
       setSameQuestionIds({});
       return;
     }
-    const visible = questions.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    const visible = questions;
     analyticsService.listSameQuestionIds(visible.map((item) => item.id))
       .then((ids) => { if (!cancelled) setSameQuestionIds(ids); })
       .catch(() => { if (!cancelled) setSameQuestionIds({}); });
@@ -649,16 +588,20 @@ export default function QuestionBankPage({
 
   useEffect(() => {
     const schoolId = teacher?.schoolId;
-    if (!schoolId || questions.length === 0) {
+    if (!firstPageReady || !teacher || !schoolId || questions.length === 0) {
       setSchoolQuestionStats(new Map());
       return;
     }
 
     let cancelled = false;
+    const cacheKey = resourceCacheKey("question-stats", { teacherId: teacher.id, schoolId, subject: teacher.subject }, questions.map((question) => question.id));
+    const cached = readResourceCache<SchoolQuestionStat[]>(cacheKey, 30 * 1000);
+    if (cached) setSchoolQuestionStats(new Map(cached.map((stat) => [stat.questionId, stat])));
     analyticsService.getSchoolQuestionStats(schoolId, questions.map((question) => question.id))
       .then((stats) => {
         if (!cancelled) {
           setSchoolQuestionStats(new Map(stats.map((stat) => [stat.questionId, stat])));
+          writeResourceCache(cacheKey, stats);
         }
       })
       .catch(() => {
@@ -667,7 +610,7 @@ export default function QuestionBankPage({
     return () => {
       cancelled = true;
     };
-  }, [teacher?.schoolId, questions, studentAnswerRecords]);
+  }, [teacher, firstPageReady, questions, studentAnswerRecords]);
 
   useEffect(() => {
     if (refreshToken === 0) return;
@@ -892,13 +835,18 @@ export default function QuestionBankPage({
 
   const defaultBasket = useMemo(() => baskets.find((b) => b.isDefault), [baskets]);
 
+  const reloadAfterMutation = () => {
+    setMetadataReloadToken((value) => value + 1);
+    void loadQuestions();
+  };
+
   const handleDeleteQuestion = async (question: Question) => {
     if (!confirm(`确定要删除这道题目吗？\n\n${question.stem.slice(0, 50)}...`)) return;
     try {
       await questionService.deleteQuestion(question.id);
       toast.success("题目已删除");
       onQuestionDeleted?.(question.id);
-      loadQuestions();
+      reloadAfterMutation();
     } catch (e: any) {
       toast.error("删除失败", e?.message);
     }
@@ -973,7 +921,7 @@ export default function QuestionBankPage({
       }, duplicateDecision);
       toast.success("题目已替换");
       setReplaceQuestion(null);
-      loadQuestions();
+      reloadAfterMutation();
     } catch (e: any) {
       toast.error("替换失败", e?.message);
     } finally {
@@ -982,14 +930,10 @@ export default function QuestionBankPage({
   };
 
   // 分页计算
-  const totalQuestions = mode === "manage" ? totalQuestionCount : questions.length;
+  const totalQuestions = totalQuestionCount;
   const totalPages = Math.max(1, Math.ceil(totalQuestions / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedQuestions = useMemo(() => {
-    if (mode === "manage") return questions;
-    const start = (safeCurrentPage - 1) * pageSize;
-    return questions.slice(start, start + pageSize);
-  }, [mode, questions, safeCurrentPage, pageSize]);
+  const paginatedQuestions = questions;
 
   useEffect(() => {
     if (currentPage !== safeCurrentPage) setCurrentPage(safeCurrentPage);
@@ -1636,7 +1580,7 @@ export default function QuestionBankPage({
             onSaved={(q) => {
               setEditingQuestion(null);
               setDetailQuestion(q);
-              loadQuestions();
+              reloadAfterMutation();
             }}
             onCancel={() => setEditingQuestion(null)}
           />
@@ -1652,7 +1596,7 @@ export default function QuestionBankPage({
         onCreated={(created) => {
           setAdaptingQuestion(null);
           setDetailQuestion(created);
-          loadQuestions();
+          reloadAfterMutation();
         }}
       />
       </Suspense>}
@@ -1665,7 +1609,7 @@ export default function QuestionBankPage({
         onSaved={(updated) => {
           setLinksQuestion(null);
           setDetailQuestion((current) => current?.id === updated.id ? updated : current);
-          loadQuestions();
+          reloadAfterMutation();
         }}
       />
       </Suspense>}
@@ -1680,7 +1624,7 @@ export default function QuestionBankPage({
         onSaved={(updated) => {
           setVideoQuestion(null);
           setDetailQuestion((current) => current?.id === updated.id ? updated : current);
-          loadQuestions();
+          reloadAfterMutation();
         }}
       />
       </Suspense>}
@@ -1694,7 +1638,9 @@ export default function QuestionBankPage({
         description={addToBasketFor ? `题目：${addToBasketFor.stem.slice(0, 40)}...` : undefined}
       >
         <div className="space-y-2">
-          {baskets.length === 0 ? (
+          {basketsLoading && baskets.length === 0 ? (
+            <div className="flex justify-center py-6"><Spinner size={20} /></div>
+          ) : baskets.length === 0 ? (
             <div className="text-center py-6 text-sm text-ink-500">
               您还没有试题篮，请先到试题篮页面创建
             </div>
@@ -1735,7 +1681,7 @@ export default function QuestionBankPage({
         question={quickEditQuestion}
         onSaved={(q) => {
           setQuickEditQuestion(null);
-          loadQuestions();
+          reloadAfterMutation();
         }}
       />
       </Suspense>}

@@ -981,6 +981,7 @@ export const serviceParameters = {
       "includeCounts"
     ],
     "getMethodTree": ["schoolId", "includeCounts"],
+    "getErrorReasonTree": ["schoolId", "includeCounts"],
     "listDirectoryCatalogs": [
       "teacherId",
       "type"
@@ -1472,7 +1473,8 @@ export const serviceParameters = {
       "page",
       "pageSize",
       "sortKey",
-      "teacher"
+      "teacher",
+      "criteria"
     ],
     "getQuestion": [
       "id"
