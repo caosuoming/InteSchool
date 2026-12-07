@@ -322,6 +322,16 @@ describe("ResourceCard", () => {
     expect(screen.queryByTestId("resource-card-chapters")).not.toBeInTheDocument();
   });
 
+  it("shows all missing annotation counts immediately below the document title", () => {
+    render(<ResourceCard title="函数单元试卷" meta={[]} updatedAt="2026-07-30T00:00:00.000Z"
+      annotationSummary={{ totalQuestions: 5, missingChapterCount: 2, missingKnowledgePointCount: 3, missingThoughtMethodCount: 4 }} />);
+    const summary = screen.getByLabelText("题目属性缺失统计");
+    expect(screen.getByTestId("resource-card-title-row").nextElementSibling).toContainElement(summary);
+    expect(summary).toHaveTextContent("无章节课 2 题");
+    expect(summary).toHaveTextContent("无知识点 3 题");
+    expect(summary).toHaveTextContent("无思想方法 4 题");
+  });
+
   it("renders a document format marker before the resource title", () => {
     render(
       <ResourceCard
