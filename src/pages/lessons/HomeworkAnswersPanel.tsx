@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Minus, Plus, RotateCcw } from "lucide-react";
 import type { ClassroomHomeworkAnswer } from "@/types";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,32 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
   useEffect(() => {
     if (!subjects.includes(subject)) setSubject(subjects[0] || "");
   }, [subject, subjects]);
-  const selected = answers.filter((item) => item.subject === subject);
+  const selected = answers.filter((item) => item.subject === subject)
+    .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate));
+  const [speed, setSpeed] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [subject]);
+  useEffect(() => {
+    if (!speed) return;
+    let frame = 0;
+    let previous = 0;
+    let fraction = 0;
+    const tick = (now: number) => {
+      const element = scrollRef.current;
+      if (previous && element) {
+        fraction += Math.min(now - previous, 100) * speed / 1000;
+        const pixels = Math.floor(fraction);
+        fraction -= pixels;
+        element.scrollTop += pixels;
+      }
+      previous = now;
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [speed, subject]);
   const percentage = Math.round(fontSize / DEFAULT_ANSWER_SIZE * 100);
 
   if (!answers.length) {
@@ -30,6 +55,14 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div role="toolbar" aria-label="答案缩放" className="flex shrink-0 items-center justify-end gap-2 border-b border-neutral-800 px-4 py-2">
+        <label className="mr-auto flex items-center gap-2 text-xs text-neutral-300">
+          自动滚动
+          <select aria-label="自动滚动速度" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}
+            className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white">
+            <option value={0}>关闭</option><option value={20}>慢速</option>
+            <option value={45}>中速</option><option value={90}>快速</option>
+          </select>
+        </label>
         <button type="button" aria-label="缩小答案" title="缩小答案"
           disabled={fontSize <= MIN_ANSWER_SIZE} onClick={() => setFontSize((size) => Math.max(MIN_ANSWER_SIZE, size - 2))}
           className="rounded-lg border border-neutral-700 p-2 text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30">
@@ -59,7 +92,7 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
             </button>
           ))}
         </nav>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6" role="region" tabIndex={0} aria-label="作业答案列表">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6" role="region" tabIndex={0} aria-label="作业答案列表">
           <div className="space-y-5">
             {selected.map((item) => (
               <article key={item.id} className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/50">

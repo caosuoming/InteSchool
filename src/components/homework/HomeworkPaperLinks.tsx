@@ -3,6 +3,7 @@ import { FileText } from "lucide-react";
 import { Link } from "react-router";
 import type { ClassroomHomework } from "@/types";
 import { cn } from "@/lib/utils";
+import { MathHtml } from "@/components/ui/MathHtml";
 import { HomeworkPaperAnnotation } from "./HomeworkPaperAnnotation";
 
 type HomeworkPaper = NonNullable<ClassroomHomework["linkedPapers"]>[number];
@@ -39,7 +40,24 @@ export function HomeworkPaperLinks({ papers, theme = "light", className, classro
         ))}
       </div>
       {classroomPreview && previewing && (
-        <HomeworkPaperAnnotation title={previewing.title} url={url(previewing)} onClose={() => setPreviewing(null)} />
+        <HomeworkPaperAnnotation title={previewing.title} url={url(previewing)} onClose={() => setPreviewing(null)}>
+          {previewing.questions?.length ? (
+            <article className="mx-auto max-w-5xl space-y-6 p-6 text-xl text-neutral-900">
+              <h2 className="text-center text-2xl font-semibold">{previewing.title}</h2>
+              {previewing.questions.map((question, index) => (
+                <section key={question.id} className="flex gap-3">
+                  <span className="shrink-0 font-semibold">{index + 1}.</span>
+                  <div className="min-w-0 flex-1">
+                    <MathHtml revealedAnswerStep={0}>{question.stem || ""}</MathHtml>
+                    {question.options?.map((option, optionIndex) => (
+                      <MathHtml key={optionIndex} revealedAnswerStep={0}>{option}</MathHtml>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </article>
+          ) : undefined}
+        </HomeworkPaperAnnotation>
       )}
     </>
   );

@@ -115,6 +115,27 @@ describe("classroomHomeworkAnswers", () => {
     });
   });
 
+  it("recognizes legacy student records and records within the assignment date range", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.examPapers = [paper("linked", { assignedDate: undefined })];
+    s.classroomHomeworks = [{
+      id: "hw", teacherId: "teacher-1", teacherName: "老师", schoolId: "school-1",
+      subject: "数学", content: "练习", classIds: ["class-1"], examPaperIds: ["linked"],
+      assignedDate: DATE, assignedEndDate: "2026-10-13", publishAt: "2026-10-11T00:00:00Z",
+      createdAt: DATE, updatedAt: DATE,
+    }];
+    s.students = [{ id: "student-1", schoolId: "school-1", classId: "class-1" }];
+    s.homeworkAttitudeRecords = [{
+      teacherId: "teacher-1", schoolId: "school-1", studentId: "student-1",
+      createdAt: "2026-10-13T10:00:00Z", keywords: [], evaluation: "已批改",
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1").map((item) => item.id)).toEqual([`linked:${DATE}`]);
+    });
+  });
+
   it("does not release one class's answers using another class's reviewed scan", async () => {
     const s = state();
     s.homeworkClassOverviewRecords = [];
