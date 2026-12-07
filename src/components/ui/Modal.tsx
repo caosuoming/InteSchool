@@ -13,6 +13,7 @@ interface ModalProps {
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl" | "full";
   className?: string;
+  nonModal?: boolean;
 }
 
 const sizeClass = {
@@ -32,6 +33,7 @@ export function Modal({
   footer,
   size = "md",
   className,
+  nonModal = false,
 }: ModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -39,25 +41,29 @@ export function Modal({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", handler);
-    document.body.style.overflow = "hidden";
+    if (!nonModal) document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", handler);
-      document.body.style.overflow = "";
+      if (!nonModal) document.body.style.overflow = "";
     };
-  }, [open, onClose]);
+  }, [open, onClose, nonModal]);
 
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-      <div
+    <div className={cn("fixed inset-0 z-50 flex items-center p-4 animate-fade-in", nonModal ? "pointer-events-none justify-end" : "justify-center")}>
+      {!nonModal && <div
         className="absolute inset-0 bg-ink-950/50 backdrop-blur-sm"
         onClick={onClose}
-      />
+      />}
       <DraggableModalSurface
+        role={nonModal ? "dialog" : undefined}
+        aria-modal={nonModal ? false : undefined}
+        aria-label={nonModal && typeof title === "string" ? title : undefined}
         className={cn(
           "relative bg-paper rounded-xl shadow-2xl border border-ink-100 w-full max-h-[90vh] flex flex-col animate-scale-in",
           sizeClass[size],
+          nonModal && "pointer-events-auto",
           className,
         )}
       >

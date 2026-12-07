@@ -587,13 +587,14 @@ export default function LecturePreviewPage() {
         <DocumentQuestionBatchActions
           layout="horizontal"
           schoolId={schoolId}
-          questionIds={questionIds}
+          questions={previewRows.filter((row) => row.section.type === "question" && row.section.questionId)
+            .map((row) => ({ id: row.section.questionId!, number: row.questionNumber!, label: row.section.customLabel || undefined }))}
           disabled={Boolean(lecture?.answerSheetPublishedAt) || answerRecords.length > 0}
           onUpdated={(updated) => setQuestions((previous) => ({ ...previous, ...Object.fromEntries(updated.map((question) => [question.id, question])) }))}
           markAllButton={<DocumentQuestionCompletionBatch
             documentId={lecture.id}
             questions={previewRows.filter((row) => row.section.type === "question" && row.section.questionId)
-              .map((row) => ({ id: row.section.questionId!, number: row.questionNumber! }))}
+              .map((row) => ({ id: row.section.questionId!, number: row.questionNumber!, label: row.section.customLabel || undefined }))}
             disabled={students.length === 0 || questionIds.length === 0}
             buttonClassName="justify-start"
             onApplied={refreshCompletionRecords}
