@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -57,6 +57,7 @@ interface StudentDirectoryQuestionsModalProps {
   answeredDetails: StudentAnswerDetail[];
   unansweredQuestions: Question[];
   loadingQuestions: boolean;
+  tracking?: ReactNode;
   onPlacementChange: (placement: LearningTreePlacement) => void;
   onClose: () => void;
 }
@@ -67,6 +68,7 @@ export function StudentDirectoryQuestionsModal({
   answeredDetails,
   unansweredQuestions,
   loadingQuestions,
+  tracking,
   onPlacementChange,
   onClose,
 }: StudentDirectoryQuestionsModalProps) {
@@ -93,7 +95,7 @@ export function StudentDirectoryQuestionsModal({
       onClose={onClose}
       title={directory?.name ?? "目录题目"}
       description={directory?.view === "chapter" ? "章节课目录题目" : "知识点目录题目"}
-      size="lg"
+      size="xl"
       className="max-h-[85vh]"
     >
       <div className="space-y-4">
@@ -120,6 +122,8 @@ export function StudentDirectoryQuestionsModal({
             );
           })}
         </div>
+
+        {tracking}
 
         <div className="border-b border-ink-100" role="tablist" aria-label="目录题目状态">
           <div className="flex gap-5">
