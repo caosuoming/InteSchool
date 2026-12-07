@@ -60,4 +60,13 @@ describe("研题号 allocation", () => {
     expect(roster()[0].yantiNumber).toBe("YT01260001");
   });
 
+  it("rejects a client-supplied number on an unregistered record", () => {
+    const state = {
+      teachers: [], currentTeacherId: null,
+      students: [{ id: "personal", classId: "", schoolId: "", yantiNumber: "YT01260001" }],
+    } as AppState;
+    expect(assignYantiNumbers(state)).toBe(true);
+    expect((state.students as Array<{ yantiNumber?: string }>)[0].yantiNumber).toBeUndefined();
+  });
+
 });

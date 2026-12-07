@@ -55,6 +55,8 @@ describe("school roster schema migration", () => {
         currentAffiliationId: "aff-old",
         createdAt: "2025-09-01T00:00:00.000Z",
       }],
+      students: [{ id: "student-old", name: "历史学生", schoolId: "school-qh",
+        classId: "class-old", studentNo: "123", grade: "高二", status: "active" }],
       schoolClasses: [{
         id: "class-old",
         type: "school",
@@ -104,6 +106,13 @@ describe("school roster schema migration", () => {
       isCurrent: true,
       roles: expect.arrayContaining(["principal"]),
     });
+    const migratedSchool = (state.schools as Array<{ id: string; yantiSchoolCode?: string }>).find((item) => item.id === "school-qh");
+    const migratedStudent = (state.students as Array<{ id: string; yantiNumber?: string }>).find((item) => item.id === "student-old");
+    expect(migratedSchool?.yantiSchoolCode).toMatch(/^\d{2}$/);
+    expect(migratedStudent?.yantiNumber).toBe(`YT${migratedSchool?.yantiSchoolCode}240001`);
+    expect(state.yantiNumberRegistry).toEqual(expect.arrayContaining([
+      { id: "student:student-old", number: migratedStudent?.yantiNumber },
+    ]));
     expect(migratedClass).toMatchObject({ gradYear: 2027, gradeId: expect.any(String) });
     expect(migratedGrade).toMatchObject({
       schoolId: "school-qh",

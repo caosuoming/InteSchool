@@ -84,16 +84,24 @@ export function assignYantiNumbers(state: AppState): boolean {
   }
   state.students = numberedStudents.map((student) => {
     if (byId.has(`student:${student.id}`)) return student;
+    // Unregistered client-provided values are never trusted.
+    const withoutUnregisteredNumber = (): Student => {
+      if (student.yantiNumber === undefined) return student;
+      changed = true;
+      const clean = { ...student };
+      delete clean.yantiNumber;
+      return clean;
+    };
     const aliasKey = `alias:${student.id}`;
     let number = byId.get(aliasKey);
     if (!number) {
-      if (classes.has(student.classId) || !normalize(student.studentNo) || !normalize(student.name)) return student;
+      if (classes.has(student.classId) || !normalize(student.studentNo) || !normalize(student.name)) return withoutUnregisteredNumber();
       const schoolIds = student.externalSchool
         ? schoolsByName.get(normalize(student.externalSchool))
         : student.schoolId ? [student.schoolId] : undefined;
-      if (schoolIds?.length !== 1) return student;
+      if (schoolIds?.length !== 1) return withoutUnregisteredNumber();
       const matches = roster.get(matchKey(schoolIds[0], student)) || [];
-      if (matches.length !== 1 || (student.grade && matches[0].grade !== student.grade)) return student;
+      if (matches.length !== 1 || (student.grade && matches[0].grade !== student.grade)) return withoutUnregisteredNumber();
       number = register(aliasKey, matches[0].yantiNumber!);
     }
     if (student.yantiNumber === number) return student;
