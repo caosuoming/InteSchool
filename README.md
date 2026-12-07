@@ -1,8 +1,10 @@
-# InteSchool（智题云校）
+# 研题台（ItemLab）
+
+**以题为据，以研促教**
 
 [![CI](https://github.com/caosuoming/InteSchool/actions/workflows/ci.yml/badge.svg)](https://github.com/caosuoming/InteSchool/actions/workflows/ci.yml)
 
-InteSchool 是面向教师和学校的题库、试卷、讲义、课件、班级学生、集体备课与教学分析服务。当前版本已从浏览器端演示原型改造为可部署的全栈应用：前端只负责交互，认证、授权、业务规则、文件处理和持久化均由后端执行。
+研题台是面向教师和学校的题库、试卷、讲义、课件、班级学生、集体备课与教学分析服务。当前版本已从浏览器端演示原型改造为可部署的全栈应用：前端只负责交互，认证、授权、业务规则、文件处理和持久化均由后端执行。
 
 ## 主要能力
 

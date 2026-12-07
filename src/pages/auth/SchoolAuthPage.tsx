@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand/BrandMark";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
@@ -170,10 +171,8 @@ export default function SchoolAuthPage() {
       <header className="bg-ink-900 text-paper">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-md bg-gold-400 text-ink-900 flex items-center justify-center font-serif font-bold text-lg">
-              智
-            </div>
-            <div className="font-serif font-semibold text-lg">智题云校</div>
+            <BrandMark className="w-9 h-9" />
+            <div className="font-serif font-semibold text-lg">研题台</div>
           </div>
           <div className="flex items-center gap-3 text-sm">
             <div className="w-8 h-8 rounded-full bg-gold-400 text-ink-900 flex items-center justify-center font-medium text-sm">

@@ -184,19 +184,26 @@ export default function LoginPage({
         <div className="relative z-10 flex flex-col justify-between w-full">
           <div className="flex items-center gap-3">
             <BrandMark className="w-12 h-12" />
-            <div><div className="font-serif text-2xl font-bold">智题云校</div><div className="text-xs text-ink-400 tracking-widest">ZHI TI YUN XIAO</div></div>
+            <div><div className="font-serif text-2xl font-bold">研题台</div><div className="text-xs text-ink-400 tracking-widest">ItemLab</div></div>
           </div>
           <div className="max-w-md space-y-5">
             <div className="inline-flex items-center gap-2 text-gold-300 text-sm"><Sparkles className="w-4 h-4" />AI 驱动的教学资源平台</div>
-            <h1 className="font-serif text-5xl font-bold leading-tight">学校、教师与教学资源<br /><span className="text-gold-400">统一管理</span></h1>
+            <h1 className="font-serif text-5xl font-bold leading-tight">以题为据，<br /><span className="text-gold-400">以研促教</span></h1>
             <p className="text-ink-300 leading-relaxed">注册时确认学校和任教学科，登录后可维护任教年级、班级以及多个学校身份。</p>
           </div>
-          <div className="text-xs text-ink-400">© 2025–2026 智题云校</div>
+          <div className="text-xs text-ink-400">© 2025–2026 研题台</div>
         </div>
       </div>
 
       <div className="flex items-center justify-center p-6 lg:p-10 overflow-y-auto">
         <div className="w-full max-w-lg py-6">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <BrandMark className="w-10 h-10" />
+            <div>
+              <div className="font-serif text-xl font-bold text-ink-900">研题台 <span className="text-sm font-normal">ItemLab</span></div>
+              <div className="text-xs text-ink-500">以题为据，以研促教</div>
+            </div>
+          </div>
           <div className="mb-6">
             {collectiveEntry && (
               <button

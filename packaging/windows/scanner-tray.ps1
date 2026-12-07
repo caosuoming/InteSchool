@@ -57,7 +57,7 @@ try {
     $context = New-Object System.Windows.Forms.ApplicationContext
     $tray = New-Object System.Windows.Forms.NotifyIcon
     $tray.Icon = [System.Drawing.Icon]::new((Join-Path $PSScriptRoot 'scanner.ico'))
-    $tray.Text = 'InteSchool Scanner'
+    $tray.Text = 'ItemLab Scanner'
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $statusItem = $menu.Items.Add('正在检查扫描服务……')
     $statusItem.Enabled = $false
@@ -128,15 +128,15 @@ try {
         switch (Test-ScannerService) {
             'ready' {
                 $statusItem.Text = '扫描服务正常'
-                $tray.Text = 'InteSchool 扫描服务正常'
+                $tray.Text = '研题台扫描服务正常'
             }
             'unpaired' {
                 $statusItem.Text = '服务已运行，请授权连接网站'
-                $tray.Text = 'InteSchool 扫描网站尚未授权'
+                $tray.Text = '研题台扫描网站尚未授权'
             }
             default {
                 $statusItem.Text = '扫描服务离线，正在重试'
-                $tray.Text = 'InteSchool 扫描服务离线'
+                $tray.Text = '研题台扫描服务离线'
                 Start-ScannerService
             }
         }
@@ -153,7 +153,7 @@ try {
 
     function Read-ScannerSite {
         $dialog = New-Object System.Windows.Forms.Form
-        $dialog.Text = 'InteSchool 扫描网站授权'
+        $dialog.Text = '研题台扫描网站授权'
         $dialog.StartPosition = 'CenterScreen'
         $dialog.FormBorderStyle = 'FixedDialog'
         $dialog.MaximizeBox = $false
@@ -227,7 +227,7 @@ try {
     $openItem.Add_Click({
         $origins = @(Get-ScannerOrigins)
         if ($origins.Count -eq 0) {
-            [System.Windows.Forms.MessageBox]::Show('请先在浏览器打开 InteSchool 网站，进入「我要扫描」，点击「授权连接本站」。', 'InteSchool Scanner') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show('请先在浏览器打开研题台网站，进入「我要扫描」，点击「授权连接本站」。', 'ItemLab Scanner') | Out-Null
         } else {
             Start-Process ($origins[0] + '/scanner')
         }

@@ -287,8 +287,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <BrandMark className="w-9 h-9" />
             {!sidebarCollapsed && (
               <div className="min-w-0">
-                <div className="font-serif font-semibold text-base text-paper truncate">智题云校</div>
-                <div className="text-[10px] text-ink-400 -mt-0.5">ZhiTi Cloud</div>
+                <div className="font-serif font-semibold text-base text-paper truncate">研题台</div>
+                <div className="text-[10px] text-ink-400 -mt-0.5">ItemLab</div>
               </div>
             )}
           </Link>
