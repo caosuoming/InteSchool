@@ -51,7 +51,7 @@ import { StudentAnswerStatusControl } from "@/components/editor/StudentAnswerSta
 import { QuestionRemarkControl } from "@/components/editor/QuestionRemarkControl";
 import { DocumentQuestionBatchActions } from "@/components/editor/DocumentQuestionBatchActions";
 import { DocumentQuestionCompletionBatch } from "@/components/editor/DocumentQuestionCompletionBatch";
-import { QuestionAttributesModal } from "@/components/question/QuestionAttributesModal";
+import { QuestionAttributesModal, type QuestionCatalogTab } from "@/components/question/QuestionAttributesModal";
 import {
   PreviewSidebarControls,
   type PreviewSidebarVisibility,
@@ -301,6 +301,11 @@ export default function ExamPaperEditorPage() {
   const isEditingLocked = isStructureLocked || isUsedDocument;
   const [questions, setQuestions] = useState<Record<string, Question>>({});
   const [attributeQuestion, setAttributeQuestion] = useState<Question | null>(null);
+  const [attributeTab, setAttributeTab] = useState<QuestionCatalogTab>("chapterIds");
+  const openAttributeEditor = (question: Question, tab: QuestionCatalogTab = "chapterIds") => {
+    setAttributeTab(tab);
+    setAttributeQuestion(question);
+  };
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedDraft, setSavedDraft] = useState<ExamPaperSaveState | null>(null);
@@ -1772,7 +1777,11 @@ export default function ExamPaperEditorPage() {
 
   const questionAttributesModal = attributeQuestion && (
     <QuestionAttributesModal key={attributeQuestion.id} question={attributeQuestion}
-      schoolId={teacher?.schoolId} onClose={() => setAttributeQuestion(null)}
+      schoolId={teacher?.schoolId} initialTab={attributeTab} onClose={() => setAttributeQuestion(null)}
+      onTreeChange={(tab, tree) => {
+        if (tab === "chapterIds") setChapterTree(tree);
+        else if (tab === "knowledgePointIds") setKnowledgeTree(tree);
+      }}
       onUpdated={(updated) => setQuestions((previous) => ({ ...previous, [updated.id]: updated }))} />
   );
 
@@ -2059,7 +2068,7 @@ export default function ExamPaperEditorPage() {
                           answerRecords={answerRecords}
                           onUpdateStudentAnswer={handleUpdateStudentAnswer}
                           onQuestionUpdated={handlePreviewQuestionUpdated}
-                          onEditAttributes={paper?.teacherId === teacher?.id ? setAttributeQuestion : undefined}
+                          onEditAttributes={paper?.teacherId === teacher?.id ? openAttributeEditor : undefined}
                           visibility={previewSidebarVisibility}
                           canEditScore={paper?.teacherId === teacher?.id}
                           onUpdateScore={handlePreviewUpdateScore}
@@ -2133,7 +2142,7 @@ export default function ExamPaperEditorPage() {
                           answerRecords={answerRecords}
                           onUpdateStudentAnswer={handleUpdateStudentAnswer}
                           onQuestionUpdated={handlePreviewQuestionUpdated}
-                          onEditAttributes={paper?.teacherId === teacher?.id ? setAttributeQuestion : undefined}
+                          onEditAttributes={paper?.teacherId === teacher?.id ? openAttributeEditor : undefined}
                           visibility={previewSidebarVisibility}
                           canEditScore={paper?.teacherId === teacher?.id}
                           onUpdateScore={handlePreviewUpdateScore}
@@ -2195,7 +2204,7 @@ export default function ExamPaperEditorPage() {
                           answerRecords={answerRecords}
                           onUpdateStudentAnswer={handleUpdateStudentAnswer}
                           onQuestionUpdated={handlePreviewQuestionUpdated}
-                          onEditAttributes={paper?.teacherId === teacher?.id ? setAttributeQuestion : undefined}
+                          onEditAttributes={paper?.teacherId === teacher?.id ? openAttributeEditor : undefined}
                           visibility={previewSidebarVisibility}
                           canEditScore={paper?.teacherId === teacher?.id}
                           onUpdateScore={handlePreviewUpdateScore}
@@ -2764,7 +2773,7 @@ export default function ExamPaperEditorPage() {
                             onKnowledgeTreeChange={setKnowledgeTree}
                             chapterNameMap={chapterNameMap}
                             knowledgeNameMap={knowledgeNameMap}
-                            onEditAttributes={setAttributeQuestion}
+                            onEditAttributes={openAttributeEditor}
                             onQuestionUpdated={handlePreviewQuestionUpdated}
                             onUpdateCatalogs={handleUpdateQuestionCatalogs}
                             onReplace={(replacement) => replacePaperQuestionAt(paperQuestionIndex, replacement)}
@@ -2911,7 +2920,7 @@ export default function ExamPaperEditorPage() {
                                   onKnowledgeTreeChange={setKnowledgeTree}
                                   chapterNameMap={chapterNameMap}
                                   knowledgeNameMap={knowledgeNameMap}
-                                  onEditAttributes={setAttributeQuestion}
+                                  onEditAttributes={openAttributeEditor}
                                   onQuestionUpdated={handlePreviewQuestionUpdated}
                                   onUpdateCatalogs={handleUpdateQuestionCatalogs}
                                   onReplace={(replacement) => replacePaperQuestionAt(item.index, replacement)}
@@ -3043,7 +3052,7 @@ export default function ExamPaperEditorPage() {
                                   onKnowledgeTreeChange={setKnowledgeTree}
                                   chapterNameMap={chapterNameMap}
                                   knowledgeNameMap={knowledgeNameMap}
-                                  onEditAttributes={setAttributeQuestion}
+                                  onEditAttributes={openAttributeEditor}
                                   onQuestionUpdated={handlePreviewQuestionUpdated}
                                   onUpdateCatalogs={handleUpdateQuestionCatalogs}
                                   onReplace={(replacement) => replacePaperQuestionAt(index, replacement)}
@@ -3949,7 +3958,7 @@ function PreviewQuestionDetails({
   answerRecords: AnswerRecord[];
   onUpdateStudentAnswer: (studentId: string, questionId: string, score: AnswerScore | null) => Promise<void>;
   onQuestionUpdated: (question: Question) => void;
-  onEditAttributes?: (question: Question) => void;
+  onEditAttributes?: (question: Question, tab?: QuestionCatalogTab) => void;
   visibility: PreviewSidebarVisibility;
   canEditScore: boolean;
   onUpdateScore: (pqId: string, score: number) => Promise<void>;
@@ -4071,14 +4080,19 @@ function PreviewQuestionDetails({
                     编辑
                   </button>
                 </div>
-                <div>
-                  <span className="text-ink-400">章节课：</span>
-                  {chapterNames.length > 0 ? chapterNames.join("、") : "暂无关联章节课"}
-                </div>
-                <div>
-                  <span className="text-ink-400">知识点：</span>
-                  {knowledgeNames.length > 0 ? knowledgeNames.join("、") : "暂无关联知识点"}
-                </div>
+                {([
+                  ["chapterIds", "章节课", chapterNames.join("、") || "暂无关联章节课"],
+                  ["knowledgePointIds", "知识点", knowledgeNames.join("、") || "暂无关联知识点"],
+                  ["thoughtMethodIds", "思想方法", question?.thoughtMethodIds?.length ? `已关联 ${question.thoughtMethodIds.length} 项` : "暂无关联思想方法"],
+                  ["errorReasonIds", "可能错因", question?.errorReasonIds?.length ? `已关联 ${question.errorReasonIds.length} 项` : "暂无关联错因"],
+                ] as const).map(([tab, label, value]) => (
+                  <div key={tab} className="flex items-start justify-between gap-1">
+                    <div className="min-w-0"><span className="text-ink-400">{label}：</span>{value}</div>
+                    {question && onEditAttributes && <button type="button" onClick={() => onEditAttributes(question, tab)}
+                      aria-label={`编辑第 ${index + 1} 题${label}`} title={`编辑${label}`}
+                      className="no-print shrink-0 rounded p-1 text-gold-600 hover:bg-gold-50"><Edit3 className="h-3 w-3" /></button>}
+                  </div>
+                ))}
               </div>
             </div>
           )}
