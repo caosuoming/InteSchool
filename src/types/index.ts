@@ -3000,6 +3000,8 @@ export interface BoardNode {
   /** 独立于层级连线的可书写节点，仅用于结构板书。 */
   free?: boolean;
   freeScale?: number;
+  freeWidth?: number;
+  freeHeight?: number;
   freeQuestion?: NonNullable<LessonSlide["questionSnapshot"]>;
   id: string;
   label: string;
