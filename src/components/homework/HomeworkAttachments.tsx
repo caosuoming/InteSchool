@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   Download,
+  Pencil,
+  MousePointer2,
+  Undo2,
+  Eraser,
   ExternalLink,
   File,
   FileText,
@@ -14,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { OfficeDocumentHtml } from "@/components/resource/OfficeDocumentHtml";
+import { HomeworkInkLayer, type Stroke } from "./HomeworkPaperAnnotation";
 import { cn } from "@/lib/utils";
 import { extractStoredFile } from "@/services/api";
 import type { ClassroomHomeworkAttachment } from "@/types";
@@ -60,9 +65,17 @@ function FullscreenImagePreview({
   onClose: () => void;
 }) {
   const [zoom, setZoom] = useState(100);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [drawing, setDrawing] = useState(false);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [color, setColor] = useState("#ef4444");
+  const drag = useRef<{ id: number; x: number; y: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
     setZoom(100);
+    setOffset({ x: 0, y: 0 });
+    setStrokes([]);
+    setDrawing(false);
   }, [attachment?.id]);
 
   useEffect(() => {
@@ -88,18 +101,31 @@ function FullscreenImagePreview({
       aria-label={"全屏预览 " + attachment.name}
       className="fixed inset-0 z-[100] bg-black/75"
     >
-      <div className="absolute inset-0 overflow-auto">
+      <div className="absolute inset-0 overflow-hidden">
         <div className="flex min-h-full min-w-full items-center justify-center p-4 sm:p-8">
           <img
             src={attachment.url}
             alt={attachment.name}
             draggable={false}
-            className="max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] select-none object-contain transition-transform duration-150 sm:max-h-[calc(100vh-4rem)] sm:max-w-[calc(100vw-4rem)]"
-            style={{ transform: "scale(" + zoom / 100 + ")" }}
+            className="max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] select-none object-contain touch-none cursor-move sm:max-h-[calc(100vh-4rem)] sm:max-w-[calc(100vw-4rem)]"
+            style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom / 100})` }}
+            onPointerDown={(event) => {
+              if (drawing || event.button !== 0) return;
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: offset.x, originY: offset.y };
+            }}
+            onPointerMove={(event) => {
+              const start = drag.current;
+              if (start?.id === event.pointerId) setOffset({ x: start.originX + event.clientX - start.x, y: start.originY + event.clientY - start.y });
+            }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+            onLostPointerCapture={() => { drag.current = null; }}
           />
         </div>
       </div>
 
+      <HomeworkInkLayer drawing={drawing} color={color} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
       <div className="absolute right-4 top-4 flex items-center gap-1 rounded-xl border border-white/15 bg-black/70 p-1.5 text-white shadow-2xl backdrop-blur sm:right-6 sm:top-6">
         <button
           type="button"
@@ -120,6 +146,12 @@ function FullscreenImagePreview({
         >
           <Plus className="h-5 w-5" />
         </button>
+        <button type="button" aria-label="重置图片位置" onClick={() => { setOffset({ x: 0, y: 0 }); setZoom(100); }} className="rounded px-2 py-2 hover:bg-white/15">复位</button>
+        <button type="button" aria-label="移动图片" aria-pressed={!drawing} onClick={() => setDrawing(false)} className={cn("rounded p-2", !drawing && "bg-amber-400 text-black")}><MousePointer2 className="h-5 w-5" /></button>
+        <button type="button" aria-label="批注图片" aria-pressed={drawing} onClick={() => setDrawing(true)} className={cn("rounded p-2", drawing && "bg-amber-400 text-black")}><Pencil className="h-5 w-5" /></button>
+        <input type="color" aria-label="批注笔颜色" value={color} onChange={(event) => setColor(event.target.value)} className="h-8 w-8" />
+        <button type="button" aria-label="撤销批注" disabled={!strokes.length} onClick={() => setStrokes((items) => items.slice(0, -1))} className="rounded p-2 disabled:opacity-30"><Undo2 className="h-5 w-5" /></button>
+        <button type="button" aria-label="清空图片批注" disabled={!strokes.length} onClick={() => setStrokes([])} className="rounded p-2 disabled:opacity-30"><Eraser className="h-5 w-5" /></button>
         <div className="mx-1 h-6 w-px bg-white/20" />
         <button
           type="button"

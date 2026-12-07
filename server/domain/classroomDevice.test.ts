@@ -135,6 +135,28 @@ describe("classroomDeviceService", () => {
     });
   });
 
+  it("includes linked homework question stems but never their answers in a device snapshot", async () => {
+    const state = makeState();
+    state.examPapers = [
+      { id: "paper", schoolId: "school-1", classIds: ["class-1"], title: "练习",
+        questions: [{ id: "q", stem: "题干", options: ["选项"], answer: "A", analysis: "解析" }] },
+      { id: "other", schoolId: "school-1", classIds: ["class-2"], title: "其他班",
+        questions: [{ id: "q2", stem: "其他题干", answer: "B" }] },
+    ];
+    state.classroomHomeworks = [{
+      id: "homework", schoolId: "school-1", classIds: ["class-1"], teacherId: "subject",
+      content: "练习", examPaperIds: ["paper", "other"], assignedDate: localDateValue(), publishAt: CREATED_AT,
+    }];
+    await runWithState(state, async () => {
+      await bindClassOne();
+      const snapshot = await classroomDeviceService.getClassroomSnapshot(TOKEN_1);
+      expect(snapshot.homeworks[0].linkedPapers).toEqual([
+        { id: "paper", title: "练习", originalFileUrl: undefined,
+          questions: [{ id: "q", stem: "题干", options: ["选项"] }] },
+      ]);
+    });
+  });
+
   it("restricts device board reads to the assigned published lesson and class", async () => {
     const state = makeState();
     state.boards = [
