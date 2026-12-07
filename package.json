@@ -26,7 +26,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@fastify/compress": "^9.1.0",
     "@fastify/cookie": "^11.1.5",
-    "@fastify/helmet": "^13.1.0",
+    "@fastify/helmet": "^13.2.0",
     "@fastify/multipart": "^10.1.0",
     "@fastify/rate-limit": "^11.1.0",
     "@fastify/static": "^11.0.0",
