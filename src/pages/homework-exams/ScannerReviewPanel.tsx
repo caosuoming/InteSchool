@@ -1,3 +1,6 @@
+import { ScannerYantiImageAssistant } from "./ScannerYantiImageAssistant";
+import { matchYantiNumber } from "@/lib/yanti-number";
+import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
@@ -12,6 +15,9 @@ interface ScannerReviewPanelProps {
 }
 
 export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChange }: ScannerReviewPanelProps) {
+  const yantiSchoolCode = useYantiSchoolCode();
+  const [assistedId, setAssistedId] = useState<string | null>(null);
+  const [numberInputs, setNumberInputs] = useState<Record<string, string>>({});
   const [records, setRecords] = useState<ScannerPageRecord[]>([]);
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [exceptionsOnly, setExceptionsOnly] = useState(false);
@@ -92,14 +98,32 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChang
             <p>{record.reviewedAt ? `扫描已复查 · ${new Date(record.reviewedAt).toLocaleString("zh-CN")}` : "已扫描未复查"}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <input className="w-36 rounded-lg border border-ink-200 px-2 py-2 text-sm"
+              aria-label={`研题号 ${record.id}`} placeholder="输入研题号" value={numberInputs[record.id] || ""}
+              onChange={(event) => setNumberInputs((current) => ({ ...current, [record.id]: event.target.value }))} />
+            <Button size="sm" variant="outline" disabled={savingId !== null || !numberInputs[record.id]?.trim()}
+              onClick={() => {
+                const matched = matchYantiNumber(students, numberInputs[record.id], yantiSchoolCode);
+                if (!matched) { setError("研题号无法唯一匹配当前可选学生，请核对原卷"); return; }
+                setError("");
+                setSelections((current) => ({ ...current, [record.id]: matched.id }));
+              }}>按研题号匹配</Button>
+            <Button size="sm" variant="outline" onClick={() => setAssistedId((id) => id === record.id ? null : record.id)}>
+              {assistedId === record.id ? "收起识别" : "图像识别研题号"}
+            </Button>
             <select aria-label={`匹配学生 ${record.id}`} className="rounded-lg border border-ink-200 px-2 py-2 text-sm" value={selections[record.id] ?? record.studentId ?? ""} onChange={(event) => setSelections((current) => ({ ...current, [record.id]: event.target.value }))}>
-              <option value="">保留为异常卷</option>{students.map((student) => <option key={student.id} value={student.id}>{student.name}（{student.studentNo || "无学号"}）</option>)}
+              <option value="">保留为异常卷</option>{students.map((student) => <option key={student.id} value={student.id}>{student.name}（{student.yantiNumber || student.studentNo || "无学号"}）</option>)}
             </select>
             <Button size="sm" onClick={() => void assign(record)} disabled={savingId !== null} loading={savingId === record.id}>保存匹配</Button>
             {(record.manualVerifiedAt || !(record.qrCurrent ?? record.verified)) && <Button size="sm" variant="outline" disabled={savingId !== null} onClick={() => void verify(record)}>{record.manualVerifiedAt ? "撤销人工核对" : "人工核对答题卡"}</Button>}
             <Button size="sm" variant="outline" disabled={savingId !== null || !(selections[record.id] ?? record.studentId)} onClick={() => void review(record)}>{record.reviewedAt ? "撤销复查" : "确认复查"}</Button>
             {record.sheetType === "paper" && <Button size="sm" variant="outline" onClick={() => setGradingId((id) => id === record.id ? null : record.id)}>{gradingId === record.id ? "收起评分草稿" : `评分复核草稿${record.gradingEntries?.length ? `（${record.gradingEntries.length}题）` : ""}`}</Button>}
           </div>
+          {assistedId === record.id && <ScannerYantiImageAssistant fileId={record.fileId} schoolCode={yantiSchoolCode}
+            onAdopt={(number) => {
+              setNumberInputs((current) => ({ ...current, [record.id]: number }));
+              setAssistedId(null);
+            }} />}
           {gradingId === record.id && <ScannerGradeDraftEditor record={record} onUpdated={apply} />}
         </div>
       ))}</div>}

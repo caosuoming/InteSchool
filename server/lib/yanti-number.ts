@@ -42,9 +42,9 @@ export function assignYantiNumbers(state: AppState): boolean {
     changed = true;
     return { ...school, yantiSchoolCode: number };
   });
-  state.students = students.map((student) => {
+  const numberedStudents = students.map((student) => {
     const key = `student:${student.id}`;
-    let number = byId.get(key);
+    let number = byId.get(key) ?? byId.get(`alias:${student.id}`);
     if (!number) {
       const schoolClass = classes.get(student.classId);
       const schoolNumber = schoolNumbers.get(student.schoolId);
@@ -58,6 +58,43 @@ export function assignYantiNumbers(state: AppState): boolean {
       if (serial > 9999) throw new Error(`研题号 ${prefix} 的编号已用尽`);
       lastSerial.set(prefix, serial);
       number = register(key, prefix + String(serial).padStart(4, "0"));
+    }
+    if (student.yantiNumber === number) return student;
+    changed = true;
+    return { ...student, yantiNumber: number };
+  });
+  // An external personal-class entry may predate its school's enrollment.
+  // Match only a unique exact school/name/school-number combination; keep the
+  // local record ID so existing homework and interaction history stay intact.
+  const normalize = (value: string | undefined) => (value || "").trim().toLocaleLowerCase("zh-CN");
+  const schoolsByName = new Map<string, string[]>();
+  for (const school of schools) {
+    const name = normalize(school.name);
+    if (name) schoolsByName.set(name, [...(schoolsByName.get(name) || []), school.id]);
+  }
+  const roster = new Map<string, Student[]>();
+  const matchKey = (schoolId: string, student: Student) => JSON.stringify([
+    schoolId, normalize(student.name), normalize(student.studentNo),
+  ]);
+  for (const student of numberedStudents) {
+    if (!byId.has(`student:${student.id}`) || student.status !== "active"
+      || !normalize(student.name) || !normalize(student.studentNo)) continue;
+    const key = matchKey(student.schoolId, student);
+    roster.set(key, [...(roster.get(key) || []), student]);
+  }
+  state.students = numberedStudents.map((student) => {
+    if (byId.has(`student:${student.id}`)) return student;
+    const aliasKey = `alias:${student.id}`;
+    let number = byId.get(aliasKey);
+    if (!number) {
+      if (classes.has(student.classId) || !normalize(student.studentNo) || !normalize(student.name)) return student;
+      const schoolIds = student.externalSchool
+        ? schoolsByName.get(normalize(student.externalSchool))
+        : student.schoolId ? [student.schoolId] : undefined;
+      if (schoolIds?.length !== 1) return student;
+      const matches = roster.get(matchKey(schoolIds[0], student)) || [];
+      if (matches.length !== 1 || (student.grade && matches[0].grade !== student.grade)) return student;
+      number = register(aliasKey, matches[0].yantiNumber!);
     }
     if (student.yantiNumber === number) return student;
     changed = true;

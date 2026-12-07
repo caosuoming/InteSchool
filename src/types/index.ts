@@ -1888,6 +1888,8 @@ export interface ExamPaper {
     paperSize: "A4" | "16K" | "A3" | "8K";
     mode: "blank" | "with-questions";
     studentNumberDigits: number;
+    studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint";
+    yantiSchoolCode?: string;
     choiceLayout: "inline" | "concentrated";
     concentratedChoiceDirection?: "horizontal" | "vertical";
     widePaperColumns?: 2 | 3;
@@ -2546,6 +2548,8 @@ export interface Lecture {
     paperSize: "A4" | "16K" | "A3" | "8K";
     mode: "blank" | "with-questions";
     studentNumberDigits: number;
+    studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint";
+    yantiSchoolCode?: string;
     choiceLayout: "inline" | "concentrated";
     concentratedChoiceDirection?: "horizontal" | "vertical";
     widePaperColumns?: 2 | 3;

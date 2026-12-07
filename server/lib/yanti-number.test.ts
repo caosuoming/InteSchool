@@ -37,4 +37,27 @@ describe("研题号 allocation", () => {
     expect((state.schools as Array<Record<string, unknown>>)[99].yantiSchoolCode).toBe("100");
     expect((state.students as Array<Record<string, unknown>>)[0].yantiNumber).toBeUndefined();
   });
+  it("links a personal entry to a uniquely matching school roster without replacing its ID", () => {
+    const state = {
+      teachers: [], currentTeacherId: null,
+      schools: [{ id: "a", name: "甲校" }],
+      schoolClasses: [{ id: "a1", schoolId: "a", gradeYear: 2026 }],
+      students: [
+        { id: "personal", name: "张三", studentNo: "001", externalSchool: "甲校", schoolId: "", classId: "", grade: "高一" },
+        { id: "unmatched", name: "张三", studentNo: "002", externalSchool: "甲校", schoolId: "", classId: "" },
+      ],
+    } as AppState;
+    assignYantiNumbers(state);
+    const roster = () => state.students as Array<Record<string, unknown>>;
+    expect(roster()[0].yantiNumber).toBeUndefined();
+    roster().push({ id: "official", name: "张三", studentNo: "001", schoolId: "a", classId: "a1", grade: "高一", status: "active" });
+    assignYantiNumbers(state);
+    expect(roster()[0]).toMatchObject({ id: "personal", yantiNumber: "YT01260001" });
+    expect(roster()[1].yantiNumber).toBeUndefined();
+    expect(roster()[2].yantiNumber).toBe(roster()[0].yantiNumber);
+    Object.assign(roster()[0], { schoolId: "a", classId: "a1" });
+    assignYantiNumbers(state);
+    expect(roster()[0].yantiNumber).toBe("YT01260001");
+  });
+
 });

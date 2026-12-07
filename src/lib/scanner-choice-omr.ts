@@ -18,14 +18,14 @@ export interface ChoiceStripAnalysis {
   reason: string;
 }
 
-export function analyzeChoiceStrip(
+export function analyzeBubbleStrip(
   image: Pick<ImageData, "data" | "width" | "height">,
   rect: NormalizedScanRect,
   count: number,
   direction: ChoiceStripDirection,
 ): ChoiceStripAnalysis {
   const invalid = (reason: string): ChoiceStripAnalysis => ({ candidate: null, inkRatios: [], reason });
-  if (count < 2 || count > 8 || !Number.isInteger(count) || !["horizontal", "vertical"].includes(direction)) {
+  if (count < 2 || count > 10 || !Number.isInteger(count) || !["horizontal", "vertical"].includes(direction)) {
     return invalid("选项数或排列方向不合法");
   }
   if (image.width < 1 || image.height < 1 || image.data.length !== image.width * image.height * 4
@@ -82,4 +82,35 @@ export function analyzeChoiceStrip(
     inkRatios: ratios,
     reason: "仅为像素密度候选，需对照原图确认；不可自动评分",
   };
+}
+
+export function analyzeChoiceStrip(
+  image: Pick<ImageData, "data" | "width" | "height">,
+  rect: NormalizedScanRect,
+  count: number,
+  direction: ChoiceStripDirection,
+): ChoiceStripAnalysis {
+  if (count > 8) return { candidate: null, inkRatios: [], reason: "选项数不合法" };
+  return analyzeBubbleStrip(image, rect, count, direction);
+}
+
+/** Select the entire grid of ten bubbles per digit, excluding headers. */
+export function analyzeYantiGrid(
+  image: Pick<ImageData, "data" | "width" | "height">,
+  rect: NormalizedScanRect,
+  digits: number,
+  direction: ChoiceStripDirection,
+): string | null {
+  if (!Number.isInteger(digits) || (digits !== 6 && (digits < 8 || digits > 12))) return null;
+  if (!["horizontal", "vertical"].includes(direction)) return null;
+  let number = "";
+  for (let i = 0; i < digits; i++) {
+    const strip = direction === "horizontal"
+      ? { ...rect, y: rect.y + i * rect.height / digits, height: rect.height / digits }
+      : { ...rect, x: rect.x + i * rect.width / digits, width: rect.width / digits };
+    const { candidate } = analyzeBubbleStrip(image, strip, 10, direction);
+    if (!candidate || candidate.length !== 1) return null;
+    number += String(candidate.charCodeAt(0) - 65);
+  }
+  return number;
 }

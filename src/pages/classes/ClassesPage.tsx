@@ -386,7 +386,8 @@ export default function ClassesPage({ personalOnly = false }: { personalOnly?: b
     (s) =>
       s.status === "active"
       && (s.name.toLowerCase().includes(searchStudentKw.toLowerCase())
-        || s.studentNo.toLowerCase().includes(searchStudentKw.toLowerCase())),
+        || s.studentNo.toLowerCase().includes(searchStudentKw.toLowerCase())
+        || s.yantiNumber?.toLowerCase().includes(searchStudentKw.toLowerCase())),
   );
 
   // 打开换班弹窗
@@ -724,7 +725,7 @@ export default function ClassesPage({ personalOnly = false }: { personalOnly?: b
                             </div>
                           </div>
                         </div>
-                        <div className="col-span-2 text-ink-600 font-mono text-xs">{s.studentNo || "—"}</div>
+                        <div className="col-span-2 text-ink-600 font-mono text-xs">{s.studentNo || "—"}{s.yantiNumber && <div className="text-ink-500">{s.yantiNumber}</div>}</div>
                         <div className="col-span-2 text-ink-600 text-xs">
                           {originalClass !== "—" ? originalClass : "无班级"}
                         </div>
@@ -941,7 +942,7 @@ export default function ClassesPage({ personalOnly = false }: { personalOnly?: b
                               )}
                             </div>
                           </div>
-                          <div className="col-span-3 text-ink-600 font-mono text-xs">{s.studentNo || "—"}</div>
+                          <div className="col-span-3 text-ink-600 font-mono text-xs">{s.studentNo || "—"}{s.yantiNumber && <div className="text-ink-500">{s.yantiNumber}</div>}</div>
                           <div className="col-span-2 text-ink-600">{s.grade || "—"}</div>
                           <div className="col-span-2">
                             {isOutsideSchool ? (
