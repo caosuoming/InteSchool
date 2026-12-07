@@ -206,7 +206,7 @@ export default function QuestionBankPage({
   const [loading, setLoading] = useState(true);
   const questionsLoadIdRef = useRef(0);
   const [keyword, setKeyword] = useState("");
-  const [debouncedKeyword, setDebouncedKeyword] = useState("");
+  const [submittedKeyword, setSubmittedKeyword] = useState("");
   const [searchFields, setSearchFields] = useState<QuestionSearchField[]>([]);
 
   const [chapterTree, setChapterTree] = useState<TreeNode | null>(null);
@@ -352,7 +352,7 @@ export default function QuestionBankPage({
     selectedSources.length > 0 ||
     selectedCategories.length > 0 ||
     (isTreeEnabled("knowledge") && trainingStatus !== "all") ||
-    keyword ||
+    keyword || submittedKeyword ||
     searchFields.length > 0 ||
     selectedStudentIds.length > 0;
 
@@ -377,7 +377,7 @@ export default function QuestionBankPage({
 
     const filter = {
       teacherId: teacher.id,
-      keyword: debouncedKeyword,
+      keyword: submittedKeyword,
       searchFields,
       chapterIds: isTreeEnabled("chapter") ? checkedChapters : [],
       chapterLogic,
@@ -505,7 +505,7 @@ export default function QuestionBankPage({
     setTotalQuestionCount(sorted.length);
     setLoading(false);
   }, [
-    teacher, debouncedKeyword, searchFields, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors, chapterLogic, knowledgeLogic, methodLogic, errorLogic,
+    teacher, submittedKeyword, searchFields, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors, chapterLogic, knowledgeLogic, methodLogic, errorLogic,
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
     selectedSources, selectedCategories, expandCategoryFilter, mode, selectedStudentIds, excludeDone, showDoneOnly, sortKey, trainingStatus, dateRange,
@@ -635,11 +635,6 @@ export default function QuestionBankPage({
       .catch(() => { if (!cancelled) setSameQuestionIds({}); });
     return () => { cancelled = true; };
   }, [mode, questions, currentPage, pageSize]);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedKeyword(keyword), 180);
-    return () => clearTimeout(t);
-  }, [keyword]);
 
   useEffect(() => {
     void loadQuestions();
@@ -840,6 +835,7 @@ export default function QuestionBankPage({
 
   const clearAllFilters = () => {
     setKeyword("");
+    setSubmittedKeyword("");
     setSearchFields([]);
     setCheckedChapters([]);
     setCheckedKnowledge([]);
@@ -1282,15 +1278,29 @@ export default function QuestionBankPage({
               {/* 搜索：可限定题干、解析、总结和备注；未选择时搜索全部 */}
               <div className="flex-1 min-w-[280px] space-y-2">
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-400" />
                   <input
                     type="text"
                     placeholder="搜索题干、解析、总结、备注..."
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
-                    className="input-base pl-10"
-                    title="未选择搜索范围时，将搜索题干、解析、总结和备注"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        setSubmittedKeyword(keyword.trim());
+                      }
+                    }}
+                    className="input-base pr-10"
+                    title="空格分隔多个关键词，全部匹配；回车或点击搜索"
                   />
+                  <button
+                    type="button"
+                    aria-label="搜索题库"
+                    title="搜索题库"
+                    onClick={() => setSubmittedKeyword(keyword.trim())}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-ink-500 hover:text-gold-600 focus-visible:ring-2 focus-visible:ring-gold-500"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
                 </div>
                 <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
                   <legend className="sr-only">搜索范围</legend>
@@ -1309,7 +1319,7 @@ export default function QuestionBankPage({
                       {option.label}
                     </label>
                   ))}
-                  <span className="text-[11px] text-ink-400">未选择则搜索全部</span>
+                  <span className="text-[11px] text-ink-400">未选择则搜索全部；空格分隔关键词，需同时满足</span>
                 </fieldset>
               </div>
 

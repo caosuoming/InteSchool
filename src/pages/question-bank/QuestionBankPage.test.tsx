@@ -537,6 +537,31 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-include-descendant-counts", "false");
   });
 
+  it("only submits typed keywords on search click or Enter", async () => {
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1));
+    const input = screen.getByPlaceholderText("搜索题干、解析、总结、备注...");
+    fireEvent.change(input, { target: { value: "函数  最值" } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "函数  最值" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: " 导数 " } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "导数" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+  });
+
   it("keeps the previous question rows mounted while tree filters refresh", async () => {
     const question = {
       id: "q-stable",
@@ -564,6 +589,7 @@ describe("QuestionBankPage personal resource scope", () => {
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     expect(await screen.findByText("原有题目")).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("搜索题干、解析、总结、备注..."), { target: { value: "另一个" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
     await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2));
     expect(screen.getByText("原有题目")).toBeInTheDocument();
     expect(screen.getByText("原有题目").closest('[aria-busy="true"]')).not.toBeNull();
