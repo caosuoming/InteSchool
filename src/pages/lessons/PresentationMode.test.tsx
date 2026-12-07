@@ -170,6 +170,25 @@ describe("PresentationMode", () => {
     }
   });
 
+  it("provides a separate blank structure board on each slide without a linked board", () => {
+    render(<PresentationMode slides={slides} initialIndex={0} students={[]}
+      relatedQuestionsById={{}} onExit={vi.fn()} />);
+    const left = screen.getByRole("button", { name: "左侧打开结构板书" });
+    const right = screen.getByRole("button", { name: "右侧打开结构板书" });
+    fireEvent.click(left);
+    expect(screen.getByRole("group", { name: "空白结构板书" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("自由节点书写 自由节点")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+    fireEvent.click(right);
+    expect(screen.queryByTestId("linked-board-page")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "右侧下一页" }));
+    fireEvent.click(left);
+    expect(screen.queryByLabelText("自由节点书写 自由节点")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
+    expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+  });
+
   it("opens the latest linked structure board from either side without removing writing tools", async () => {
     serviceMocks.getLessonBoards.mockResolvedValue([{
       id: "linked-one", teacherId: "teacher-1", schoolId: "school-1", kind: "structure",
