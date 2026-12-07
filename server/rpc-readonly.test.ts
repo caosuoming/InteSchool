@@ -61,6 +61,15 @@ describe("RPC state persistence", () => {
     expect(store.saveState).not.toHaveBeenCalled();
   });
 
+  it.each(["getChapterTree", "getKnowledgeTree", "getMethodTree", "getErrorReasonTree"])("reads %s without persistence", async (method) => {
+    const state = testState();
+    const before = structuredClone(state);
+    const store = { loadState: vi.fn(() => state), saveState: vi.fn() } as unknown as DatabaseStore;
+    await invokeRpc(store, testSession(), "knowledge", method, ["ignored", false]);
+    expect(store.saveState).not.toHaveBeenCalled();
+    expect(state).toEqual(before);
+  });
+
   it("keeps serialized persistence for mutating calls", async () => {
     const state = testState();
     const store = {

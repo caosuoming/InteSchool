@@ -7,7 +7,7 @@ import { focusBoardNodes, type PositionedNode } from "./board-layout";
 import { addBoardNodeAtPoint, canReparent, connectBoardPorts, edgeGeometry, portPoint, PORTS, type NodeBounds, type Point } from "./board-routing";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
-import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, freeNodeGeometry } from "./board-free-node";
+import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, FREE_NODE_MAX_WIDTH, FREE_NODE_MAX_HEIGHT, adjustFreeNode, type FreeNodeHandle } from "./board-free-node";
 import { genId } from "@/lib/service-utils";
 
 interface BoardCanvasProps {
@@ -44,7 +44,7 @@ export function BoardCanvas({
 }: BoardCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; originalX: number; originalY: number; moved: boolean } | null>(null);
-  const freeDragRef = useRef<{ id: string; x: number; y: number; scale: number; startX: number; startY: number; direction: number; resize: boolean } | null>(null);
+  const freeDragRef = useRef<{ node: BoardNode; startX: number; startY: number; handle: FreeNodeHandle } | null>(null);
   const connectRef = useRef<{ id: string; port: BoardPort; startX: number; startY: number } | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [measured, setMeasured] = useState<Record<string, NodeBounds>>({});
@@ -130,12 +130,12 @@ export function BoardCanvas({
     }];
     onChange({ ...board, nodes, edges });
   };
-  const startFree = (event: ReactPointerEvent<HTMLElement>, node: BoardNode, resize = false, direction = 1) => {
+  const startFree = (event: ReactPointerEvent<HTMLElement>, node: BoardNode, handle: FreeNodeHandle = "move") => {
     if (!onChange || readonly) return;
     event.stopPropagation();
     event.preventDefault();
     onSelectNode?.(node.id);
-    freeDragRef.current = { id: node.id, x: node.x, y: node.y, scale: node.freeScale || 1, startX: event.clientX, startY: event.clientY, direction, resize };
+    freeDragRef.current = { node, startX: event.clientX, startY: event.clientY, handle };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const moveFree = (event: ReactPointerEvent<HTMLElement>) => {
@@ -144,12 +144,8 @@ export function BoardCanvas({
     if (!drag || !onChange || !rect?.width || !rect.height) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    const scaleDelta = (dx * FREE_NODE_WIDTH + dy * drag.direction * FREE_NODE_HEIGHT)
-      / (FREE_NODE_WIDTH ** 2 + FREE_NODE_HEIGHT ** 2);
-    const changes = drag.resize
-      ? freeNodeGeometry(drag.x, drag.y, drag.scale + scaleDelta, rect.width, rect.height)
-      : freeNodeGeometry(drag.x + dx / rect.width * 100, drag.y + dy / rect.height * 100, drag.scale, rect.width, rect.height);
-    onChange({ ...board, nodes: board.nodes.map((node) => node.id === drag.id ? { ...node, ...changes } : node) });
+    const changes = adjustFreeNode(drag.node, drag.handle, dx, dy, rect.width, rect.height);
+    onChange({ ...board, nodes: board.nodes.map((node) => node.id === drag.node.id ? { ...node, ...changes } : node) });
   };
   const endFree = () => { freeDragRef.current = null; };
   const startConnection = (event: ReactPointerEvent<HTMLButtonElement>, id: string, port: BoardPort) => {
@@ -250,27 +246,40 @@ export function BoardCanvas({
       {positioned.map(({ node, x, y, distance }) => {
         if (node.free && board.kind === "structure") return <div key={node.id} data-board-node-id={node.id}
           aria-label={node.label} className={cn("pointer-events-auto absolute z-20 touch-none rounded border border-ink-300 bg-white/90 shadow-sm", selectionMode && "cursor-move", selectedNodeId === node.id && "ring-2 ring-amber-500")}
-          style={{ left: `${x}%`, top: `${y}%`, width: FREE_NODE_WIDTH, height: FREE_NODE_HEIGHT, transform: `translate(-50%, -50%) scale(${node.freeScale || 1})` }}
+          style={{ left: `${x}%`, top: `${y}%`, width: node.freeWidth || FREE_NODE_WIDTH, height: node.freeHeight || FREE_NODE_HEIGHT, transform: `translate(-50%, -50%) scale(${node.freeScale || 1})` }}
           onClick={() => onSelectNode?.(node.id)}
           onDoubleClick={() => { if (node.freeQuestion && selectionMode) onOpenFreeQuestion?.(node); }}
           onPointerDown={(event) => { if (selectionMode && event.button === 0) startFree(event, node); }}
           onPointerMove={moveFree} onPointerUp={endFree} onPointerCancel={endFree}>
-          <div className="pointer-events-none absolute inset-2 overflow-hidden break-words text-xs" style={{ fontSize: node.fontSize || 14 }}>
-            {!node.hideLabel && <div className="font-semibold">{node.label}</div>}
-            {node.freeQuestion && <><MathHtml>{node.freeQuestion.stem}</MathHtml>{node.freeQuestion.options?.map((option, index) => <MathHtml key={index}>{option}</MathHtml>)}</>}
-            {node.richText && <div dangerouslySetInnerHTML={{ __html: htmlNotes(node.richText) }} />}
-            {node.imageUrl && <img src={node.imageUrl} alt={node.label} className="max-h-full max-w-full object-contain" />}
+          <div className="absolute inset-0 overflow-hidden">
+            <div className="pointer-events-none absolute left-2 top-2 break-words text-xs" style={{ fontSize: node.fontSize || 14, width: FREE_NODE_WIDTH - 16 }}>
+              {!node.hideLabel && <div className="font-semibold">{node.label}</div>}
+              {node.freeQuestion && <><MathHtml>{node.freeQuestion.stem}</MathHtml>{node.freeQuestion.options?.map((option, index) => <MathHtml key={index}>{option}</MathHtml>)}</>}
+              {node.richText && <div dangerouslySetInnerHTML={{ __html: htmlNotes(node.richText) }} />}
+              {node.imageUrl && <img src={node.imageUrl} alt={node.label} className="max-h-full max-w-full object-contain" />}
+            </div>
+            <div className="absolute left-0 top-0 pointer-events-none" style={{ width: FREE_NODE_MAX_WIDTH, height: FREE_NODE_MAX_HEIGHT }}>
+              {renderFreeWriting?.(node)}
+            </div>
           </div>
-          {renderFreeWriting?.(node)}
           {!readonly && onChange && (["top-left", "bottom-left", "top-right", "bottom-right"] as const).map((corner) => {
             const resize = corner.endsWith("right");
             const top = corner.startsWith("top");
             return <button key={corner} type="button" aria-label={`${resize ? "缩放" : "移动"}自由节点 ${corner}`}
-              className={cn("absolute z-30 h-4 w-4 touch-none rounded border border-ink-400 bg-white", top ? "-top-2" : "-bottom-2", resize ? "-right-2 cursor-nwse-resize" : "-left-2 cursor-move")}
+              className={cn("absolute z-30 h-4 w-4 touch-none rounded border border-ink-400 bg-white", top ? "-top-2" : "-bottom-2", resize ? (top ? "-right-2 cursor-nesw-resize" : "-right-2 cursor-nwse-resize") : "-left-2 cursor-move")}
               onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
-              onPointerDown={(event) => startFree(event, node, resize, top ? -1 : 1)}
+              onPointerDown={(event) => startFree(event, node, resize ? (top ? "top-right" : "bottom-right") : "move")}
               onPointerMove={(event) => { event.stopPropagation(); moveFree(event); }} onPointerUp={endFree} onPointerCancel={endFree} />;
           })}
+          {!readonly && onChange && (["right", "top", "bottom"] as const).map((side) => (
+            <button key={side} type="button" aria-label={`调整自由节点显示区域 ${side}`}
+              className={cn("absolute z-30 touch-none bg-transparent",
+                side === "right" ? "-right-1 inset-y-3 w-2 cursor-ew-resize" :
+                  cn("inset-x-3 h-2 cursor-ns-resize", side === "top" ? "-top-1" : "-bottom-1"))}
+              onPointerDown={(event) => startFree(event, node, side)}
+              onPointerMove={(event) => { event.stopPropagation(); moveFree(event); }} onPointerUp={endFree} onPointerCancel={endFree}
+              onClick={(event) => event.stopPropagation()} />
+          ))}
         </div>;
         const root = node.id === board.rootNodeId;
         const selected = node.id === selectedNodeId;

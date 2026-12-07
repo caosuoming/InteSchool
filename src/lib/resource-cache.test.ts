@@ -34,6 +34,15 @@ describe("resource cache", () => {
     expect(localStorage.getItem(key)).toBeNull();
   });
 
+  it("supports shorter lifetimes for frequently changing resource metadata", () => {
+    const key = resourceCacheKey("question-stats", scope, ["q"]);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+    writeResourceCache(key, ["stat"]);
+    vi.setSystemTime(new Date("2026-10-01T00:00:31Z"));
+    expect(readResourceCache(key, 30_000)).toBeNull();
+  });
+
   it("evicts older entries and ignores oversized pages", () => {
     for (let page = 1; page <= 30; page++) {
       writeResourceCache(resourceCacheKey("question", scope, { page }), { page });

@@ -425,7 +425,7 @@ function extractFloatingImages(
 
 function questionSlide(
   question: Pick<Question, "id" | "stem" | "type" | "options" | "answer" | "analysis">
-    & Partial<Pick<Question, "summary" | "board" | "boardImages" | "links" | "explanationVideo">>,
+    & Partial<Pick<Question, "summary" | "board" | "boardImages" | "links" | "explanationVideo" | "demonstrations">>,
   title: string,
   labelMode: QuestionLabelMode = "inline",
   headings: readonly string[] = [],
@@ -575,6 +575,7 @@ function questionSlide(
       board: question.board,
       boardImages: question.boardImages ? [...question.boardImages] : [],
       links: question.links?.map((link) => ({ ...link })),
+      demonstrations: question.demonstrations?.map((item) => ({ ...item })),
       explanationVideo: question.explanationVideo ? { ...question.explanationVideo } : null,
     },
     elements: [
@@ -711,6 +712,7 @@ function examPaperSlides(examPaper: ExamPaper, canonicalQuestions: Question[]): 
       board: canonicalQuestion?.board,
       boardImages: canonicalQuestion?.boardImages,
       links: canonicalQuestion?.links,
+      demonstrations: canonicalQuestion?.demonstrations,
       explanationVideo: canonicalQuestion?.explanationVideo,
     }, `${questionNumber}.`, "inline", headings)];
   });
@@ -731,6 +733,7 @@ function examPaperSlides(examPaper: ExamPaper, canonicalQuestions: Question[]): 
           summary: canonicalQuestion?.summary,
           board: canonicalQuestion?.board,
           links: canonicalQuestion?.links,
+      demonstrations: canonicalQuestion?.demonstrations,
           explanationVideo: canonicalQuestion?.explanationVideo,
         }, `${questionNumber}.`);
       });
@@ -749,6 +752,7 @@ function examPaperSlides(examPaper: ExamPaper, canonicalQuestions: Question[]): 
       board: canonicalQuestion?.board,
       boardImages: canonicalQuestion?.boardImages,
       links: canonicalQuestion?.links,
+      demonstrations: canonicalQuestion?.demonstrations,
       explanationVideo: canonicalQuestion?.explanationVideo,
     }, `${index + 1}.`);
   });

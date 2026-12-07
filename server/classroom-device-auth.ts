@@ -89,7 +89,16 @@ export function canClassroomDeviceReadFile(
   const homeworkImages = ((state.homeworkClassOverviewRecords || []) as Array<Record<string, unknown>>)
     .filter((item) => item.schoolId === device.schoolId && assignedToDevice([item.classId]))
     .flatMap((item) => Array.isArray(item.images) ? item.images : []);
-  return [...lessons, ...homeworks].some((record) => referencesStoredFile(record, fileId))
+  const linkedPapers = ((state.examPapers || []) as Array<Record<string, unknown>>).filter((paper) =>
+    paper.schoolId === device.schoolId && homeworks.some((homework) =>
+      Array.isArray(homework.examPaperIds) && homework.examPaperIds.includes(paper.id)
+      && Array.isArray(homework.classIds) && Array.isArray(paper.classIds)
+      && homework.classIds.some((classId) => assignedToDevice([classId]) && (paper.classIds as unknown[]).includes(classId))));
+  const paperQuestionFiles = linkedPapers.flatMap((paper) =>
+    (Array.isArray(paper.questions) ? paper.questions : []).map((question) => ({
+      stem: question?.stem, options: question?.options,
+    })));
+  return [...lessons, ...homeworks, ...paperQuestionFiles].some((record) => referencesStoredFile(record, fileId))
     || homeworkImages.some((image) => image && typeof image === "object"
       && (image as { id?: unknown }).id === fileId
       && (image as { url?: unknown }).url === `/api/files/${fileId}`);

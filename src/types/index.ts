@@ -1645,6 +1645,16 @@ export interface QuestionLink {
   url: string;
 }
 
+export interface QuestionDemonstration {
+  materialId: string;
+  title: string;
+  remark: string;
+  type: MaterialType;
+  fileUrl?: string;
+  fileName?: string;
+  content: string;
+}
+
 export interface QuestionVideoReference {
   materialId: string;
   title: string;
@@ -1684,6 +1694,7 @@ export interface Question {
   boardImages?: string[];
   /** 课堂中可直接调用的相关链接。 */
   links?: QuestionLink[];
+  demonstrations?: QuestionDemonstration[];
   /** 关联到素材库中的讲解视频。 */
   explanationVideo?: QuestionVideoReference | null;
   listeningAudios?: QuestionAudioReference[];
@@ -1800,6 +1811,7 @@ export interface QuestionAnnotationSummary {
   totalQuestions: number;
   missingChapterCount: number;
   missingKnowledgePointCount: number;
+  missingThoughtMethodCount: number;
 }
 
 export interface ExamPaper {
@@ -2401,6 +2413,20 @@ export interface ResourceBase {
 export type FilterLogic = "or" | "and";
 export type QuestionSearchField = "stem" | "analysis" | "summary" | "remark";
 
+export interface QuestionPageDirectoryNames {
+  chapter: Record<string, string>;
+  knowledge: Record<string, string>;
+  method: Record<string, string>;
+}
+
+/** Additional use-mode filters/sort keys, computed from already authorized student analytics. */
+export interface QuestionPageCriteria {
+  answeredOnlyIds?: string[];
+  trainingStatus?: "trained" | "untrained";
+  mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
+  weakness?: [string, number][];
+}
+
 export interface QuestionFilter {
   subject?: string;
   /** RPC internal: include the owner's questions from other school identities. */
@@ -2688,6 +2714,13 @@ export interface AnswerRecord {
   /** 学生在表格中的作答内容（含选择题选项）。 */
   studentAnswer?: string;
   answeredAt: string;
+}
+
+export interface QuestionStudentUsage {
+  id: string;
+  studentName: string;
+  answeredAt: string;
+  scoreRate: number | null;
 }
 
 // ============ AI 拆解类型 ============
@@ -3000,6 +3033,8 @@ export interface BoardNode {
   /** 独立于层级连线的可书写节点，仅用于结构板书。 */
   free?: boolean;
   freeScale?: number;
+  freeWidth?: number;
+  freeHeight?: number;
   freeQuestion?: NonNullable<LessonSlide["questionSnapshot"]>;
   id: string;
   label: string;
@@ -3195,6 +3230,7 @@ export interface LessonSlide {
     board?: string;
     boardImages?: string[];
     links?: QuestionLink[];
+    demonstrations?: QuestionDemonstration[];
     explanationVideo?: QuestionVideoReference | null;
   };
   /** 知识块内容（type=knowledge时） */
@@ -3408,7 +3444,7 @@ export interface ClassroomHomework {
   /** 与本次作业合并布置的试卷 ID。 */
   examPaperIds?: string[];
   /** 服务器按班级过滤后的试卷展示信息。 */
-  linkedPapers?: { id: string; title: string; originalFileUrl?: string }[];
+  linkedPapers?: { id: string; title: string; originalFileUrl?: string; questions?: Pick<ExamPaperQuestion, "id" | "stem" | "options">[] }[];
   classIds: string[];
   /** 作业展示开始日期，格式为 YYYY-MM-DD。 */
   assignedDate: string;
@@ -3779,8 +3815,14 @@ export interface SchoolResourceBackup {
 }
 
 // ============ 工作台待办状态 ============
-export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture";
+export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture" | "manual";
 export type DashboardTodoStatus = "completed" | "cancelled";
+
+export interface ManualDashboardTodoInput {
+  title: string;
+  detail: string;
+  dueDate?: string;
+}
 
 export interface DashboardTodoInput {
   type: DashboardTodoType;
@@ -3789,9 +3831,11 @@ export interface DashboardTodoInput {
   detail: string;
   href: string;
   status: DashboardTodoStatus;
+  dueDate?: string;
 }
 
-export interface DashboardTodoRecord extends DashboardTodoInput {
+export interface DashboardTodoRecord extends Omit<DashboardTodoInput, "status"> {
+  status: DashboardTodoStatus | "pending";
   id: string;
   teacherId: string;
   updatedAt: string;

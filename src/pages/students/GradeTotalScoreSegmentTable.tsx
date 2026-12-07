@@ -124,10 +124,7 @@ export function GradeTotalScoreSegmentTable({
       : "—"}）`;
   };
   const generalStandardStats = (targetKey: GradeTotalScoreTargetKey) => {
-    const row = report.summaryRows.find((item) => item.key === `general-${targetKey}Count`)
-      || report.summaryRows.find((item) => item.key === `${targetKey}Count`);
-    const count = row?.values.__total__;
-    const total = report.totalStandardValidCounts[targetKey];
+    const { count, candidates: total } = report.generalStandardStats[targetKey];
     return typeof count === "number" ? `${count}人（${total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "—"}）` : "—人（—）";
   };
   const separateStandardStats = (classIds: string[], targetKey: GradeTotalScoreTargetKey) => {
@@ -494,7 +491,7 @@ export function GradeTotalScoreSegmentTable({
           )}
           <div className="mt-3 space-y-3 border-t border-ink-200 pt-3" data-testid="total-aggregate-settings">
             <div className="text-xs font-semibold text-ink-800">总计及个性化小计</div>
-            <p className="text-xs text-ink-500">各总计独立选择班级。达线总计仍遵循单独排名规则；个性化小计可按所选班级统计并调整列位置。</p>
+            <p className="text-xs text-ink-500">各总计独立选择班级，按所选班级的统计结果合计；个性化小计可按所选班级统计并调整列位置。</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {([["segment", "总分分数段"], ...TOTAL_SCORE_STANDARD_LABELS] as Array<[GradeTotalScoreAggregateKey, string]>).map(([key, label]) => {
                 const selected = effectiveTemplate.totalScoreSegmentOptions?.totalClassIds?.[key];

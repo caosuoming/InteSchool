@@ -10,6 +10,18 @@ import { db } from "../runtime-db.js";
 import { classroomHomeworkAnswers } from "./classroomHomeworkAnswers.js";
 import { homeworkPlainText, validateHomeworkContent } from "../../src/lib/homework-rich-text.js";
 
+export function attachHomeworkPapers(homework: ClassroomHomework, papers: ExamPaper[], classId?: string): ClassroomHomework {
+  if (!homework.examPaperIds?.length) return homework;
+  const linkedPapers = homework.examPaperIds.flatMap((id) => {
+    const paper = papers.find((entry) => entry.id === id);
+    if (!paper || paper.schoolId !== homework.schoolId
+      || (classId && !paper.classIds?.includes(classId))) return [];
+    return [{ id: paper.id, title: paper.title, originalFileUrl: paper.originalFileUrl,
+      ...(classId && paper.questions?.length ? { questions: paper.questions.map(({ id, stem, options }) => ({ id, stem, options })) } : {}) }];
+  });
+  return { ...homework, ...(classId ? { examPaperIds: linkedPapers.map((paper) => paper.id) } : {}), linkedPapers };
+}
+
 export interface ClassroomHomeworkInput {
   managementCategory?: "homework" | "exam";
   title?: string;
@@ -149,20 +161,7 @@ export const classroomHomeworkService = {
     return db
       .read("classroomHomeworks")
       .filter((item: ClassroomHomework) => matchesFilter(item, filter))
-      .map((item: ClassroomHomework) => {
-        if (!item.examPaperIds?.length) return item;
-        const linkedPapers = item.examPaperIds.flatMap((id) => {
-          const paper = papers.find((entry) => entry.id === id);
-          if (!paper || paper.schoolId !== item.schoolId
-            || (filter.classId && !paper.classIds?.includes(filter.classId))) return [];
-          return [{ id: paper.id, title: paper.title, originalFileUrl: paper.originalFileUrl }];
-        });
-        return {
-          ...item,
-          ...(filter.classId ? { examPaperIds: linkedPapers.map((paper) => paper.id) } : {}),
-          linkedPapers,
-        };
-      })
+      .map((item: ClassroomHomework) => attachHomeworkPapers(item, papers, filter.classId))
       .sort((a: ClassroomHomework, b: ClassroomHomework) => {
         const dateDiff = b.assignedDate.localeCompare(a.assignedDate);
         if (dateDiff !== 0) return dateDiff;

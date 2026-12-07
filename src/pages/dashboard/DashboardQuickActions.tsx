@@ -21,7 +21,7 @@ const ACTIONS = [
   { id: "interaction", label: "师生互动", desc: "查看互动记录", icon: MessageSquareText, link: "/my-students/interaction" },
   { id: "lessons", label: "我的课件", desc: "编辑和发布课件", icon: MonitorPlay, link: "/my-lessons?tab=courseware", schoolOnly: true },
   { id: "scanner", label: "扫描答题卡", desc: "扫描并上传答题卡", icon: ScanLine, link: "/scanner", schoolOnly: true },
-  { id: "student-learning", label: "学生学情", desc: "查看学生学习情况", icon: GraduationCap, link: "/my-students/learning" },
+  { id: "student-learning", label: "学情追踪", desc: "查看学生学习情况", icon: GraduationCap, link: "/my-students/learning" },
   { id: "classes", label: "班级管理", desc: "管理授课班级", icon: Users, link: "/my-students" },
   { id: "prep", label: "集体备课", desc: "协同备课与任务", icon: Users, link: "/prep", schoolOnly: true },
 ] as const;

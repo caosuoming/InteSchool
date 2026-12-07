@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { BoardDocument } from "@/types";
-import { addFreeBoardNode, freeNodeGeometry } from "./board-free-node";
+import { addFreeBoardNode, freeNodeGeometry, adjustFreeNode } from "./board-free-node";
 import { BoardCanvas } from "./BoardCanvas";
 import { focusBoardNodes } from "./board-layout";
 
@@ -78,9 +78,22 @@ describe("board canvas focus view", () => {
     expect(within(wrapper as HTMLElement).getByText("书写层")).toBeInTheDocument();
     expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /移动自由节点/ })).toHaveLength(2);
     expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /缩放自由节点/ })).toHaveLength(2);
+    expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /调整自由节点显示区域/ })).toHaveLength(3);
     fireEvent.doubleClick(wrapper);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: node.id }));
     expect(freeNodeGeometry(99, 99, 2, 1000, 600)).toMatchObject({ freeScale: 2, x: 75.2, y: 72 });
+  });
+
+  it("resizes the viewport independently and scales towards the dragged right corner", () => {
+    const node = { id: "free", label: "自由节点", parentId: null, x: 50, y: 50, freeScale: 1 };
+    expect(adjustFreeNode(node, "right", 60, 0, 1000, 600)).toMatchObject({ freeWidth: 300, freeHeight: 160, x: 53, y: 50 });
+    expect(adjustFreeNode(node, "top", 0, -60, 1000, 600)).toMatchObject({ freeWidth: 240, freeHeight: 220, x: 50, y: 45 });
+    expect(adjustFreeNode(node, "bottom", 0, 60, 1000, 600)).toMatchObject({ freeWidth: 240, freeHeight: 220, x: 50 });
+    expect(adjustFreeNode(node, "bottom", 0, 60, 1000, 600).y).toBeCloseTo(55);
+    expect(adjustFreeNode(node, "top-right", 120, -80, 1000, 600)).toMatchObject({ freeScale: 1.5 });
+    expect(adjustFreeNode(node, "top-right", 120, -80, 1000, 600).x).toBeCloseTo(56);
+    expect(adjustFreeNode(node, "top-right", 120, -80, 1000, 600).y).toBeCloseTo(43.3333);
+    expect(adjustFreeNode(node, "bottom-right", 120, 80, 1000, 600).y).toBeCloseTo(56.6667);
   });
 
   it("creates a connected node only when a handle is released on empty canvas", () => {

@@ -330,4 +330,26 @@ describe("StudentLearningPage", () => {
     expect(document.querySelector('[data-latex="x=2"]')).not.toBeNull();
   });
 
+  it("updates historical mastery and navigates between linked directories", async () => {
+    const question = makeQuestion("history-q", "历史记录题", ["chapter-1"], ["point-1"]);
+    vi.mocked(questionService.listQuestions).mockResolvedValue([question]);
+    vi.mocked(analyticsService.getStudentAnswerDetails).mockResolvedValue([
+      { question, record: { id: "first", studentId: "student-1", questionId: question.id, lectureId: "lecture-1", isCorrect: false, score: "wrong", answeredAt: "2026-08-19T12:00:00" } },
+      { question, record: { id: "second", studentId: "student-1", questionId: question.id, lectureId: "lecture-1", isCorrect: true, score: "correct", answeredAt: "2026-08-20T12:00:00" } },
+    ]);
+    render(<StudentLearningPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看章节课目录 苏教必修第一册" }));
+    const panel = screen.getByRole("region", { name: "学情追踪详情" });
+    expect(within(panel).getByRole("button", { name: "中心节点 苏教必修第一册" })).toHaveTextContent("50%");
+    fireEvent.change(within(panel).getByRole("slider", { name: "历史时间轴" }), { target: { value: "0" } });
+    expect(within(panel).getByRole("button", { name: "中心节点 苏教必修第一册" })).toHaveTextContent("0%");
+    expect(within(panel).getByRole("columnheader", { name: "08-19" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("columnheader", { name: "08-20" })).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "查看知识网络 集合的概念" }));
+    expect(screen.getByRole("heading", { name: "集合的概念" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "中心节点 集合的概念" })).toHaveTextContent("0%");
+    expect(screen.getAllByText(/历史记录题/)).toHaveLength(2);
+  });
+
 });

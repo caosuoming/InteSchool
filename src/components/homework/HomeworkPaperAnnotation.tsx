@@ -1,14 +1,15 @@
-import { useEffect, useState, type PointerEvent } from "react";
+import { useEffect, useState, useRef, type PointerEvent, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Eraser, MousePointer2, Pencil, Undo2, X } from "lucide-react";
 
 type Point = { x: number; y: number };
-type Stroke = { points: Point[]; color: string };
+export type Stroke = { points: Point[]; color: string };
 
 /** A temporary classroom ink layer. The embedded paper stays scrollable in browse mode. */
-export function HomeworkPaperAnnotation({ title, url, onClose }: {
+export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
   title: string;
   url: string;
+  children?: ReactNode;
   onClose: () => void;
 }) {
   const [drawing, setDrawing] = useState(false);
@@ -25,14 +26,6 @@ export function HomeworkPaperAnnotation({ title, url, onClose }: {
       window.removeEventListener("keydown", keydown);
     };
   }, [onClose]);
-
-  const position = (event: PointerEvent<SVGSVGElement>): Point => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(1000, (event.clientX - bounds.left) * 1000 / Math.max(1, bounds.width))),
-      y: Math.max(0, Math.min(1000, (event.clientY - bounds.top) * 1000 / Math.max(1, bounds.height))),
-    };
-  };
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`课堂试卷批注：${title}`}
@@ -59,37 +52,62 @@ export function HomeworkPaperAnnotation({ title, url, onClose }: {
           <X className="h-4 w-4" />
         </button>
       </header>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-white">
-        <iframe src={url} title={`试卷：${title}`} className="absolute inset-0 h-full w-full border-0" />
-        <svg aria-label="试卷批注画布" viewBox="0 0 1000 1000" preserveAspectRatio="none"
+      <div className={`min-h-0 flex-1 rounded-lg bg-white ${children ? "overflow-auto" : "relative overflow-hidden"}`}>
+        <div className={`relative ${children ? "min-h-full" : "h-full"}`}>
+        {children || <iframe src={url} title={`试卷：${title}`} className="absolute inset-0 h-full w-full border-0" />}
+        <HomeworkInkLayer drawing={drawing} color={color} strokes={strokes} setStrokes={setStrokes} label="试卷批注画布" />
+        </div>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-neutral-400">在浏览模式滚动文档，切换批注模式书写。批注仅在本次预览中保留。</p>
+    </div>, document.body,
+  );
+}
+
+export function HomeworkInkLayer({ drawing, color, strokes, setStrokes, label }: {
+  drawing: boolean;
+  color: string;
+  strokes: Stroke[];
+  setStrokes: Dispatch<SetStateAction<Stroke[]>>;
+  label: string;
+}) {
+  const activePointer = useRef<number | null>(null);
+  const position = (event: PointerEvent<SVGSVGElement>): Point => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1000, ((event.clientX || 0) - bounds.left) * 1000 / Math.max(1, bounds.width))),
+      y: Math.max(0, Math.min(1000, ((event.clientY || 0) - bounds.top) * 1000 / Math.max(1, bounds.height))),
+    };
+  };
+
+  return (
+        <svg aria-label={label} viewBox="0 0 1000 1000" preserveAspectRatio="none"
           className={`absolute inset-0 h-full w-full touch-none ${drawing ? "cursor-crosshair pointer-events-auto" : "pointer-events-none"}`}
           onPointerDown={(event) => {
-            if (!drawing || (event.button !== undefined && event.button !== 0)) return;
+            if (!drawing || activePointer.current !== null || (event.button !== undefined && event.button !== 0)) return;
+            activePointer.current = event.pointerId;
             event.currentTarget.setPointerCapture?.(event.pointerId);
             const start = position(event);
             setStrokes((current) => [...current, { points: [start], color }]);
           }}
           onPointerMove={(event) => {
-            if (!drawing || !(event.buttons & 1)) return;
+            if (!drawing || activePointer.current !== event.pointerId) return;
             const next = position(event);
             setStrokes((current) => current.map((stroke, index) => index === current.length - 1
               ? { ...stroke, points: [...stroke.points, next] } : stroke));
           }}
           onPointerUp={(event) => {
+            activePointer.current = null;
             if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId);
             }
-          }}>
+          }} onPointerCancel={() => { activePointer.current = null; }} onLostPointerCapture={() => { activePointer.current = null; }}>
           {strokes.map((stroke, index) => stroke.points.length === 1 ? (
             <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y} r="2"
               fill={stroke.color} />
           ) : (
             <polyline key={index} points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")}
-              fill="none" stroke={stroke.color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+              fill="none" stroke={stroke.color} strokeWidth="3" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
           ))}
         </svg>
-      </div>
-      <p className="mt-2 text-center text-[11px] text-neutral-400">在浏览模式滚动文档，切换批注模式在当前可视区域书写。批注仅在本次预览中保留。</p>
-    </div>, document.body,
   );
 }

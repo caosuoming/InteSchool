@@ -44,6 +44,7 @@ import {
 } from "@/lib/lesson-animation";
 import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
+import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { uploadFile } from "@/services/api";
@@ -1093,6 +1094,7 @@ export function PresentationMode({
   const [boardsVisible, setBoardsVisible] = useState(false);
   const [linkedBoards, setLinkedBoards] = useState<BoardDocument[]>([]);
   const [linkedBoardIndex, setLinkedBoardIndex] = useState<number | null>(null);
+  const [defaultBoards, setDefaultBoards] = useState<Record<string, BoardDocument>>({});
   const [freeNodeStrokes, setFreeNodeStrokes] = useState<Record<string, DrawingStroke[]>>({});
   const [linkedBoardLoading, setLinkedBoardLoading] = useState(false);
   const [savingBoardId, setSavingBoardId] = useState<string | null>(null);
@@ -1161,8 +1163,16 @@ export function PresentationMode({
   }, [classId, coursewareId, currentSlide?.id, currentSlide?.questionId, currentSlide?.type, recordQuestionProgress]);
   const boards = boardsBySlide[currentSlideStateKey] || [];
   const activeBoardId = activeBoardIdsBySlide[currentSlideStateKey] || null;
-  const currentAnnotationStrokes = annotationStrokesBySlide[currentSlideStateKey] || [];
-  const currentQuestionPanelStrokes = questionPanelStrokesBySlide[currentSlideStateKey] || {};
+  const defaultBoard: BoardDocument = defaultBoards[currentSlideStateKey] || {
+    id: `classroom-board:${currentSlideStateKey}`, kind: "structure",
+    teacherId: "", schoolId: "", subject: "", title: "空白结构板书",
+    rootNodeId: "", nodes: [], edges: [], createdAt: "", updatedAt: "",
+  };
+  const availableStructureBoards = linkedBoards.length ? linkedBoards : [defaultBoard];
+  const activeStructureBoard = linkedBoardIndex === null ? undefined : availableStructureBoards[linkedBoardIndex];
+  const annotationStateKey = activeStructureBoard ? `structure:${activeStructureBoard.id}` : currentSlideStateKey;
+  const currentAnnotationStrokes = annotationStrokesBySlide[annotationStateKey] || [];
+  const currentQuestionPanelStrokes = activeStructureBoard ? {} : questionPanelStrokesBySlide[currentSlideStateKey] || {};
   const activeBoard = boards.find((board) => board.id === activeBoardId);
   const activeWritingArea = activeBoard?.writingAreas.find((area) => area.id === activeBoard.activeWritingAreaId);
   const activeSurfaceIsBoard = Boolean(boardsVisible && activeBoard && activeWritingArea);
@@ -1172,7 +1182,7 @@ export function PresentationMode({
         && clearUndoSnapshot.slideKey === currentSlideStateKey
         && clearUndoSnapshot.boardId === activeBoard?.id
         && clearUndoSnapshot.writingAreaId === activeWritingArea?.id
-      : !activeSurfaceIsBoard && clearUndoSnapshot.slideKey === currentSlideStateKey
+      : !activeSurfaceIsBoard && clearUndoSnapshot.slideKey === annotationStateKey
   ));
   const canUndoEraser = activeSurfaceIsBoard
     ? Boolean(activeWritingArea?.strokes.some((stroke) => stroke.kind === "eraser"))
@@ -1461,7 +1471,9 @@ export function PresentationMode({
         return;
       }
       if (event.key === "Escape") {
-        if (boardsVisible) {
+        if (linkedBoardIndex !== null) {
+          setLinkedBoardIndex(null);
+        } else if (boardsVisible) {
           setBoardsVisible(false);
         } else if (sidePanel) {
           setSidePanel(null);
@@ -1480,7 +1492,7 @@ export function PresentationMode({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [boardsVisible, goNext, goPrev, onExit, sidePanel]);
+  }, [boardsVisible, goNext, goPrev, linkedBoardIndex, onExit, sidePanel]);
 
   const toggleQuestionContent = (section: keyof LessonQuestionContentVisibility) => {
     setQuestionVisibility((current) => ({ ...current, [section]: !current[section] }));
@@ -1708,13 +1720,13 @@ export function PresentationMode({
     setClearUndoSnapshot(currentAnnotationStrokes.length > 0 || hasQuestionPanelStrokes
       ? {
           kind: "page",
-          slideKey: currentSlideStateKey,
+          slideKey: annotationStateKey,
           annotationStrokes: currentAnnotationStrokes,
           questionPanelStrokes: currentQuestionPanelStrokes,
         }
       : null);
-    setAnnotationStrokesBySlide((current) => ({ ...current, [currentSlideStateKey]: [] }));
-    setQuestionPanelStrokesBySlide((current) => ({
+    setAnnotationStrokesBySlide((current) => ({ ...current, [annotationStateKey]: [] }));
+    if (!activeStructureBoard) setQuestionPanelStrokesBySlide((current) => ({
       ...current,
       [currentSlideStateKey]: {},
     }));
@@ -1748,15 +1760,15 @@ export function PresentationMode({
       return;
     }
 
-    if (activeSurfaceIsBoard || snapshot.slideKey !== currentSlideStateKey) return;
+    if (activeSurfaceIsBoard || snapshot.slideKey !== annotationStateKey) return;
     setAnnotationStrokesBySlide((current) => ({
       ...current,
-      [currentSlideStateKey]: [
+      [annotationStateKey]: [
         ...snapshot.annotationStrokes,
-        ...(current[currentSlideStateKey] || []),
+        ...(current[annotationStateKey] || []),
       ],
     }));
-    setQuestionPanelStrokesBySlide((current) => {
+    if (!activeStructureBoard) setQuestionPanelStrokesBySlide((current) => {
       const currentPanels = current[currentSlideStateKey] || {};
       const restoredPanels: Partial<Record<QuestionRevealSection, DrawingStroke[]>> = { ...currentPanels };
       for (const section of ["answer", "analysis"] as const) {
@@ -1804,7 +1816,7 @@ export function PresentationMode({
     if (target === "annotation") {
       setAnnotationStrokesBySlide((current) => ({
         ...current,
-        [currentSlideStateKey]: removeEraserStroke(current[currentSlideStateKey] || [], sequence),
+        [annotationStateKey]: removeEraserStroke(current[annotationStateKey] || [], sequence),
       }));
       return;
     }
@@ -1927,8 +1939,11 @@ export function PresentationMode({
       setLinkedBoardIndex(null);
       return;
     }
-    if (linkedBoards.length) { setLinkedBoardIndex(0); return; }
-    if (!boardIds?.length || (!boardOwnerId && !deviceToken)) return;
+    setBoardsVisible(false);
+    if (linkedBoards.length || !boardIds?.length || (!boardOwnerId && !deviceToken)) {
+      setLinkedBoardIndex(0);
+      return;
+    }
     setLinkedBoardLoading(true);
     try {
       const items = deviceToken && classId && coursewareId
@@ -1938,16 +1953,21 @@ export function PresentationMode({
           : await Promise.all(boardIds.map((id) => boardService.getBoard(id, boardOwnerId!)));
       const validItems = items.filter((item) => item.kind === "structure");
       setLinkedBoards(validItems);
-      setLinkedBoardIndex(validItems.length ? 0 : null);
+      setLinkedBoardIndex(0);
     } catch (error) {
       toast.error("加载关联板书失败", error instanceof Error ? error.message : undefined);
+      setLinkedBoardIndex(0);
     } finally {
       setLinkedBoardLoading(false);
     }
   };
 
   const changeLinkedBoard = (next: BoardDocument) => {
-    setLinkedBoards((current) => current.map((board) => board.id === next.id ? next : board));
+    if (linkedBoards.length) {
+      setLinkedBoards((current) => current.map((board) => board.id === next.id ? next : board));
+    } else {
+      setDefaultBoards((current) => ({ ...current, [currentSlideStateKey]: next }));
+    }
   };
   const openFreeQuestion = (node: BoardNode) => {
     if (!node.freeQuestion) return;
@@ -1960,14 +1980,15 @@ export function PresentationMode({
   };
 
   const renderMainWriting = (className: string) => (
-    <WritableCanvas key={currentSlide?.id || "empty-slide"} tool={tool} preset={selectedDrawingPreset}
+    <WritableCanvas key={annotationStateKey} tool={tool} preset={selectedDrawingPreset}
       eraserWidth={eraserWidth} clearToken={mainClearToken} strokes={currentAnnotationStrokes}
       onStrokesChange={(strokes) => setAnnotationStrokesBySlide((current) => ({
-        ...current, [currentSlideStateKey]: strokes,
+        ...current, [annotationStateKey]: strokes,
       }))} ariaLabel="课件批注画布" className={className} />
   );
 
   const toggleBoards = () => {
+    setLinkedBoardIndex(null);
     if (boards.length === 0) {
       addBoard();
       return;
@@ -2775,7 +2796,8 @@ export function PresentationMode({
                 <CoursewareEmbed courseware={displayedSlide} title={displayedSlide.title} className="h-full min-h-0" backgroundColor={effectivePageBackgroundColor} />
               </div>
             ) : displayedSlide ? (
-              <div data-testid="presentation-slide-page" className="relative h-full w-full">
+              <div data-testid="presentation-slide-page" className="relative flex h-full w-full">
+                <div className="relative min-w-0 flex-1">
                 <LessonSlideCanvas
                   key={displayedSlide.id}
                   elements={regularVisibleSlideElements}
@@ -2801,6 +2823,12 @@ export function PresentationMode({
                   <LessonSlideContent slide={displayedSlide} questionVisibility={questionVisibility} />
                 </LessonSlideCanvas>
                 {questionRevealElements.map(renderQuestionRevealPanel)}
+                </div>
+                {!!displayedSlide.questionSnapshot?.demonstrations?.length && (
+                  <div className="relative z-20 h-full w-[45%] shrink-0 bg-paper p-2">
+                    <QuestionDemonstrations key={displayedSlide.id} items={displayedSlide.questionSnapshot.demonstrations} />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-sm text-ink-300">课件暂无页面</div>
@@ -2808,45 +2836,44 @@ export function PresentationMode({
           </div>
         </div>
 
-        {linkedBoardIndex !== null && linkedBoards[linkedBoardIndex] && (
+        {activeStructureBoard && (
           <div className="absolute inset-0 z-[15]" data-testid="linked-board-page">
-            <BoardCanvas board={linkedBoards[linkedBoardIndex]} classroom selectionMode={tool === "select"}
+            <BoardCanvas key={activeStructureBoard.id} board={activeStructureBoard} classroom selectionMode={tool === "select"}
               onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
               renderBackgroundWriting={() => renderMainWriting("z-[15]")}
               renderFreeWriting={(node) => {
-                const key = `${linkedBoards[linkedBoardIndex].id}:${node.id}`;
+                const key = `${activeStructureBoard.id}:${node.id}`;
                 return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
                   clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
                   onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
               }} />
-            <button type="button" onClick={() => changeLinkedBoard(addFreeBoardNode(linkedBoards[linkedBoardIndex]))}
+            <button type="button" onClick={() => changeLinkedBoard(addFreeBoardNode(activeStructureBoard))}
               className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded border bg-paper px-3 py-2 text-sm">添加自由节点</button>
           </div>
         )}
 
         {linkedBoardIndex === null && renderMainWriting("z-10")}
 
-        {boardIds && boardIds.length > 0 && <>
-          {(["left", "right"] as const).map((side) => (
+        {(["left", "right"] as const).map((side) => (
             <div key={side} className={cn("absolute bottom-[12rem] z-[95] flex flex-col gap-1 rounded-lg border border-white/30 bg-paper/95 p-1 shadow-xl",
               side === "left" ? "left-4" : "right-4")} data-presentation-popup-root>
               <button type="button" aria-label={`${side === "left" ? "左侧" : "右侧"}打开结构板书`}
                 aria-pressed={linkedBoardIndex !== null} disabled={linkedBoardLoading}
+                title={linkedBoardIndex !== null ? "隐藏结构板书" : "打开结构板书"}
                 onClick={() => void openLinkedBoards()}
                 className={cn("rounded-md px-2 py-1.5 text-sm font-bold",
                   linkedBoardIndex !== null ? "bg-amber-300 text-ink-900" : "text-ink-700 hover:bg-amber-50")}>
                 板
               </button>
-              {linkedBoardIndex !== null && linkedBoards.length > 1 && (
+              {linkedBoardIndex !== null && availableStructureBoards.length > 1 && (
                 <select aria-label={`${side === "left" ? "左侧" : "右侧"}选择结构板书`}
                   value={linkedBoardIndex} onChange={(event) => setLinkedBoardIndex(Number(event.target.value))}
                   className="max-w-28 rounded border bg-paper px-1 py-1 text-xs">
-                  {linkedBoards.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
+                  {availableStructureBoards.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
                 </select>
               )}
             </div>
-          ))}
-        </>}
+        ))}
         {renderSideRail("left")}
         {renderSideRail("right")}
         {renderPageNavigation("left")}

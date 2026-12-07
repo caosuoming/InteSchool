@@ -51,6 +51,6 @@ describe("custom dashboard quick actions", () => {
     for (const label of ["新建讲义", "题库管理", "新建试题篮", "出作业", "资源篮出卷", "作业记录", "师生互动"]) {
       fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(label) }));
     }
-    expect(screen.getByRole("checkbox", { name: /学生学情/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /学情追踪/ })).toBeDisabled();
   });
 });

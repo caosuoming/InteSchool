@@ -16,7 +16,7 @@ export interface UseActionPrefsOptions {
 }
 
 const DEFAULT_QUESTION_ACTION_PREFS: ActionPrefs = {
-  order: ["addToBasket", "edit", "download", "replace", "share", "quickEdit", "delete"],
+  order: ["addToBasket", "edit", "demonstrations", "links", "download", "replace", "share", "quickEdit", "delete"],
   collapsed: ["replace", "quickEdit"],
 };
 
@@ -33,6 +33,10 @@ function normalizePrefs(value: unknown, defaults: ActionPrefs): ActionPrefs {
     ...storedOrder,
     ...defaults.order.filter((key) => !storedOrder.includes(key)),
   ];
+  if (!storedOrder.includes("demonstrations") && storedOrder.includes("links") && defaults.order.includes("demonstrations")) {
+    order.splice(order.indexOf("demonstrations"), 1);
+    order.splice(order.indexOf("links"), 0, "demonstrations");
+  }
   const collapsed = Array.isArray(parsed.collapsed)
     ? uniqueStrings(parsed.collapsed)
     : defaults.collapsed;

@@ -21,7 +21,6 @@ import type { DocumentLessonAudience } from "@/lib/document-lesson-audience";
 import { Badge } from "@/components/ui/Badge";
 import { Spinner } from "@/components/ui/Spinner";
 import { Modal } from "@/components/ui/Modal";
-import { Select } from "@/components/ui/Input";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { ClassAudiencePicker } from "@/components/editor/ClassAudiencePicker";
 import { StudentAnswerStatusControl } from "@/components/editor/StudentAnswerStatusControl";
@@ -38,13 +37,8 @@ import {
   DocumentMetadataModal,
   type DocumentMetadataValue,
 } from "@/components/resource/DocumentMetadataModal";
-import { SearchableTree } from "@/components/tree/SearchableTree";
-import { includeCurrentOption, useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
-import { includeCurrentQuestionType, useQuestionTypeOptions } from "@/hooks/useQuestionTypeOptions";
-import {
-  includeCurrentMetadataOption,
-  useQuestionMetadataOptions,
-} from "@/hooks/useQuestionMetadataOptions";
+import { QuestionAttributesModal, type QuestionCatalogTab } from "@/components/question/QuestionAttributesModal";
+import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
 import type {
   AnswerRecord,
   AnswerScore,
@@ -52,7 +46,6 @@ import type {
   Lecture,
   LectureSection,
   Question,
-  ResourceSemester,
   Student,
   TreeNode,
 } from "@/types";
@@ -70,23 +63,6 @@ interface LecturePreviewRow {
   depth: number;
   questionNumber?: number;
 }
-
-interface QuestionMetadataDraft {
-  type: Question["type"];
-  difficulty: Question["difficulty"];
-  recommendation: Question["recommendation"];
-  grade: string;
-  schoolYear: string;
-  semester: ResourceSemester;
-  category: string;
-  sourceType: string;
-  chapterIds: string[];
-  knowledgePointIds: string[];
-  thoughtMethodIds: string[];
-  errorReasonIds: string[];
-}
-
-const difficultyLabel = ["", "简单", "较易", "中等", "较难", "困难"];
 
 function flattenSections(sections: LectureSection[]): LectureSection[] {
   return sections.flatMap((section) => [section, ...flattenSections(section.children || [])]);
@@ -139,8 +115,7 @@ export default function LecturePreviewPage() {
   const [methodTree, setMethodTree] = useState<TreeNode | null>(null);
   const [errorTree, setErrorTree] = useState<TreeNode | null>(null);
   const [metadataQuestion, setMetadataQuestion] = useState<Question | null>(null);
-  const [metadataDraft, setMetadataDraft] = useState<QuestionMetadataDraft | null>(null);
-  const [savingQuestionMetadata, setSavingQuestionMetadata] = useState(false);
+  const [metadataTab, setMetadataTab] = useState<QuestionCatalogTab>("chapterIds");
   const [documentMetadataOpen, setDocumentMetadataOpen] = useState(false);
   const [savingDocumentMetadata, setSavingDocumentMetadata] = useState(false);
   const [previewSidebarVisibility, setPreviewSidebarVisibility] = useState<PreviewSidebarVisibility>(
@@ -149,13 +124,6 @@ export default function LecturePreviewPage() {
   const [expandedPreviewQuestionIds, setExpandedPreviewQuestionIds] = useState<Set<string>>(() => new Set());
   const schoolId = teacher?.schoolId || lecture?.schoolId;
   const { gradeOptions, schoolYearOptions, semesterOptions } = useSchoolResourceOptions(schoolId);
-  const { options: questionTypeOptions } = useQuestionTypeOptions(schoolId, teacher?.subject);
-  const {
-    sourceOptions,
-    categoryOptions,
-    getSourceLabel,
-    getCategoryLabel,
-  } = useQuestionMetadataOptions(schoolId);
   const chapterNameMap = useMemo(() => treeNameMap(chapterTree), [chapterTree]);
   const knowledgeNameMap = useMemo(() => treeNameMap(knowledgeTree), [knowledgeTree]);
   const methodNameMap = useMemo(() => treeNameMap(methodTree), [methodTree]);
@@ -432,58 +400,9 @@ export default function LecturePreviewPage() {
     setQuestions((current) => ({ ...current, [updated.id]: updated }));
   };
 
-  const openQuestionMetadataEditor = (question: Question) => {
+  const openQuestionMetadataEditor = (question: Question, tab: QuestionCatalogTab = "chapterIds") => {
+    setMetadataTab(tab);
     setMetadataQuestion(question);
-    setMetadataDraft({
-      type: question.type,
-      difficulty: question.difficulty,
-      recommendation: question.recommendation,
-      grade: question.grade || "",
-      schoolYear: question.schoolYear || "",
-      semester: question.semester || "上学期",
-      category: question.category || "",
-      sourceType: question.sourceType || "",
-      chapterIds: [...question.chapterIds],
-      knowledgePointIds: [...question.knowledgePointIds],
-      thoughtMethodIds: [...(question.thoughtMethodIds || [])],
-      errorReasonIds: [...(question.errorReasonIds || [])],
-    });
-  };
-
-  const closeQuestionMetadataEditor = () => {
-    if (!savingQuestionMetadata) {
-      setMetadataQuestion(null);
-      setMetadataDraft(null);
-    }
-  };
-
-  const saveQuestionMetadata = async () => {
-    if (!metadataQuestion || !metadataDraft) return;
-    setSavingQuestionMetadata(true);
-    try {
-      const updated = await questionService.updateQuestion(metadataQuestion.id, {
-        type: metadataDraft.type,
-        difficulty: metadataDraft.difficulty,
-        recommendation: metadataDraft.recommendation,
-        grade: metadataDraft.grade,
-        schoolYear: metadataDraft.schoolYear,
-        semester: metadataDraft.semester,
-        category: metadataDraft.category,
-        sourceType: metadataDraft.sourceType,
-        chapterIds: metadataDraft.chapterIds,
-        knowledgePointIds: metadataDraft.knowledgePointIds,
-        thoughtMethodIds: metadataDraft.thoughtMethodIds,
-        errorReasonIds: metadataDraft.errorReasonIds,
-      });
-      setQuestions((current) => ({ ...current, [updated.id]: updated }));
-      setMetadataQuestion(null);
-      setMetadataDraft(null);
-      toast.success("题目属性已更新");
-    } catch (error) {
-      toast.error("更新题目属性失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setSavingQuestionMetadata(false);
-    }
   };
 
   const refreshCompletionRecords = async () => {
@@ -668,13 +587,14 @@ export default function LecturePreviewPage() {
         <DocumentQuestionBatchActions
           layout="horizontal"
           schoolId={schoolId}
-          questionIds={questionIds}
+          questions={previewRows.filter((row) => row.section.type === "question" && row.section.questionId)
+            .map((row) => ({ id: row.section.questionId!, number: row.questionNumber!, label: row.section.customLabel || undefined }))}
           disabled={Boolean(lecture?.answerSheetPublishedAt) || answerRecords.length > 0}
           onUpdated={(updated) => setQuestions((previous) => ({ ...previous, ...Object.fromEntries(updated.map((question) => [question.id, question])) }))}
           markAllButton={<DocumentQuestionCompletionBatch
             documentId={lecture.id}
             questions={previewRows.filter((row) => row.section.type === "question" && row.section.questionId)
-              .map((row) => ({ id: row.section.questionId!, number: row.questionNumber! }))}
+              .map((row) => ({ id: row.section.questionId!, number: row.questionNumber!, label: row.section.customLabel || undefined }))}
             disabled={students.length === 0 || questionIds.length === 0}
             buttonClassName="justify-start"
             onApplied={refreshCompletionRecords}
@@ -800,161 +720,17 @@ export default function LecturePreviewPage() {
         />
       </Modal>
 
-      <Modal
-        open={Boolean(metadataQuestion)}
-        onClose={closeQuestionMetadataEditor}
-        size="xl"
-        title="编辑题目属性"
-        description="调整当前题目的基础属性、章节与知识点。"
-        footer={(
-          <div className="flex w-full justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={closeQuestionMetadataEditor} disabled={savingQuestionMetadata}>
-              取消
-            </Button>
-            <Button variant="gold" size="sm" onClick={saveQuestionMetadata} loading={savingQuestionMetadata}>
-              保存属性
-            </Button>
-          </div>
-        )}
-      >
-        {metadataQuestion && metadataDraft && (
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Select
-                label="题型"
-                value={metadataDraft.type}
-                options={includeCurrentQuestionType(questionTypeOptions, metadataDraft.type)}
-                onChange={(event) => setMetadataDraft((current) => current && ({
-                  ...current,
-                  type: event.target.value as Question["type"],
-                }))}
-              />
-              <Select
-                label="难度"
-                value={String(metadataDraft.difficulty)}
-                options={difficultyLabel.slice(1).map((label, index) => ({
-                  value: String(index + 1),
-                  label: `${index + 1} - ${label}`,
-                }))}
-                onChange={(event) => setMetadataDraft((current) => current && ({
-                  ...current,
-                  difficulty: Number(event.target.value) as Question["difficulty"],
-                }))}
-              />
-              <Select
-                label="推荐程度"
-                value={String(metadataDraft.recommendation)}
-                options={[1, 2, 3, 4, 5].map((value) => ({ value: String(value), label: `${value} / 5` }))}
-                onChange={(event) => setMetadataDraft((current) => current && ({
-                  ...current,
-                  recommendation: Number(event.target.value) as Question["recommendation"],
-                }))}
-              />
-              <Select
-                label="年级"
-                value={metadataDraft.grade}
-                options={[{ value: "", label: "未设置" }, ...includeCurrentOption(gradeOptions, metadataDraft.grade)]}
-                onChange={(event) => setMetadataDraft((current) => current && ({ ...current, grade: event.target.value }))}
-              />
-              <Select
-                label="学年"
-                value={metadataDraft.schoolYear}
-                options={[{ value: "", label: "未设置" }, ...includeCurrentOption(schoolYearOptions, metadataDraft.schoolYear)]}
-                onChange={(event) => setMetadataDraft((current) => current && ({ ...current, schoolYear: event.target.value }))}
-              />
-              <Select
-                label="学期"
-                value={metadataDraft.semester}
-                options={semesterOptions}
-                onChange={(event) => setMetadataDraft((current) => current && ({
-                  ...current,
-                  semester: event.target.value as ResourceSemester,
-                }))}
-              />
-              <Select
-                label="题类"
-                value={metadataDraft.category}
-                options={[
-                  { value: "", label: "未设置" },
-                  ...includeCurrentMetadataOption(
-                    categoryOptions,
-                    metadataDraft.category,
-                    getCategoryLabel(metadataDraft.category),
-                  ),
-                ]}
-                onChange={(event) => setMetadataDraft((current) => current && ({ ...current, category: event.target.value }))}
-              />
-              <Select
-                label="来源"
-                value={metadataDraft.sourceType}
-                options={[
-                  { value: "", label: "未设置" },
-                  ...includeCurrentMetadataOption(
-                    sourceOptions,
-                    metadataDraft.sourceType,
-                    getSourceLabel(metadataDraft.sourceType),
-                  ),
-                ]}
-                onChange={(event) => setMetadataDraft((current) => current && ({ ...current, sourceType: event.target.value }))}
-              />
-            </div>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="overflow-hidden rounded-lg border border-ink-150">
-                {chapterTree ? (
-                  <SearchableTree
-                    editable
-                    data={chapterTree}
-                    onDataChange={setChapterTree}
-                    title="章节目录"
-                    accent="gold"
-                    checkable
-                    checkedIds={metadataDraft.chapterIds}
-                    onCheck={(chapterIds) => setMetadataDraft((current) => current && ({ ...current, chapterIds }))}
-                    searchPlaceholder="搜索章节..."
-                    treeMaxHeightClassName="max-h-[320px]"
-                  />
-                ) : (
-                  <div className="p-6 text-center text-xs text-ink-400">章节目录加载失败</div>
-                )}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-ink-150">
-                {knowledgeTree ? (
-                  <SearchableTree
-                    editable
-                    data={knowledgeTree}
-                    onDataChange={setKnowledgeTree}
-                    title="知识点目录"
-                    accent="teal"
-                    checkable
-                    checkedIds={metadataDraft.knowledgePointIds}
-                    onCheck={(knowledgePointIds) => setMetadataDraft((current) => current && ({ ...current, knowledgePointIds }))}
-                    searchPlaceholder="搜索知识点..."
-                    treeMaxHeightClassName="max-h-[320px]"
-                  />
-                ) : (
-                  <div className="p-6 text-center text-xs text-ink-400">知识点目录加载失败</div>
-                )}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-ink-150">
-                {methodTree ? (
-                  <SearchableTree editable data={methodTree} onDataChange={setMethodTree}
-                    title="思想方法" accent="teal" checkable checkedIds={metadataDraft.thoughtMethodIds}
-                    onCheck={(thoughtMethodIds) => setMetadataDraft((current) => current && ({ ...current, thoughtMethodIds }))}
-                    searchPlaceholder="搜索思想方法..." treeMaxHeightClassName="max-h-[320px]" />
-                ) : <div className="p-6 text-center text-xs text-ink-400">思想方法目录加载失败</div>}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-ink-150">
-                {errorTree ? (
-                  <SearchableTree editable data={errorTree} onDataChange={setErrorTree}
-                    title="可能错因" accent="teal" checkable checkedIds={metadataDraft.errorReasonIds}
-                    onCheck={(errorReasonIds) => setMetadataDraft((current) => current && ({ ...current, errorReasonIds }))}
-                    searchPlaceholder="搜索错因..." treeMaxHeightClassName="max-h-[320px]" />
-                ) : <div className="p-6 text-center text-xs text-ink-400">错因字典加载失败</div>}
-              </div>
-            </div>
-          </div>
-        )}
-      </Modal>
+      {metadataQuestion && (
+        <QuestionAttributesModal key={metadataQuestion.id} question={metadataQuestion}
+          schoolId={schoolId} initialTab={metadataTab}
+          onClose={() => setMetadataQuestion(null)} onUpdated={updateQuestionState}
+          onTreeChange={(tab, tree) => {
+            if (tab === "chapterIds") setChapterTree(tree);
+            else if (tab === "knowledgePointIds") setKnowledgeTree(tree);
+            else if (tab === "thoughtMethodIds") setMethodTree(tree);
+            else setErrorTree(tree);
+          }} />
+      )}
     </div>
   );
 }
@@ -1228,7 +1004,7 @@ function LectureQuestionDetails({
   answerRecords: AnswerRecord[];
   onUpdateStudentAnswer: (studentId: string, questionId: string, score: AnswerScore | null) => Promise<void>;
   onQuestionUpdated: (question: Question) => void;
-  onEditMetadata?: (question: Question) => void;
+  onEditMetadata?: (question: Question, tab?: QuestionCatalogTab) => void;
   chapterNameMap: Map<string, string>;
   knowledgeNameMap: Map<string, string>;
   methodNameMap: Map<string, string>;
@@ -1274,20 +1050,19 @@ function LectureQuestionDetails({
             )}
           </div>
           <div className="border-t border-ink-100 pt-2 text-[11px] leading-5 text-ink-500">
-            <div>
-              <span className="text-ink-400">章节课：</span>
-              {chapterNames.length > 0 ? chapterNames.join("、") : "暂无关联章节课"}
-            </div>
-            <div>
-              <span className="text-ink-400">知识点：</span>
-              {knowledgeNames.length > 0 ? knowledgeNames.join("、") : "暂无关联知识点"}
-            </div>
-            <div><span className="text-ink-400">思想方法：</span>
-              {(question.thoughtMethodIds || []).map((id) => methodNameMap.get(id)).filter(Boolean).join("、") || "暂无关联思想方法"}
-            </div>
-            <div><span className="text-ink-400">可能错因：</span>
-              {(question.errorReasonIds || []).map((id) => errorNameMap.get(id)).filter(Boolean).join("、") || "暂无关联错因"}
-            </div>
+            {([
+              ["chapterIds", "章节课", chapterNames.join("、") || "暂无关联章节课"],
+              ["knowledgePointIds", "知识点", knowledgeNames.join("、") || "暂无关联知识点"],
+              ["thoughtMethodIds", "思想方法", (question.thoughtMethodIds || []).map((id) => methodNameMap.get(id)).filter(Boolean).join("、") || "暂无关联思想方法"],
+              ["errorReasonIds", "可能错因", (question.errorReasonIds || []).map((id) => errorNameMap.get(id)).filter(Boolean).join("、") || "暂无关联错因"],
+            ] as const).map(([tab, label, value]) => (
+              <div key={tab} className="flex items-start justify-between gap-1">
+                <div className="min-w-0"><span className="text-ink-400">{label}：</span>{value}</div>
+                {onEditMetadata && <button type="button" onClick={() => onEditMetadata(question, tab)}
+                  aria-label={`编辑第 ${questionNumber} 题${label}`} title={`编辑${label}`}
+                  className="no-print shrink-0 rounded p-1 text-gold-600 hover:bg-gold-50"><Edit3 className="h-3 w-3" /></button>}
+              </div>
+            ))}
           </div>
         </div>
       )}

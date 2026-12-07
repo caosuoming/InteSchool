@@ -130,11 +130,11 @@ describe("board library", () => {
       const saved = await boardService.saveBoard(board.id, "alice", {
         ...patch(board), nodes: [...board.nodes, {
           id: "free", parentId: board.rootNodeId, label: "自由节点", x: 40, y: 50, free: true,
-          freeScale: 5, freeQuestion: { type: "single", stem: '<p>计算 x<sup>2</sup><img src="/uploads/sample.png" onerror="alert(1)"></p>', options: ["1", "2"], answer: "1", analysis: "说明" },
+          freeScale: 5, freeWidth: 320, freeHeight: 200, freeQuestion: { type: "single", stem: '<p>计算 x<sup>2</sup><img src="/uploads/sample.png" onerror="alert(1)"></p>', options: ["1", "2"], answer: "1", analysis: "说明" },
         }],
       });
       const node = (await boardService.getBoard(saved.id, "alice")).nodes.find((item) => item.id === "free")!;
-      expect(node).toMatchObject({ free: true, freeScale: 3, freeQuestion: { options: ["1", "2"] } });
+      expect(node).toMatchObject({ free: true, freeScale: 3, freeWidth: 320, freeHeight: 200, freeQuestion: { options: ["1", "2"] } });
       expect(node.freeQuestion?.stem).toContain("<sup>2</sup>");
       expect(node.freeQuestion?.stem).toContain("/uploads/sample.png");
       expect(node.freeQuestion?.stem).not.toContain("onerror");

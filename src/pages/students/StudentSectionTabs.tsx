@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 const tabs = [
   { key: "interaction", label: "师生互动", icon: MessagesSquare, path: "/my-students?tab=interaction" },
   { key: "homework", label: "作业记录", icon: ListChecks, path: "/my-students?tab=homework" },
-  { key: "learning", label: "学生学情", icon: LineChart, path: "/my-students?tab=learning" },
+  { key: "learning", label: "学情追踪", icon: LineChart, path: "/my-students?tab=learning" },
   { key: "grades", label: "成绩查询", icon: BarChart3, path: "/my-students/grades" },
   { key: "archive", label: "档案记录", icon: Archive, path: "/my-students?tab=archive" },
 ] as const;

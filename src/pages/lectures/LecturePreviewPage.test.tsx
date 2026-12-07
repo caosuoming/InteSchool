@@ -593,13 +593,29 @@ describe("LecturePreviewPage", () => {
   });
 
   it("edits a question's properties from preview", async () => {
+    vi.mocked(knowledgeService.getMethodTree).mockResolvedValue({
+      id: "root", name: "全部思想方法", type: "method", count: 0,
+      children: [{ id: "method-1", name: "数形结合", type: "method", count: 0, children: [] }],
+    });
+    vi.mocked(knowledgeService.getErrorReasonTree).mockResolvedValue({
+      id: "root", name: "全部错因", type: "error", count: 0,
+      children: [{ id: "error-1", name: "计算失误", type: "error", count: 0, children: [] }],
+    });
     renderPage();
     await screen.findByText("预览：函数专题讲义_2026（拆解版）");
 
     fireEvent.click(screen.getByRole("button", { name: "编辑第 1 题属性" }));
     expect(screen.getByRole("heading", { name: "编辑题目属性" })).toBeInTheDocument();
+    const preview = screen.getByRole("region", { name: "题目预览" });
+    expect(preview).toHaveTextContent("B.");
+    const expand = within(preview).getByRole("button", { name: "展开答案与解析" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(within(preview).queryByText("解析", { exact: true })).not.toBeInTheDocument();
+    fireEvent.click(expand);
+    expect(within(preview).getByText("解析", { exact: true })).toBeInTheDocument();
+    fireEvent.click(expand);
     expect(await screen.findByText("章节目录")).toBeInTheDocument();
-    expect(screen.getByText("知识点目录")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "知识点（0）" })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("题型"), { target: { value: "essay" } });
     fireEvent.change(screen.getByLabelText("难度"), { target: { value: "4" } });
@@ -607,11 +623,18 @@ describe("LecturePreviewPage", () => {
     fireEvent.change(screen.getByLabelText("学期"), { target: { value: "下学期" } });
 
     const chapterRow = screen.getByText("函数章节").parentElement;
-    const knowledgeRow = screen.getByText("函数单调性").parentElement;
     expect(chapterRow).not.toBeNull();
-    expect(knowledgeRow).not.toBeNull();
     fireEvent.click(chapterRow!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "知识点（0）" }));
+    const knowledgeRow = (await screen.findByText("函数单调性")).parentElement;
+    expect(knowledgeRow).not.toBeNull();
     fireEvent.click(knowledgeRow!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "思想方法（0）" }));
+    fireEvent.click((await screen.findByText("数形结合")).parentElement!.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "错因（0）" }));
+    fireEvent.click((await screen.findByText("计算失误")).parentElement!.querySelector("button")!);
+    expect(screen.getByRole("button", { name: "章节课（1）" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "知识点（1）" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "保存属性" }));
 
     await waitFor(() => {
@@ -626,8 +649,8 @@ describe("LecturePreviewPage", () => {
         sourceType: "",
         chapterIds: ["chapter-1"],
         knowledgePointIds: ["knowledge-point-1"],
-        thoughtMethodIds: [],
-        errorReasonIds: [],
+        thoughtMethodIds: ["method-1"],
+        errorReasonIds: ["error-1"],
       });
     });
     const details = screen.getByTestId("lecture-question-details-1");

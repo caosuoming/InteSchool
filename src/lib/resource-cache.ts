@@ -25,7 +25,7 @@ export function resourceCacheKey(
   return `${PREFIX}${section}:${JSON.stringify([scope.teacherId, scope.schoolId, scope.subject, query])}`;
 }
 
-export function readResourceCache<T>(key: string): T | null {
+export function readResourceCache<T>(key: string, maxAgeMs = MAX_AGE_MS): T | null {
   const store = storage();
   if (!store) return null;
   try {
@@ -33,7 +33,7 @@ export function readResourceCache<T>(key: string): T | null {
     if (!raw) return null;
     const entry = JSON.parse(raw) as CacheEntry<T>;
     if (!entry || typeof entry.savedAt !== "number" || !Number.isFinite(entry.savedAt)
-      || entry.savedAt > Date.now() || Date.now() - entry.savedAt > MAX_AGE_MS
+      || entry.savedAt > Date.now() || Date.now() - entry.savedAt > Math.min(maxAgeMs, MAX_AGE_MS)
       || entry.value == null) {
       store.removeItem(key);
       return null;

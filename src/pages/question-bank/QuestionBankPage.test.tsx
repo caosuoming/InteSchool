@@ -138,6 +138,7 @@ vi.mock("@/services/analytics", () => ({
     getQuestionWeaknessScore: vi.fn(),
     annotateTreeWithStudentProgress: vi.fn(),
     listSameQuestionIds: vi.fn(),
+    listQuestionStudentUsage: vi.fn(),
     listAnswerRecordsByStudents: vi.fn(),
     getKnowledgeMastery: vi.fn(),
     saveAnswerRecord: vi.fn(),
@@ -221,6 +222,7 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(analyticsService.annotateTreeWithStudentProgress).mockImplementation(async (tree) => tree);
     vi.mocked(analyticsService.listAnswerRecordsByStudents).mockResolvedValue([]);
     vi.mocked(analyticsService.listSameQuestionIds).mockResolvedValue({});
+    vi.mocked(analyticsService.listQuestionStudentUsage).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listFollowedStudentIds).mockResolvedValue([]);
     vi.mocked(analyticsService.getKnowledgeMastery).mockResolvedValue([]);
     vi.mocked(inferScore).mockImplementation((record) => record.score || (record.isCorrect ? "correct" : "wrong"));
@@ -260,7 +262,7 @@ describe("QuestionBankPage personal resource scope", () => {
     });
     vi.mocked(classService.listMyStudents).mockResolvedValue(students);
     vi.mocked(classService.listMyClasses).mockResolvedValue(classes);
-    vi.mocked(questionService.listQuestions).mockResolvedValue([question]);
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1 });
     vi.mocked(studentInteractionService.listFollowedStudentIds).mockResolvedValue(["student-6", "student-8"]);
     vi.mocked(analyticsService.listSameQuestionIds).mockResolvedValue({ "question-summary": ["question-same"] });
     vi.mocked(analyticsService.listAnswerRecordsByStudents).mockResolvedValue([
@@ -304,13 +306,13 @@ describe("QuestionBankPage personal resource scope", () => {
       classId: "class-1", schoolId: "school-2", grade: "高一", status: "active",
     }));
     vi.mocked(classService.listMyStudents).mockResolvedValue(students);
-    vi.mocked(questionService.listQuestions).mockResolvedValue([{
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [{
       id: "question-five", teacherId: "teacher-1", schoolId: "school-2",
       type: "short", stem: "五人题目", answer: "1", analysis: "",
       chapterIds: [], knowledgePointIds: [], difficulty: 3, recommendation: 3,
       usageCount: 0, remark: "", isShared: false,
       createdAt: "2026-09-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z",
-    }]);
+    }], total: 1 });
     render(<MemoryRouter><QuestionBankPage studentIds={students.map((item) => item.id)} hideStudentPicker /></MemoryRouter>);
     const stem = await screen.findByText("五人题目");
     const row = stem.closest(".card-base") as HTMLElement;
@@ -369,6 +371,9 @@ describe("QuestionBankPage personal resource scope", () => {
     await waitFor(() => expect(screen.getByTestId("searchable-tree-chapter"))
       .toHaveAttribute("data-tree-id", "chapter-root"));
     expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1", false);
+    expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
+    expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
+    expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
   });
 
   it("keeps visible directory content when an unrelated metadata request fails", async () => {
@@ -438,8 +443,8 @@ describe("QuestionBankPage personal resource scope", () => {
     );
 
     expect(await screen.findByText("无需查重的测试题")).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle("选择其他资源篮"));
-    fireEvent.click(screen.getByRole("button", { name: /其他资源篮.*点击加入此篮/ }));
+    fireEvent.click(await screen.findByTitle("选择其他资源篮"));
+    fireEvent.click(await screen.findByRole("button", { name: /其他资源篮.*点击加入此篮/ }));
 
     await waitFor(() => expect(basketService.addQuestion).toHaveBeenCalledWith("basket-other", "question-1"));
     expect(prepService.checkDuplicateQuestion).not.toHaveBeenCalled();
@@ -476,7 +481,7 @@ describe("QuestionBankPage personal resource scope", () => {
       createdAt: "2026-09-01T00:00:00.000Z",
       updatedAt: "2026-09-01T00:00:00.000Z",
     };
-    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1 });
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1, directoryNames: { chapter: {}, knowledge: { "knowledge-1": "集合概念" }, method: { "method-1": "数形结合" } } });
     vi.mocked(knowledgeService.getKnowledgeTree).mockResolvedValue({
       ...knowledgeTree,
       children: [{ id: "knowledge-1", name: "集合概念", type: "knowledge", count: 1, children: [] }],
@@ -500,9 +505,9 @@ describe("QuestionBankPage personal resource scope", () => {
     useAuthStore.setState({ teacher: { ...useAuthStore.getState().teacher!, knowledgeTreeEnabled: { method: true } } });
     vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [], total: 0 });
     const view = render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
-    await waitFor(() => expect(knowledgeService.getMethodTree).toHaveBeenCalled());
     expect(analyticsService.annotateTreeWithStudentProgress).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "思想方法" }));
+    await waitFor(() => expect(knowledgeService.getMethodTree).toHaveBeenCalled());
     fireEvent.click(screen.getByLabelText("显示"));
     await waitFor(() => expect(analyticsService.annotateTreeWithStudentProgress).toHaveBeenCalled());
     const previousCalls = vi.mocked(analyticsService.annotateTreeWithStudentProgress).mock.calls.length;
@@ -537,6 +542,31 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-include-descendant-counts", "false");
   });
 
+  it("only submits typed keywords on search click or Enter", async () => {
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1));
+    const input = screen.getByPlaceholderText("搜索题干、解析、总结、备注...");
+    fireEvent.change(input, { target: { value: "函数  最值" } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "函数  最值" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: " 导数 " } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "导数" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+  });
+
   it("keeps the previous question rows mounted while tree filters refresh", async () => {
     const question = {
       id: "q-stable",
@@ -564,6 +594,7 @@ describe("QuestionBankPage personal resource scope", () => {
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     expect(await screen.findByText("原有题目")).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("搜索题干、解析、总结、备注..."), { target: { value: "另一个" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
     await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2));
     expect(screen.getByText("原有题目")).toBeInTheDocument();
     expect(screen.getByText("原有题目").closest('[aria-busy="true"]')).not.toBeNull();
@@ -727,12 +758,12 @@ describe("QuestionBankPage personal resource scope", () => {
       name: "张三",
       grade: "高一",
     } as never]);
-    vi.mocked(questionService.listQuestions).mockResolvedValue([
-      highMasteryQuestion,
-      hardUntrainedQuestion,
-      lowMasteryQuestion,
-      easyUntrainedQuestion,
-    ]);
+    vi.mocked(questionService.listQuestionPage).mockImplementation(async (_filter, _page, _size, _sort, criteria) => {
+      const items = criteria?.trainingStatus === "trained" ? [lowMasteryQuestion, highMasteryQuestion]
+        : criteria?.trainingStatus === "untrained" ? [easyUntrainedQuestion, hardUntrainedQuestion]
+          : [highMasteryQuestion, hardUntrainedQuestion, lowMasteryQuestion, easyUntrainedQuestion];
+      return { items, total: items.length };
+    });
     vi.mocked(analyticsService.getKnowledgeMastery).mockResolvedValue([
       { knowledgePointId: "kp-low", totalAttempts: 4, doneCount: 0, correctRate: 0.25 },
       { knowledgePointId: "kp-high", totalAttempts: 5, doneCount: 0, correctRate: 0.8 },
@@ -750,7 +781,8 @@ describe("QuestionBankPage personal resource scope", () => {
     fireEvent.click(screen.getByRole("button", { name: "确定（1 人）" }));
 
     expect(await screen.findByRole("button", { name: "训练过" })).toBeInTheDocument();
-    await waitFor(() => expect(questionService.listQuestions).toHaveBeenCalled());
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalled());
+    expect(questionService.listQuestions).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "训练过" }));
     await waitFor(() => {
@@ -888,7 +920,20 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(await screen.findByText("旧学校函数讲义")).toBeInTheDocument();
     expect(screen.getByText("当前学校月考试卷")).toBeInTheDocument();
 
+    vi.mocked(analyticsService.listQuestionStudentUsage).mockResolvedValue([
+      { id: "usage-new-1", studentName: "学生甲", answeredAt: "2026-09-11T00:00:00Z", scoreRate: 0.75 },
+      { id: "usage-new-2", studentName: "学生乙", answeredAt: "2026-09-11T00:00:12Z", scoreRate: 1 },
+      { id: "usage-old", studentName: "学生丙", answeredAt: "2026-09-10T00:00:00Z", scoreRate: null },
+    ]);
     fireEvent.click(usageButton);
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent("学生甲（75%）");
+    expect(rows[1]).toHaveTextContent("学生乙（100%）");
+    expect(rows[2]).toHaveTextContent("学生丙（已做，未评分）");
+    expect(rows[1].querySelector("details")).not.toHaveAttribute("open");
+    expect(analyticsService.listQuestionStudentUsage).toHaveBeenCalledWith(question.id);
     const lecturePreview = await screen.findByRole("button", { name: "预览讲义“旧学校函数讲义”" });
     fireEvent.click(lecturePreview);
     expect(openPage).toHaveBeenCalledWith("/lectures/lecture-old-school/preview");
@@ -902,7 +947,7 @@ describe("QuestionBankPage personal resource scope", () => {
       difficulty: 3, recommendation: 3, usageCount: 0, remark: "", isShared: false,
       createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z",
     } as Question;
-    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1 });
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1, directoryNames: { chapter: { "ch-1": "函数章节" }, knowledge: { "kp-1": "函数概念" }, method: {} } });
     vi.mocked(knowledgeService.getChapterTree).mockResolvedValue({
       ...chapterTree, children: [{ id: "ch-1", name: "函数章节", type: "chapter", count: 1, children: [] }],
     });
@@ -939,8 +984,10 @@ describe("QuestionBankPage personal resource scope", () => {
     const row = (await screen.findByText("保留关联的题目")).closest(".card-base") as HTMLElement;
     expect(await within(row).findByText("已关联知识点（名称暂不可用）")).toBeInTheDocument();
     expect(within(row).queryByText("未关联知识点")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("知识点加载失败");
-    expect(screen.getByTestId("searchable-tree-chapter")).toBeInTheDocument();
+    expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("知识点加载失败"));
+    expect(screen.getByTestId("searchable-tree-knowledge")).toBeInTheDocument();
   });
 
   it("shows active-school score rate, refreshes it after a school switch, and hides it with difficulty", async () => {

@@ -11,6 +11,14 @@ describe("HomeworkPaperLinks", () => {
     expect(screen.getByRole("link", { name: "月考卷" })).toHaveAttribute("href", "/resources/preview/paper-1?type=examPaper");
   });
 
+  it("renders linked questions directly for a classroom device", () => {
+    render(<MemoryRouter><HomeworkPaperLinks papers={[{ ...paper, questions: [{ id: "q", stem: "题干", options: ["选项"] }] }]} classroomPreview /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "月考卷" }));
+    expect(screen.getByText("题干")).toBeInTheDocument();
+    expect(screen.getByText("选项")).toBeInTheDocument();
+    expect(screen.queryByTitle("试卷：月考卷")).not.toBeInTheDocument();
+  });
+
   it("opens a classroom document with temporary ink tools without leaving the lesson", () => {
     render(<MemoryRouter><HomeworkPaperLinks papers={[paper]} classroomPreview /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "月考卷" }));
