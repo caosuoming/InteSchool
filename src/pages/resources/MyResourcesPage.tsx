@@ -1,3 +1,4 @@
+import { QuestionAnnotationSummary } from "@/components/resources/QuestionAnnotationSummary";
 import { openPage } from "@/lib/navigation";
 import { lazy, Suspense, useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -4143,6 +4144,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       remark={mainLecture.description}
                       description={documentDescription(mainLecture)}
                       studentProgress={studentProgressDescription(mainLecture)}
+                      annotationSummary={mainLecture.annotationSummary}
                       titleIcon={item.originalFileUrl ? (
                         <DocumentFormatIcon
                           fileType={item.originalFileType}
@@ -4273,6 +4275,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                         remark={copy.description}
                         description={documentDescription(copy)}
                         studentProgress={studentProgressDescription(copy)}
+                        annotationSummary={copy.annotationSummary}
                         titleActions={hasCompletedLesson("examPaper", copy.id)
                           || hasCompletedLesson("examPaper", item.id)
                           ? <Badge variant="green">已上课</Badge>
@@ -4329,6 +4332,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                           remark={item.description}
                           description={documentDescription(item)}
                           studentProgress={studentProgressDescription(item)}
+                          annotationSummary={item.annotationSummary}
                           titleIcon={item.originalFileUrl ? (
                             <DocumentFormatIcon
                               fileType={item.originalFileType}
@@ -5548,6 +5552,7 @@ interface ResourceCardProps {
   chapterNames?: string[];
   description?: string;
   studentProgress?: string;
+  annotationSummary?: ExamPaper["annotationSummary"];
   remark?: string;
   meta: { label: string; value: string }[];
   content?: string;
@@ -5586,7 +5591,7 @@ interface ResourceCardProps {
   additionalActions?: ConfigurableResourceAction[];
 }
 
-export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
+export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, annotationSummary, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -5831,6 +5836,9 @@ export function ResourceCard({ title, cover, titleIcon, titleActions, primaryAct
                 </div>
               )}
             </div>
+            {annotationSummary && (
+              <div className="mb-1"><QuestionAnnotationSummary summary={annotationSummary} /></div>
+            )}
             {chapterNames && chapterNames.length > 0 && (
               <div data-testid="resource-card-chapters" className="mb-1 text-xs text-ink-600" title={chapterNames.join("、")}>
                 <span className="text-ink-400">章节课：</span>{chapterNames.join("、")}

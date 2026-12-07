@@ -5,11 +5,13 @@ import { toast } from "@/stores/ui";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 
+import { DocumentQuestionNumberPicker, type NumberedDocumentQuestion } from "./DocumentQuestionNumberPicker";
+
 type Mode = "done" | "pending";
 
 interface Props {
   documentId: string;
-  questions: Array<{ id: string; number: number }>;
+  questions: NumberedDocumentQuestion[];
   disabled?: boolean;
   buttonClassName?: string;
   onApplied: () => Promise<void>;
@@ -54,7 +56,7 @@ export function DocumentQuestionCompletionBatch({ documentId, questions, disable
         disabled={disabled || uniqueQuestions.length === 0}>
         <CheckSquare className="w-3.5 h-3.5" /> 全部设为已做
       </Button>
-      <Modal open={open} onClose={() => { if (!saving) setOpen(false); }}
+      <Modal nonModal open={open} onClose={() => { if (!saving) setOpen(false); }}
         title="批量设置题目完成情况"
         description="选择要处理的题号，默认全选。未勾选题目将不再标记为待做；已有对错得分记录会保留。"
         size="md"
@@ -76,27 +78,7 @@ export function DocumentQuestionCompletionBatch({ documentId, questions, disable
               onChange={() => setMode("pending")} />全部设为待做
           </label>
         </fieldset>
-        <div className="mb-3 flex items-center justify-between">
-          <span className="text-sm font-medium text-ink-700">题目编号（已选 {selectedIds.size}/{uniqueQuestions.length}）</span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set(uniqueQuestions.map((item) => item.id)))}>全选</Button>
-            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>清空</Button>
-          </div>
-        </div>
-        <div role="group" aria-label="题目编号" className="grid max-h-72 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
-          {uniqueQuestions.map((question) => (
-            <label key={question.id} className="flex items-center gap-2 rounded-md border border-ink-200 p-2 text-sm text-ink-700 cursor-pointer">
-              <input type="checkbox" checked={selectedIds.has(question.id)}
-                onChange={(event) => setSelectedIds((previous) => {
-                  const next = new Set(previous);
-                  if (event.target.checked) next.add(question.id);
-                  else next.delete(question.id);
-                  return next;
-                })} />
-              第 {question.number} 题
-            </label>
-          ))}
-        </div>
+        <DocumentQuestionNumberPicker questions={questions} selectedIds={selectedIds} onChange={setSelectedIds} disabled={saving} />
         {mode === "pending" && (
           <p className="mt-3 text-xs text-ink-500">“待做”将清除这些题目的普通“已做”标记，保留已经录入的正确、错误或部分得分记录。</p>
         )}

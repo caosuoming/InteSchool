@@ -1815,6 +1815,7 @@ export interface QuestionAnnotationSummary {
   totalQuestions: number;
   missingChapterCount: number;
   missingKnowledgePointCount: number;
+  missingThoughtMethodCount: number;
 }
 
 export interface ExamPaper {
@@ -2417,6 +2418,20 @@ export interface ResourceBase {
 
 export type FilterLogic = "or" | "and";
 export type QuestionSearchField = "stem" | "analysis" | "summary" | "remark";
+
+export interface QuestionPageDirectoryNames {
+  chapter: Record<string, string>;
+  knowledge: Record<string, string>;
+  method: Record<string, string>;
+}
+
+/** Additional use-mode filters/sort keys, computed from already authorized student analytics. */
+export interface QuestionPageCriteria {
+  answeredOnlyIds?: string[];
+  trainingStatus?: "trained" | "untrained";
+  mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
+  weakness?: [string, number][];
+}
 
 export interface QuestionFilter {
   subject?: string;
@@ -3026,6 +3041,8 @@ export interface BoardNode {
   /** 独立于层级连线的可书写节点，仅用于结构板书。 */
   free?: boolean;
   freeScale?: number;
+  freeWidth?: number;
+  freeHeight?: number;
   freeQuestion?: NonNullable<LessonSlide["questionSnapshot"]>;
   id: string;
   label: string;

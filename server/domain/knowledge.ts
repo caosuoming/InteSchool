@@ -409,13 +409,14 @@ function ensurePersonalDirectory(teacherId: string, type: TreeNodeType): void {
 function directoryRecords(
   scopeId: string,
   type: TreeNodeType,
+  initialize = true,
 ): DirectoryRecord[] {
   const collection = directoryCollection(type);
   const teacher = ((db.read("teachers") || []) as DirectoryTeacher[]).find(
     (item) => item.id === scopeId,
   );
   if (teacher) {
-    ensurePersonalDirectory(scopeId, type);
+    if (initialize) ensurePersonalDirectory(scopeId, type);
     return ((db.read(collection) || []) as DirectoryRecord[]).filter(
       (item) => item.teacherId === scopeId && belongsToCurrentSubject(item, scopeId),
     );
@@ -554,6 +555,36 @@ function ensureDefaultDirectoryCatalog(
     created,
   ]);
   return created;
+}
+
+// Run on startup and when a teacher's directory scope changes, never in a tree read.
+export function initializeTeacherDirectories(teacherId: string): void {
+  for (const type of ["chapter", "knowledge", "method", "error"] as const) {
+    ensureDefaultDirectoryCatalog(teacherId, type);
+  }
+}
+
+function activeDirectoryCatalog(teacherId: string, type: TreeNodeType): DirectoryCatalog | undefined {
+  const scoped = directoryCatalogs().filter(
+    (item) => item.teacherId === teacherId && item.type === type && belongsToCurrentSubject(item, teacherId),
+  );
+  return scoped.find((item) => item.isActive) || scoped[0];
+}
+
+/** Resolve labels needed by the current question page without fetching entire trees. */
+export function questionDirectoryNames(teacherId: string, questions: readonly Question[]): import("../../src/types/index.js").QuestionPageDirectoryNames {
+  const names = (type: TreeNodeType, ids: Iterable<string>) => {
+    const wanted = new Set(ids);
+    if (!wanted.size) return {};
+    return Object.fromEntries(directoryRecords(teacherId, type, false)
+      .filter((record) => wanted.has(record.id))
+      .map((record) => [record.id, record.name]));
+  };
+  return {
+    chapter: names("chapter", questions.flatMap((question) => question.chapterIds || [])),
+    knowledge: names("knowledge", questions.flatMap((question) => question.knowledgePointIds || [])),
+    method: names("method", questions.flatMap((question) => question.thoughtMethodIds || [])),
+  };
 }
 
 function syncActiveDirectoryCatalog(
@@ -1117,12 +1148,12 @@ export const knowledgeService = {
   },
 
   async getChapterTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const chapters = directoryRecords(scopeId, "chapter") as Chapter[];
+    const chapters = directoryRecords(scopeId, "chapter", false) as Chapter[];
     const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
       (item) => item.id === scopeId,
     );
     const active = teacherScope
-      ? ensureDefaultDirectoryCatalog(scopeId, "chapter")
+      ? activeDirectoryCatalog(scopeId, "chapter")
       : null;
     const tree: TreeNode = {
       id: "root",
@@ -1135,12 +1166,12 @@ export const knowledgeService = {
   },
 
   async getKnowledgeTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const points = directoryRecords(scopeId, "knowledge") as KnowledgePoint[];
+    const points = directoryRecords(scopeId, "knowledge", false) as KnowledgePoint[];
     const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
       (item) => item.id === scopeId,
     );
     const active = teacherScope
-      ? ensureDefaultDirectoryCatalog(scopeId, "knowledge")
+      ? activeDirectoryCatalog(scopeId, "knowledge")
       : null;
     const tree: TreeNode = {
       id: "root",
@@ -1153,11 +1184,11 @@ export const knowledgeService = {
   },
 
   async getMethodTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const methods = directoryRecords(scopeId, "method") as ThoughtMethod[];
+    const methods = directoryRecords(scopeId, "method", false) as ThoughtMethod[];
     const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
       (item) => item.id === scopeId,
     );
-    const active = teacherScope ? ensureDefaultDirectoryCatalog(scopeId, "method") : null;
+    const active = teacherScope ? activeDirectoryCatalog(scopeId, "method") : null;
     const tree: TreeNode = {
       id: "root",
       name: active?.rootName?.trim() || defaultDirectoryRootName("method"),
@@ -1169,11 +1200,11 @@ export const knowledgeService = {
   },
 
   async getErrorReasonTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const reasons = directoryRecords(scopeId, "error") as ErrorReason[];
+    const reasons = directoryRecords(scopeId, "error", false) as ErrorReason[];
     const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
       (item) => item.id === scopeId,
     );
-    const active = teacherScope ? ensureDefaultDirectoryCatalog(scopeId, "error") : null;
+    const active = teacherScope ? activeDirectoryCatalog(scopeId, "error") : null;
     const tree: TreeNode = {
       id: "root",
       name: active?.rootName?.trim() || defaultDirectoryRootName("error"),

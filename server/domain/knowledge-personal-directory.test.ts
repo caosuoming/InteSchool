@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AppState, TeacherRecord } from "../types.js";
 import type { Chapter, DirectoryCatalog, KnowledgePoint, Question } from "../../src/types/index.js";
 import { runWithState } from "../runtime-db.js";
-import { knowledgeService } from "./knowledge.js";
+import { initializeTeacherDirectories, knowledgeService } from "./knowledge.js";
 
 function teacher(): TeacherRecord {
   return {
@@ -119,6 +119,7 @@ describe("personal chapter and knowledge directories", () => {
     const appState = state();
 
     await runWithState(appState, async () => {
+      initializeTeacherDirectories("teacher-1");
       const chapterAtSchoolA = await knowledgeService.getChapterTree("teacher-1");
       const knowledgeAtSchoolA = await knowledgeService.getKnowledgeTree("teacher-1");
       expect(chapterAtSchoolA.children.map((item) => item.name)).toEqual(["原学校章节", "新学校章节"]);
@@ -185,6 +186,7 @@ describe("personal chapter and knowledge directories", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     }] satisfies DirectoryCatalog[];
     await runWithState(appState, async () => {
+      initializeTeacherDirectories("teacher-1");
       const tree = await knowledgeService.getChapterTree("teacher-1");
       expect(tree.children.map((node) => node.name)).toEqual(["找回的章节"]);
       expect((appState.chapters as Chapter[]).filter((item) => item.teacherId === "teacher-1"))
@@ -207,6 +209,7 @@ describe("personal chapter and knowledge directories", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     }] satisfies DirectoryCatalog[];
     await runWithState(appState, async () => {
+      initializeTeacherDirectories("teacher-1");
       expect((await knowledgeService.getChapterTree("teacher-1")).children.map((node) => node.name))
         .toEqual(["旧备份的章节"]);
       const catalogs = await knowledgeService.listDirectoryCatalogs("teacher-1", "chapter");

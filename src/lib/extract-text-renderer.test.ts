@@ -53,6 +53,39 @@ describe("extract text renderer", () => {
     expect(formula?.style.verticalAlign).toBe("0");
   });
 
+  it("renders extracted sequence answers and underlined superscripts without exposing tags", () => {
+    const source = '若 $m+n=p+q$，则<u>$a$</u><u><sub>$m$</sub></u>'
+      + '<u>$a$<sub>$n$</sub>=$a$<sub>$p$</sub>$a$<sub>$q$</sub></u>，'
+      + '公比为<u>$q$</u><u><sup>$m$</sup></u>，递<u>增</u>。';
+    const container = asElement(renderExtractText(source));
+    expect(container.querySelectorAll("u")).toHaveLength(6);
+    expect(container.querySelector("u sub .katex")).not.toBeNull();
+    expect(container.querySelector("u sup .katex")).not.toBeNull();
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.textContent).not.toMatch(/<\/?(?:u|sub|sup)>/);
+  });
+
+  it.each([
+    '<span class="knowledge-answer-blank" data-answer-index="1">____</span>',
+    '&lt;span class=&quot;knowledge-answer-blank&quot; data-answer-index=&quot;1&quot;&gt;____&lt;/span&gt;',
+  ])("renders knowledge blanks rather than their markup: %s", (blank) => {
+    const container = asElement(renderExtractText(
+      '等比数列：从第' + blank + '项起，公比 $q\\ne0$。',
+      ["等比数列"], true,
+    ));
+    expect(container.querySelector(".knowledge-answer-blank")).toHaveAttribute("data-answer-index", "1");
+    expect(container.querySelector(".knowledge-answer-blank")).toHaveTextContent("____");
+    expect(container.querySelector(".bg-ink-700")).toHaveTextContent("等比数列");
+    expect(container.querySelector(".formula-inline .katex")).not.toBeNull();
+    expect(container.textContent).not.toContain("<span");
+  });
+
+  it("sanitizes markup inside underlined answers", () => {
+    const container = asElement(renderExtractText('<u>答案<script>alert(1)</script><img src="x" onerror="alert(1)"></u>'));
+    expect(container.querySelector("u")).not.toBeNull();
+    expect(container.querySelector("script, [onerror]")).toBeNull();
+  });
+
   it("preserves extracted superscript and subscript markup", () => {
     const html = renderExtractText("a<sub>n</sub><sup>2</sup>+1", [], false);
     const container = asElement(html);

@@ -18,7 +18,10 @@ import type {
   TeacherRecord,
 } from "./types.js";
 import type { ServerConfig } from "./config.js";
-import type { QuestionSortKey } from "./runtime-db.js";
+import { runWithState, type QuestionSortKey } from "./runtime-db.js";
+import { isDeepStrictEqual } from "node:util";
+import { initializeTeacherDirectories } from "./domain/knowledge.js";
+import { createStateDraft } from "./state-draft.js";
 import { hashPassword, verifyPassword } from "./lib/password.js";
 import { createSqlClient, type SqlClient, type SqlConnection } from "./sql-client.js";
 import { resourceSubject } from "./lib/resource-subject.js";
@@ -767,6 +770,21 @@ export class DatabaseStore {
     await this.reloadStateCache();
   }
 
+  private initializeChangedDirectories(before: AppState, after: AppState): void {
+    const oldTeachers = new Map(before.teachers.map((teacher) => [teacher.id, teacher]));
+    runWithState(after, () => {
+      for (const teacher of after.teachers) {
+        const old = oldTeachers.get(teacher.id);
+        if (!old || old.schoolId !== teacher.schoolId || old.subject !== teacher.subject
+          || old.currentAffiliationId !== teacher.currentAffiliationId
+          || !isDeepStrictEqual(old.affiliations, teacher.affiliations)
+          || !isDeepStrictEqual(old.subjects, teacher.subjects)) {
+          initializeTeacherDirectories(teacher.id);
+        }
+      }
+    });
+  }
+
   private async reloadStateCache(): Promise<void> {
     const state: AppState = { teachers: [], currentTeacherId: null };
     for (const collection of COLLECTIONS) state[collection] = [];
@@ -778,8 +796,15 @@ export class DatabaseStore {
       list.push(jsonValue<JsonRecord>(row.data_json));
     }
     state.teachers = (state.teachers || []).map(publicTeacher);
+    const previous = this.stateCache;
     this.stateCache = deepFreeze(state);
     this.recordJsonCache = this.buildRecordJsonCache(this.stateCache);
+    const draft = createStateDraft(state);
+    this.initializeChangedDirectories(previous, draft.state);
+    const initialized = draft.finish();
+    if (COLLECTIONS.some((collection) => !isDeepStrictEqual(initialized[collection], state[collection]))) {
+      await this.saveState(state, initialized, true);
+    }
   }
 
   private buildRecordJsonCache(state: AppState): Map<CollectionName, Map<string, string>> {
@@ -805,11 +830,27 @@ export class DatabaseStore {
   }
 
   async saveState(_before: AppState, after: AppState, adoptAfter = false): Promise<void> {
-    assignYantiNumbers(after);
+    const before = this.stateCache;
+    if (before.schools !== after.schools || before.students !== after.students
+      || before.schoolClasses !== after.schoolClasses || before.schoolGrades !== after.schoolGrades
+      || before.yantiNumberRegistry !== after.yantiNumberRegistry) {
+      assignYantiNumbers(after);
+    }
+    if (!isDeepStrictEqual(before.teachers, after.teachers)) {
+      this.initializeChangedDirectories(before, after);
+    }
     const now = new Date().toISOString();
-    const nextRecordJsonCache = new Map<CollectionName, Map<string, string>>();
+    const nextRecordJsonCache = new Map(this.recordJsonCache);
+    const nextState = { ...after } as AppState;
     await this.sql.transaction(async (client) => {
       for (const collection of COLLECTIONS) {
+        // Preserve immutable collection identity for unchanged data. Besides avoiding
+        // serialization, this keeps snapshot-keyed derived indexes valid.
+        if (isDeepStrictEqual(before[collection], after[collection])) {
+          (nextState as Record<string, unknown>)[collection] = before[collection];
+          continue;
+        }
+        (nextState as Record<string, unknown>)[collection] = adoptAfter ? after[collection] : structuredClone(after[collection]);
         const previousRecords = this.recordJsonCache.get(collection) || new Map<string, string>();
         const newRecords = (after[collection] || []) as JsonRecord[];
         const nextCollectionCache = new Map<string, string>();
@@ -843,8 +884,7 @@ export class DatabaseStore {
       }
     });
 
-    const nextState = adoptAfter ? after : structuredClone(after);
-    nextState.teachers = nextState.teachers.map(publicTeacher);
+    if (nextState.teachers !== before.teachers) nextState.teachers = nextState.teachers.map(publicTeacher);
     this.stateCache = deepFreeze(nextState);
     this.recordJsonCache = nextRecordJsonCache;
   }

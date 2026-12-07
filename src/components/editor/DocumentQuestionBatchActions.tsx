@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { SearchableTree } from "@/components/tree/SearchableTree";
 import type { Question, TreeNode } from "@/types";
+import { DocumentQuestionNumberPicker, type NumberedDocumentQuestion } from "./DocumentQuestionNumberPicker";
 import { batchQuestionCatalogPatch, type DirectoryBatchMode } from "./document-question-batch";
 
 type Mode = DirectoryBatchMode;
@@ -21,26 +22,29 @@ const modes = [
 
 interface Props {
   schoolId?: string;
-  questionIds: string[];
+  questions: NumberedDocumentQuestion[];
   onUpdated: (questions: Question[]) => void;
   disabled?: boolean;
   markAllButton?: ReactNode;
   layout?: "vertical" | "horizontal";
 }
 
-export function DocumentQuestionBatchActions({ schoolId, questionIds, onUpdated, disabled, markAllButton, layout = "vertical" }: Props) {
+export function DocumentQuestionBatchActions({ schoolId, questions, onUpdated, disabled, markAllButton, layout = "vertical" }: Props) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set());
   const [tree, setTree] = useState<TreeNode | null>(null);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState(false);
-  const uniqueIds = [...new Set(questionIds.filter(Boolean))];
+  const uniqueIds = [...new Set(questions.map((question) => question.id).filter(Boolean))];
+  const targetIds = uniqueIds.filter((id) => selectedQuestionIds.has(id));
   const selectedMode = modes.find((item) => item.key === mode);
 
   const openPicker = async (nextMode: Mode) => {
-    if (!schoolId || disabled || uniqueIds.length === 0) return;
+    if (mode || loading || working || !schoolId || disabled || uniqueIds.length === 0) return;
     setMode(nextMode);
     setSelectedIds([]);
+    setSelectedQuestionIds(new Set(uniqueIds));
     setTree(null);
     setLoading(true);
     try {
@@ -59,10 +63,10 @@ export function DocumentQuestionBatchActions({ schoolId, questionIds, onUpdated,
   };
 
   const apply = async () => {
-    if (!mode || !selectedIds.length || working || disabled) return;
+    if (!mode || !selectedIds.length || !targetIds.length || working || disabled) return;
     setWorking(true);
     try {
-      const results = await Promise.allSettled(uniqueIds.map(async (id) => {
+      const results = await Promise.allSettled(targetIds.map(async (id) => {
         // Read the latest associations so additions preserve concurrent changes.
         const question = await questionService.getQuestion(id);
         if (!question) throw new Error(`题目 ${id} 不存在`);
@@ -91,23 +95,24 @@ export function DocumentQuestionBatchActions({ schoolId, questionIds, onUpdated,
         {markAllButton}
         {modes.map(({ key, label, icon: Icon }) => (
           <Button key={key} variant="outline" size="sm" className={cn(layout === "horizontal" ? "justify-start" : "min-w-0 whitespace-nowrap px-1 text-[11px] gap-1")} onClick={() => void openPicker(key)}
-            disabled={disabled || !schoolId || uniqueIds.length === 0}>
+            disabled={disabled || mode !== null || loading || working || !schoolId || uniqueIds.length === 0}>
             <Icon className="h-3.5 w-3.5 shrink-0" />{label}
           </Button>
         ))}
       </div>
-      <Modal open={mode !== null} onClose={() => { if (!working) setMode(null); }}
+      <Modal nonModal open={mode !== null} onClose={() => { if (!working) setMode(null); }}
         title={selectedMode?.title || "批量修改"}
         description={mode === "chapter"
-          ? `选中的章节课将替换文档内 ${uniqueIds.length} 道题目原有的章节课关联。`
-          : `所选目录将追加到文档内 ${uniqueIds.length} 道题目，保留原有关联。`}
+          ? `选中的章节课将替换所选 ${targetIds.length} 道题目原有的章节课关联。`
+          : `所选目录将追加到所选 ${targetIds.length} 道题目，保留原有关联。`}
         size="md" footer={<div className="flex justify-end gap-2">
           <Button variant="ghost" disabled={working} onClick={() => setMode(null)}>取消</Button>
-          <Button variant="gold" loading={working} disabled={selectedIds.length === 0 || loading || disabled}
+          <Button variant="gold" loading={working} disabled={selectedIds.length === 0 || targetIds.length === 0 || loading || disabled}
             onClick={() => void apply()}>{mode === "chapter" ? "确认修改" : "确认新增"}</Button>
         </div>}>
+        <DocumentQuestionNumberPicker questions={questions} selectedIds={selectedQuestionIds} onChange={setSelectedQuestionIds} disabled={working} />
         {loading ? <div className="flex justify-center py-10"><Spinner size={20} /></div> : tree ? (
-          <div className="max-h-[55vh] overflow-y-auto">
+          <div className="max-h-[35vh] overflow-y-auto">
             <SearchableTree editable data={tree} onDataChange={setTree} title={selectedMode?.label}
               accent={mode === "chapter" ? "gold" : "teal"} checkable
               checkedIds={selectedIds} onCheck={setSelectedIds} searchPlaceholder="搜索目录..." />
