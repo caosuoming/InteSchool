@@ -845,6 +845,12 @@ export const classService = {
     if (patch.includeInStatistics !== undefined && typeof patch.includeInStatistics !== "boolean") {
       throw new Error("是否参与成绩汇总必须为布尔值");
     }
+    // RPC callers may send extra keys despite the compile-time type. Identity,
+    // school membership, and the permanent YT number are not editable here.
+    const editableFields = ["name", "studentNo", "grade", "gender", "subjectSelection",
+      "externalSchool", "studentType", "includeInStatistics"] as const;
+    patch = Object.fromEntries(editableFields.filter((key) => Object.hasOwn(patch, key))
+      .map((key) => [key, patch[key]]));
     const previous = db.read("students").find((student) => student.id === studentId);
     if (!previous) return null;
     const typeChanged = patch.studentType !== undefined && patch.studentType !== studentTypeOf(previous);

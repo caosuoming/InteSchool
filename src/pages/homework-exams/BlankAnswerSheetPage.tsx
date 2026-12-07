@@ -1,3 +1,5 @@
+import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
+import { yantiNumberLayout } from "@/lib/yanti-number";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, Download, Printer, RotateCcw } from "lucide-react";
@@ -16,6 +18,7 @@ const OPTIONS = ["A", "B", "C", "D"];
 const INSTRUCTIONS = "请在各题目的答题区域作答，超出答题区域的答案无效";
 
 function Identity({ config }: { config: BlankAnswerSheetConfig }) {
+  const numberLayout = yantiNumberLayout(config.identityMode === "yantiSchool" || config.identityMode === "yantiJoint" ? config.identityMode : "studentNo", config.yantiSchoolCode, config.examNumberDigits);
   return (
     <div className="blank-sheet-identity" data-testid="blank-sheet-identity" style={{ minHeight: blankIdentityHeight(config) + "mm" }}>
       <div className="blank-sheet-heading">
@@ -35,10 +38,10 @@ function Identity({ config }: { config: BlankAnswerSheetConfig }) {
             <small>请将条形码粘贴在框内</small>
           </div>
         ) : (
-          <div className="blank-sheet-exam-number" aria-label={config.examNumberDigits + "位学号填涂区"}>
-            <b>学号填涂区（2B铅笔）</b>
+          <div className="blank-sheet-exam-number" aria-label={numberLayout.digits + "位" + numberLayout.label + "填涂区"}>
+            <b>{numberLayout.label}填涂区（2B铅笔）{numberLayout.prefix && ` · ${numberLayout.prefix}`}</b>
             <div className="blank-sheet-number-columns">
-              {Array.from({ length: config.examNumberDigits }, (_, digit) => (
+              {Array.from({ length: numberLayout.digits }, (_, digit) => (
                 <div key={digit} className="blank-sheet-number-column">
                   <span>{digit + 1}</span>
                   {Array.from({ length: 10 }, (_, number) => <span className="blank-sheet-bubble" key={number}>{number}</span>)}
@@ -115,6 +118,7 @@ async function exportPdf(pages: HTMLElement[], config: BlankAnswerSheetConfig) {
 }
 
 export default function BlankAnswerSheetPage() {
+  const yantiSchoolCode = useYantiSchoolCode();
   const [config, setConfig] = useState<BlankAnswerSheetConfig>(() => ({
     ...DEFAULT_BLANK_ANSWER_SHEET,
     sections: DEFAULT_BLANK_ANSWER_SHEET.sections.map((section) => ({ ...section })),
@@ -231,10 +235,12 @@ export default function BlankAnswerSheetPage() {
               <div className="blank-sheet-radio-list">
                 <label><input type="radio" name="blank-identity" checked={config.identityMode === "barcode"} onChange={() => update("identityMode", "barcode")} />条形码粘贴区</label>
                 <label><input type="radio" name="blank-identity" checked={config.identityMode === "examNumber"} onChange={() => update("identityMode", "examNumber")} />学号填涂区</label>
+                {yantiSchoolCode && <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiSchool"} onChange={() => setConfig((current) => ({ ...current, identityMode: "yantiSchool", yantiSchoolCode }))} />校内研题号（YT{yantiSchoolCode}）</label>}
+                <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiJoint"} onChange={() => setConfig((current) => ({ ...current, identityMode: "yantiJoint", examNumberDigits: 8 }))} />联考研题号</label>
               </div>
-              {config.identityMode === "examNumber" && (
-                <Input label="学号位数" type="number" min={4} max={10} step={1} value={config.examNumberDigits}
-                  onChange={(event) => update("examNumberDigits", Math.max(4, Math.min(10, Math.trunc(Number(event.target.value) || 4))))} />
+              {(config.identityMode === "examNumber" || config.identityMode === "yantiJoint") && (
+                <Input label={config.identityMode === "yantiJoint" ? "联考研题号位数" : "学号位数"} type="number" min={config.identityMode === "yantiJoint" ? 8 : 4} max={config.identityMode === "yantiJoint" ? 12 : 10} step={1} value={config.examNumberDigits}
+                  onChange={(event) => update("examNumberDigits", Math.max(config.identityMode === "yantiJoint" ? 8 : 4, Math.min(config.identityMode === "yantiJoint" ? 12 : 10, Math.trunc(Number(event.target.value) || 4))))} />
               )}
             </div>
             <div className="blank-sheet-control-section">

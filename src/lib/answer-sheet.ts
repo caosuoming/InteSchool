@@ -47,6 +47,8 @@ export interface AnswerSheetSettings {
   paperSize: AnswerSheetPaperSize;
   mode: AnswerSheetMode;
   studentNumberDigits: number;
+  studentNumberMode?: import("./yanti-number").StudentNumberMode;
+  yantiSchoolCode?: string;
   choiceLayout: AnswerSheetChoiceLayout;
   concentratedChoiceDirection?: AnswerSheetChoiceDirection;
   widePaperColumns: AnswerSheetWideColumns;

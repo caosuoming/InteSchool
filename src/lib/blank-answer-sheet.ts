@@ -1,6 +1,6 @@
 export type BlankQuestionType = "single" | "multiple" | "judge" | "fill" | "essay";
 export type BlankPaperSize = "8K" | "A3";
-export type BlankIdentityMode = "barcode" | "examNumber";
+export type BlankIdentityMode = "barcode" | "examNumber" | "yantiSchool" | "yantiJoint";
 export type BlankChoiceDirection = "horizontal" | "vertical";
 
 export interface BlankQuestionSection {
@@ -17,6 +17,7 @@ export interface BlankAnswerSheetConfig {
   choiceDirection: BlankChoiceDirection;
   identityMode: BlankIdentityMode;
   examNumberDigits: number;
+  yantiSchoolCode?: string;
   showInstructions: boolean;
   instructions: string;
   essaySpaceMm: number;
@@ -117,7 +118,7 @@ export function blankAnswerSheetBlocks(config: BlankAnswerSheetConfig): BlankShe
 }
 
 export function blankIdentityHeight(config: BlankAnswerSheetConfig) {
-  return config.identityMode === "examNumber" ? 70 : 52;
+  return config.identityMode === "barcode" ? 52 : 70;
 }
 
 export function paginateBlankAnswerSheet(config: BlankAnswerSheetConfig): BlankSheetPage[] {

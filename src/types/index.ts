@@ -197,6 +197,8 @@ export interface Teacher {
 
 export interface School {
   id: string;
+  /** Permanent numeric prefix used by 研题号, distinct from the invitation code. */
+  yantiSchoolCode?: string;
   name: string;
   code: string;
   logo: string;
@@ -645,6 +647,8 @@ export type StudentType = "regular" | "visiting" | "resumed";
 
 export interface Student {
   id: string;
+  /** Permanent platform-wide 研题号; absent until school enrollment is established. */
+  yantiNumber?: string;
   name: string;
   studentNo: string;
   classId: string;
@@ -1896,6 +1900,8 @@ export interface ExamPaper {
     paperSize: "A4" | "16K" | "A3" | "8K";
     mode: "blank" | "with-questions";
     studentNumberDigits: number;
+    studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint";
+    yantiSchoolCode?: string;
     choiceLayout: "inline" | "concentrated";
     concentratedChoiceDirection?: "horizontal" | "vertical";
     widePaperColumns?: 2 | 3;
@@ -2568,6 +2574,8 @@ export interface Lecture {
     paperSize: "A4" | "16K" | "A3" | "8K";
     mode: "blank" | "with-questions";
     studentNumberDigits: number;
+    studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint";
+    yantiSchoolCode?: string;
     choiceLayout: "inline" | "concentrated";
     concentratedChoiceDirection?: "horizontal" | "vertical";
     widePaperColumns?: 2 | 3;

@@ -1,3 +1,5 @@
+import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
+import { yantiNumberLayout, type StudentNumberMode } from "@/lib/yanti-number";
 import {
   type CSSProperties,
   type ReactNode,
@@ -253,11 +255,11 @@ function groupProjectQuestions(questions: AnswerSheetQuestion[], projects: Answe
   ];
 }
 
-function StudentNumberGrid({ digits }: { digits: number }) {
+function StudentNumberGrid({ digits, label = "学号" }: { digits: number; label?: string }) {
   return (
     <div
       className="w-[46mm] shrink-0 space-y-0.5 bg-white"
-      aria-label={`${digits}位学号涂填区`}
+      aria-label={`${digits}位${label}涂填区`}
       data-testid="student-number-grid"
     >
       {Array.from({ length: digits }, (_, row) => (
@@ -947,6 +949,8 @@ export function AnswerSheetComposer({
   thumbnail = false,
 }: AnswerSheetComposerProps) {
   const [settings, setSettings] = useState<AnswerSheetSettings>(() => buildInitialSettings(initialSettings));
+  const currentYantiSchoolCode = useYantiSchoolCode();
+  const numberLayout = yantiNumberLayout(settings.studentNumberMode, settings.yantiSchoolCode, settings.studentNumberDigits);
   const [viewMode, setViewMode] = useState<"edit" | "preview">(initialViewMode);
   const [pageStarts, setPageStarts] = useState<number[]>([0]);
   const [publishing, setPublishing] = useState(false);
@@ -1266,7 +1270,7 @@ export function AnswerSheetComposer({
     recalculatePagination();
   }, [
     columnWidthMm, pageStarts, recalculatePagination, settings.answerBoxStyle,
-    settings.answerBoxHeights, settings.answerBoxWidths, settings.studentNumberDigits,
+    settings.answerBoxHeights, settings.answerBoxWidths, settings.studentNumberDigits, settings.studentNumberMode, settings.yantiSchoolCode,
     settings.choiceOptionBreaks, settings.concentratedChoiceDirection, settings.stemFontSize,
     settings.questionGapPx, settings.questionGapOverrides,
     settings.questionImageLayouts, settings.inlineBlankLayouts, settings.answerBoxPositions, settings.essayImageLayouts, viewMode,
@@ -1340,8 +1344,8 @@ export function AnswerSheetComposer({
             : "ml-auto flex w-[52mm] shrink-0 flex-col items-center border border-ink-900 p-2"}
           data-testid="answer-sheet-student-number-column"
         >
-          <div className="w-full text-center text-xs font-semibold leading-tight tracking-[0.35em]">学号</div>
-          <StudentNumberGrid digits={settings.studentNumberDigits} />
+          <div className="w-full text-center text-xs font-semibold leading-tight tracking-[0.35em]">{numberLayout.label}{numberLayout.prefix && ` · ${numberLayout.prefix}`}</div>
+          <StudentNumberGrid digits={numberLayout.digits} label={numberLayout.label} />
         </div>
         <div
           className="answer-sheet-qr flex w-[24mm] shrink-0 flex-col items-center justify-start border border-ink-900 p-1.5"
@@ -1749,14 +1753,26 @@ export function AnswerSheetComposer({
                     stemFontSize: normalizeAnswerSheetStemFontSize(Number(event.target.value)),
                   })}
                 />
-                <Input
-                  label="学号位数"
-                  type="number"
-                  min={MIN_STUDENT_NUMBER_DIGITS}
-                  max={MAX_STUDENT_NUMBER_DIGITS}
-                  value={settings.studentNumberDigits}
+                <Select label="考生编号" value={settings.studentNumberMode || "studentNo"}
+                  options={[
+                    { label: "原有学号", value: "studentNo" },
+                    ...(currentYantiSchoolCode ? [{ label: `校内研题号（YT${currentYantiSchoolCode}）`, value: "yantiSchool" }] : []),
+                    { label: "联考研题号", value: "yantiJoint" },
+                  ]}
                   onChange={(event) => updateSettings({
-                    studentNumberDigits: normalizeStudentNumberDigits(Number(event.target.value)),
+                    studentNumberMode: event.target.value as StudentNumberMode,
+                    yantiSchoolCode: event.target.value === "yantiSchool" ? currentYantiSchoolCode : undefined,
+                    studentNumberDigits: event.target.value === "yantiJoint" ? 8 : settings.studentNumberDigits,
+                  })} />
+                <Input
+                  label={settings.studentNumberMode === "yantiJoint" ? "联考研题号位数" : "学号位数"}
+                  type="number"
+                  min={settings.studentNumberMode === "yantiJoint" ? 8 : MIN_STUDENT_NUMBER_DIGITS}
+                  max={MAX_STUDENT_NUMBER_DIGITS}
+                  disabled={settings.studentNumberMode === "yantiSchool"}
+                  value={numberLayout.digits}
+                  onChange={(event) => updateSettings({
+                    studentNumberDigits: normalizeStudentNumberDigits(Math.max(settings.studentNumberMode === "yantiJoint" ? 8 : 1, Number(event.target.value))),
                   })}
                 />
                 <div className="flex h-[42px] items-center gap-2">
