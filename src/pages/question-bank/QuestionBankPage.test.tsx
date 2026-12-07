@@ -138,6 +138,7 @@ vi.mock("@/services/analytics", () => ({
     getQuestionWeaknessScore: vi.fn(),
     annotateTreeWithStudentProgress: vi.fn(),
     listSameQuestionIds: vi.fn(),
+    listQuestionStudentUsage: vi.fn(),
     listAnswerRecordsByStudents: vi.fn(),
     getKnowledgeMastery: vi.fn(),
     saveAnswerRecord: vi.fn(),
@@ -221,6 +222,7 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(analyticsService.annotateTreeWithStudentProgress).mockImplementation(async (tree) => tree);
     vi.mocked(analyticsService.listAnswerRecordsByStudents).mockResolvedValue([]);
     vi.mocked(analyticsService.listSameQuestionIds).mockResolvedValue({});
+    vi.mocked(analyticsService.listQuestionStudentUsage).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listFollowedStudentIds).mockResolvedValue([]);
     vi.mocked(analyticsService.getKnowledgeMastery).mockResolvedValue([]);
     vi.mocked(inferScore).mockImplementation((record) => record.score || (record.isCorrect ? "correct" : "wrong"));
@@ -540,6 +542,31 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-include-descendant-counts", "false");
   });
 
+  it("only submits typed keywords on search click or Enter", async () => {
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1));
+    const input = screen.getByPlaceholderText("搜索题干、解析、总结、备注...");
+    fireEvent.change(input, { target: { value: "函数  最值" } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "函数  最值" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: " 导数 " } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "导数" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "" }), expect.any(Number), expect.any(Number), expect.any(String),
+    ));
+  });
+
   it("keeps the previous question rows mounted while tree filters refresh", async () => {
     const question = {
       id: "q-stable",
@@ -567,6 +594,7 @@ describe("QuestionBankPage personal resource scope", () => {
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     expect(await screen.findByText("原有题目")).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("搜索题干、解析、总结、备注..."), { target: { value: "另一个" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索题库" }));
     await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalledTimes(2));
     expect(screen.getByText("原有题目")).toBeInTheDocument();
     expect(screen.getByText("原有题目").closest('[aria-busy="true"]')).not.toBeNull();
@@ -892,7 +920,20 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(await screen.findByText("旧学校函数讲义")).toBeInTheDocument();
     expect(screen.getByText("当前学校月考试卷")).toBeInTheDocument();
 
+    vi.mocked(analyticsService.listQuestionStudentUsage).mockResolvedValue([
+      { id: "usage-new-1", studentName: "学生甲", answeredAt: "2026-09-11T00:00:00Z", scoreRate: 0.75 },
+      { id: "usage-new-2", studentName: "学生乙", answeredAt: "2026-09-11T00:00:12Z", scoreRate: 1 },
+      { id: "usage-old", studentName: "学生丙", answeredAt: "2026-09-10T00:00:00Z", scoreRate: null },
+    ]);
     fireEvent.click(usageButton);
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent("学生甲（75%）");
+    expect(rows[1]).toHaveTextContent("学生乙（100%）");
+    expect(rows[2]).toHaveTextContent("学生丙（已做，未评分）");
+    expect(rows[1].querySelector("details")).not.toHaveAttribute("open");
+    expect(analyticsService.listQuestionStudentUsage).toHaveBeenCalledWith(question.id);
     const lecturePreview = await screen.findByRole("button", { name: "预览讲义“旧学校函数讲义”" });
     fireEvent.click(lecturePreview);
     expect(openPage).toHaveBeenCalledWith("/lectures/lecture-old-school/preview");

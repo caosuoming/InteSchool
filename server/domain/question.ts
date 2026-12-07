@@ -216,7 +216,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
     && !(filter.ownerSubjectSchoolId !== undefined && q.teacherId === filter.teacherId
       && q.schoolId !== filter.ownerSubjectSchoolId)) return false;
   if (filter.keyword) {
-    const kw = filter.keyword.trim().toLowerCase();
+    const keywords = filter.keyword.toLowerCase().split(/\s+/).filter(Boolean);
     const searchFields = filter.searchFields?.length
       ? filter.searchFields
       : ["stem", "analysis", "summary", "remark"] as const;
@@ -230,7 +230,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
       summary: q.summary ?? "",
       remark: remarkText,
     };
-    if (kw && !searchFields.some((field) => fieldText[field].toLowerCase().includes(kw))) {
+    if (!keywords.every((kw) => searchFields.some((field) => fieldText[field].toLowerCase().includes(kw)))) {
       return false;
     }
   }

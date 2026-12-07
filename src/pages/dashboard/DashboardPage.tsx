@@ -50,6 +50,7 @@ interface Stats {
 type DashboardTodoItem = Omit<DashboardTodoInput, "status">;
 
 const todoIcons = {
+  manual: { icon: Calendar, style: "bg-gold-50 text-gold-600" },
   correction: { icon: AlertTriangle, style: "bg-red-50 text-red-600" },
   document: { icon: Clock, style: "bg-amber-50 text-amber-600" },
   courseware: { icon: Presentation, style: "bg-teal-50 text-teal-600" },
@@ -69,18 +70,28 @@ function DashboardTodoRow({
   disabled?: boolean;
 }) {
   const { icon: Icon, style } = todoIcons[todo.type];
+  const content = (
+    <>
+      <div className={cn("w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0", style)}>
+        <Icon className="w-4 h-4" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-sm text-ink-900 truncate">{todo.title}</div>
+        <div className={cn("text-xs text-ink-500", todo.type === "manual" ? "whitespace-pre-wrap break-words" : "truncate")}>{todo.detail}</div>
+        {todo.dueDate && <div className="text-xs text-ink-500 mt-1">截止日期：{todo.dueDate}</div>}
+      </div>
+    </>
+  );
   return (
     <div className="flex items-center gap-2 rounded-md hover:bg-mist transition-colors">
-      <Link to={todo.href} className="flex flex-1 min-w-0 items-center gap-3 p-3 group">
-        <div className={cn("w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0", style)}>
-          <Icon className="w-4 h-4" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-sm text-ink-900 truncate">{todo.title}</div>
-          <div className="text-xs text-ink-500 truncate">{todo.detail}</div>
-        </div>
-        <ArrowRight className="w-4 h-4 text-ink-300 group-hover:text-gold-600 transition-colors flex-shrink-0" />
-      </Link>
+      {todo.type === "manual" ? (
+        <div className="flex flex-1 min-w-0 items-start gap-3 p-3">{content}</div>
+      ) : (
+        <Link to={todo.href} className="flex flex-1 min-w-0 items-center gap-3 p-3 group">
+          {content}
+          <ArrowRight className="w-4 h-4 text-ink-300 group-hover:text-gold-600 transition-colors flex-shrink-0" />
+        </Link>
+      )}
       {onStatusChange && (
         <div className="flex items-center gap-1 flex-shrink-0 pr-2">
           <button type="button" disabled={disabled}
@@ -111,6 +122,9 @@ export default function DashboardPage() {
   const [todoRecords, setTodoRecords] = useState<DashboardTodoRecord[]>([]);
   const [todoRecordsLoading, setTodoRecordsLoading] = useState(true);
   const [savingTodoKey, setSavingTodoKey] = useState<string | null>(null);
+  const [manualTodoOpen, setManualTodoOpen] = useState(false);
+  const [manualTodo, setManualTodo] = useState({ title: "", detail: "", dueDate: "" });
+  const [creatingTodo, setCreatingTodo] = useState(false);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [showAllCancelled, setShowAllCancelled] = useState(false);
   const [draftCoursewares, setDraftCoursewares] = useState<LessonCourseware[]>([]);
@@ -229,6 +243,23 @@ export default function DashboardPage() {
     }
   };
 
+  const createManualTodo = async () => {
+    if (!teacher || creatingTodo || !manualTodo.title.trim()) return;
+    setCreatingTodo(true);
+    try {
+      const record = await dashboardTodoService.createManualTodo(teacher.id, {
+        title: manualTodo.title.trim(), detail: manualTodo.detail.trim(), dueDate: manualTodo.dueDate || undefined,
+      });
+      setTodoRecords((prev) => [record, ...prev]);
+      setManualTodoOpen(false);
+      setManualTodo({ title: "", detail: "", dueDate: "" });
+    } catch {
+      toast.error("添加待办失败");
+    } finally {
+      setCreatingTodo(false);
+    }
+  };
+
   const isGroupLeader = teacher?.roles.includes("prepLeader") || teacher?.roles.includes("subjectLeader");
 
   const subjectOptions = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "政治"];
@@ -331,7 +362,7 @@ export default function DashboardPage() {
     })),
   ];
   const archivedKeys = new Set(todoRecords.map(todoKey));
-  const pendingTodos = activeTodos.filter((todo) => !archivedKeys.has(todoKey(todo)));
+  const pendingTodos = [...todoRecords.filter((todo) => todo.status === "pending"), ...activeTodos.filter((todo) => !archivedKeys.has(todoKey(todo)))];
   const completedTodos = todoRecords.filter((todo) => todo.status === "completed");
   const cancelledTodos = todoRecords.filter((todo) => todo.status === "cancelled");
   const todoCount = pendingTodos.length;
@@ -420,9 +451,14 @@ export default function DashboardPage() {
                 <CardHeader
                   title="待办事项"
                   action={
-                    <span className="tag-red">
-                      {extraTodosLoading || todoRecordsLoading ? "加载中…" : `${todoCount} 项待处理`}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="tag-red">
+                        {extraTodosLoading || todoRecordsLoading ? "加载中…" : `${todoCount} 项待处理`}
+                      </span>
+                      <Button variant="outline" size="sm" disabled={todoRecordsLoading} onClick={() => setManualTodoOpen(true)}>
+                        <Plus className="w-3.5 h-3.5" /> 添加待办
+                      </Button>
+                    </div>
                   }
                 />
                 <div className="space-y-2">
@@ -636,6 +672,31 @@ export default function DashboardPage() {
       )}
 
       {/* 创建备课任务模态框 */}
+      <Modal open={manualTodoOpen} title="添加待办" size="sm"
+        onClose={() => { if (!creatingTodo) setManualTodoOpen(false); }}
+        footer={<>
+          <Button variant="ghost" disabled={creatingTodo} onClick={() => setManualTodoOpen(false)}>取消</Button>
+          <Button variant="gold" loading={creatingTodo} disabled={!manualTodo.title.trim()} onClick={createManualTodo}>保存待办</Button>
+        </>}>
+        <div className="space-y-4">
+          <label className="block text-sm text-ink-700">
+            标题 *
+            <input className="input-base mt-1 w-full" value={manualTodo.title} maxLength={250}
+              onChange={(e) => setManualTodo((prev) => ({ ...prev, title: e.target.value }))} />
+          </label>
+          <label className="block text-sm text-ink-700">
+            内容
+            <textarea className="input-base mt-1 w-full" rows={4} value={manualTodo.detail} maxLength={600}
+              onChange={(e) => setManualTodo((prev) => ({ ...prev, detail: e.target.value }))} />
+          </label>
+          <label className="block text-sm text-ink-700">
+            截止日期
+            <input type="date" className="input-base mt-1 w-full" value={manualTodo.dueDate}
+              onChange={(e) => setManualTodo((prev) => ({ ...prev, dueDate: e.target.value }))} />
+          </label>
+        </div>
+      </Modal>
+
       <Modal
         open={showCreateModal}
         onClose={() => {

@@ -31,6 +31,7 @@ describe("lesson courseware creation helpers", () => {
       analysis: "平方根定义",
       summary: "注意正负根",
       boardImages: ["/board.png"],
+      demonstrations: [{ materialId: "demo", title: "demo.html", remark: "演示", type: "webpage", content: "", fileUrl: "/api/files/demo" }],
       links: [{ id: "link-1", title: "参考", url: "https://example.com" }],
     } as unknown as Question;
 
@@ -44,7 +45,9 @@ describe("lesson courseware creation helpers", () => {
       answer: question.answer,
       analysis: question.analysis,
       summary: question.summary,
+      demonstrations: question.demonstrations,
     });
+    expect(slide.questionSnapshot?.demonstrations?.[0]).not.toBe(question.demonstrations?.[0]);
     expect(slide.relatedQuestionIds).toEqual([]);
   });
 

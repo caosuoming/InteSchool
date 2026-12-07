@@ -41,6 +41,20 @@ function state(questions: Question[]): AppState {
 }
 
 describe("question keyword search", () => {
+  it("requires all whitespace-separated keywords across selected fields", async () => {
+    const questions = [
+      question("both", { stem: "函数 ABC", analysis: "求最值" }),
+      question("one", { stem: "函数 ABC" }),
+      question("same-field", { stem: "求最值的函数 abc" }),
+    ];
+    await runWithState(state(questions), async () => {
+      const result = await questionService.listQuestions({ keyword: "  最值　ABC  " });
+      expect(result.map((item) => item.id)).toEqual(["both", "same-field"]);
+      const restricted = await questionService.listQuestions({ keyword: "ABC 最值", searchFields: ["stem"] });
+      expect(restricted.map((item) => item.id)).toEqual(["same-field"]);
+    });
+  });
+
   it("searches summary when no field is selected", async () => {
     const questions = [
       question("summary-match", { summary: "用配方法求最值" }),

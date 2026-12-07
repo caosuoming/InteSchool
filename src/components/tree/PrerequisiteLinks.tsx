@@ -1,5 +1,6 @@
 import type { Chapter, KnowledgePoint, NodePrerequisite } from "@/types";
 
+import { DirectoryMathName } from "./DirectoryMathName";
 import { prerequisiteName } from "./prerequisite-name";
 
 export function PrerequisiteLinks({
@@ -38,7 +39,7 @@ export function PrerequisiteLinks({
               aria-label={label + " " + name}
               title="点击连接到该节点"
             >
-              {label}：{name}
+              {label}：<DirectoryMathName>{name}</DirectoryMathName>
               {masteryLevels?.[key] && (
                 <span className="ml-1 font-medium">· {masteryLevels[key]}</span>
               )}

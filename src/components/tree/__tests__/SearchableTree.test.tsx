@@ -207,7 +207,6 @@ describe("SearchableTree", () => {
         },
       ],
     };
-    vi.spyOn(window, "prompt").mockReturnValue(" 新增章节 ");
     vi.spyOn(knowledgeService, "listChapters").mockResolvedValue([]);
     const addChapter = vi.spyOn(knowledgeService, "addChapter").mockResolvedValue({
       id: "chapter-new",
@@ -230,6 +229,8 @@ describe("SearchableTree", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "在全部章节下添加新节点" }));
+    fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: " 新增章节 " } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(addChapter).toHaveBeenCalledWith("school-1", null, "新增章节");
@@ -245,7 +246,6 @@ describe("SearchableTree", () => {
         node.id === "chapter-1" ? { ...node, name: "函数基础" } : node,
       ),
     };
-    vi.spyOn(window, "prompt").mockReturnValue("函数基础");
     const renameNode = vi.spyOn(knowledgeService, "renameNode").mockResolvedValue();
     vi.spyOn(knowledgeService, "getChapterTree").mockResolvedValue(nextTree);
     const onDataChange = vi.fn();
@@ -260,6 +260,8 @@ describe("SearchableTree", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "改名：第一章 集合与函数" }));
+    fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "函数基础" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(renameNode).toHaveBeenCalledWith("chapter-1", "chapter", "函数基础");

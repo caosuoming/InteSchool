@@ -11,6 +11,7 @@ import type {
   ClassroomDeviceSnapshot,
   ClassroomDeviceTimeRange,
   ClassroomHomework,
+  ExamPaper,
   HomeworkClassOverviewRecord,
   ClassroomNotice,
   LessonCourseware,
@@ -25,6 +26,7 @@ import { db } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { recordClassroomQuestionProgress, type ClassroomQuestionProgressInput } from "./classroomQuestionProgress.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
+import { attachHomeworkPapers } from "./classroomHomework.js";
 import { classroomHomeworkAnswers } from "./classroomHomeworkAnswers.js";
 
 interface ClassroomCoursewareSession {
@@ -360,6 +362,7 @@ function currentClassroomContent(
       && (item.lifecycleStatus || "active") === "active"
     ))
     .sort((a, b) => new Date(b.publishedAt || b.updatedAt).getTime() - new Date(a.publishedAt || a.updatedAt).getTime());
+  const papers = (db.read("examPapers") || []) as ExamPaper[];
   const allHomeworks = (db.read("classroomHomeworks") as ClassroomHomework[])
     .filter((item) => (
       item.schoolId === device.schoolId
@@ -369,10 +372,11 @@ function currentClassroomContent(
     ))
     .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate)
       || new Date(b.publishAt).getTime() - new Date(a.publishAt).getTime());
-  const homeworks = allHomeworks.filter((item) => (
+  const linkedHomeworks = allHomeworks.map((item) => attachHomeworkPapers(item, papers, classId));
+  const homeworks = linkedHomeworks.filter((item) => (
     item.assignedDate <= today && (item.assignedEndDate || item.assignedDate) >= today
   ));
-  const homeworkHistory = allHomeworks.filter((item) => (item.assignedEndDate || item.assignedDate) < today);
+  const homeworkHistory = linkedHomeworks.filter((item) => (item.assignedEndDate || item.assignedDate) < today);
   const homeworkRecords = ((db.read("homeworkClassOverviewRecords") || []) as HomeworkClassOverviewRecord[])
     .filter((item) => item.schoolId === device.schoolId && item.classId === classId
       && (item.attendanceTaken || Boolean(item.summary?.trim()) || Boolean(item.images?.length)))

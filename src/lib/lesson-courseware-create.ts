@@ -125,6 +125,7 @@ export function createLessonQuestionSlide(question: Question): LessonSlide {
       board: question.board,
       boardImages: question.boardImages ? [...question.boardImages] : [],
       links: question.links?.map((link) => ({ ...link })),
+      demonstrations: question.demonstrations?.map((item) => ({ ...item })),
       explanationVideo: question.explanationVideo ? { ...question.explanationVideo } : null,
     },
     elements,

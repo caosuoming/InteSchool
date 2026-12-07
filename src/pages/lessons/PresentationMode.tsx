@@ -44,6 +44,7 @@ import {
 } from "@/lib/lesson-animation";
 import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
+import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { uploadFile } from "@/services/api";
@@ -2775,7 +2776,8 @@ export function PresentationMode({
                 <CoursewareEmbed courseware={displayedSlide} title={displayedSlide.title} className="h-full min-h-0" backgroundColor={effectivePageBackgroundColor} />
               </div>
             ) : displayedSlide ? (
-              <div data-testid="presentation-slide-page" className="relative h-full w-full">
+              <div data-testid="presentation-slide-page" className="relative flex h-full w-full">
+                <div className="relative min-w-0 flex-1">
                 <LessonSlideCanvas
                   key={displayedSlide.id}
                   elements={regularVisibleSlideElements}
@@ -2801,6 +2803,12 @@ export function PresentationMode({
                   <LessonSlideContent slide={displayedSlide} questionVisibility={questionVisibility} />
                 </LessonSlideCanvas>
                 {questionRevealElements.map(renderQuestionRevealPanel)}
+                </div>
+                {!!displayedSlide.questionSnapshot?.demonstrations?.length && (
+                  <div className="relative z-20 h-full w-[45%] shrink-0 bg-paper p-2">
+                    <QuestionDemonstrations key={displayedSlide.id} items={displayedSlide.questionSnapshot.demonstrations} />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-sm text-ink-300">课件暂无页面</div>

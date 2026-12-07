@@ -21,6 +21,7 @@ interface ScannedPaper {
 
 interface HomeworkAssignment {
   date: string;
+  endDate: string;
   teacherId: string;
   homeworkTitle: string;
   published: boolean;
@@ -46,8 +47,9 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
   );
   for (const record of ((db.read("homeworkAttitudeRecords") || []) as HomeworkAttitudeRecord[])) {
     if (record.schoolId === schoolId && classStudentIds.has(record.studentId)
-      && record.homeworkDate && (record.keywords?.length || record.evaluation?.trim())) {
-      correctedDays.add(`${record.teacherId}: ${record.homeworkDate}`);
+      && (record.keywords?.length || record.evaluation?.trim())) {
+      const date = record.homeworkDate || record.createdAt?.slice(0, 10);
+      if (date) correctedDays.add(`${record.teacherId}: ${date}`);
     }
   }
 
@@ -64,9 +66,10 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
       const assignments = linkedAssignments.get(paperId) || [];
       assignments.push({
         date: homework.assignedDate,
+        endDate: homework.assignedEndDate || homework.assignedDate,
         teacherId: homework.teacherId,
         published: new Date(homework.publishAt).getTime() <= Date.now(),
-        homeworkTitle: homework.title?.trim() || homeworkPlainText(homework.content).trim().split("\n")[0]?.slice(0, 80) || "",
+        homeworkTitle: homework.title?.trim() || homeworkPlainText(homework.content || "").trim().split("\n")[0]?.slice(0, 80) || "",
       });
       linkedAssignments.set(paperId, assignments);
     }
@@ -86,7 +89,11 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
       if (assignments?.length) {
         // Linked papers cannot be unlocked by scans or unrelated records.
         eligible = assignments.filter((item) =>
-          item.published && !!item.date && correctedDays.has(`${item.teacherId}: ${item.date}`));
+          item.published && !!item.date && [...correctedDays].some((key) => {
+            const prefix = `${item.teacherId}: `;
+            const date = key.slice(prefix.length);
+            return key.startsWith(prefix) && date >= item.date && date <= item.endDate;
+          }));
       } else {
         const reviewed = reviewedScans.find((scan) => scan.sheetId === paper.id
           && (scan.studentId ? classStudentIds.has(scan.studentId)

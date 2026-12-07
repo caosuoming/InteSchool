@@ -12,7 +12,7 @@ describe("StudentSectionTabs", () => {
     );
 
     const labels = screen.getAllByRole("link").map((link) => link.textContent?.trim());
-    expect(labels).toEqual(["师生互动", "作业记录", "学生学情", "成绩查询", "档案记录"]);
+    expect(labels).toEqual(["师生互动", "作业记录", "学情追踪", "成绩查询", "档案记录"]);
     expect(screen.getByRole("link", { name: "作业记录" })).toHaveClass("text-gold-600");
   });
 });

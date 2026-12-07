@@ -48,6 +48,20 @@ describe("HomeworkAnswersPanel", () => {
     expect(answer.closest("li")).toHaveStyle({ fontSize: "14px" });
   });
 
+  it("orders papers newest first and exposes selectable scroll speeds", async () => {
+    const user = userEvent.setup();
+    render(<HomeworkAnswersPanel answers={[...answers].reverse()} />);
+    await user.click(screen.getByRole("button", { name: "数学" }));
+    const region = screen.getByRole("region", { name: "作业答案列表" });
+    expect(within(region).getAllByRole("article").map((article) => article.querySelector("h3")?.textContent))
+      .toEqual(["周三数学作业", "周一数学作业"]);
+    const speed = screen.getByRole("combobox", { name: "自动滚动速度" });
+    await user.selectOptions(speed, "45");
+    expect(speed).toHaveValue("45");
+    await user.selectOptions(speed, "0");
+    expect(speed).toHaveValue("0");
+  });
+
   it("provides a useful empty state", () => {
     render(<HomeworkAnswersPanel answers={[]} />);
     expect(screen.getByText("暂无可查看的作业答案")).toBeInTheDocument();

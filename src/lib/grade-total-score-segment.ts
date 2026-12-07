@@ -82,6 +82,7 @@ export interface GradeTotalScoreSegmentReport {
   /** Denominators for the unified track and general standards; separate groups are excluded. */
   unifiedValidTotalCounts: Record<string, number>;
   totalStandardValidCounts: Record<GradeTotalScoreTargetKey, number>;
+  generalStandardStats: Record<GradeTotalScoreTargetKey, { count: number | null; candidates: number }>;
 }
 
 export const DEFAULT_TOTAL_SCORE_SEGMENT_MAX = 700;
@@ -470,15 +471,13 @@ export function buildGradeTotalScoreSegmentReport(
     })),
   ])) as Record<GradeTotalScoreTargetKey, Record<string, number | null>>;
 
-  // Only unified-ranking classes contribute to shared standard aggregates.
-  // Separate-ranking classes retain their own per-class figures, evaluated
-  // against their own thresholds, and are shown under their group standard.
+  // Table totals follow the selected classes, including separate-ranking classes.
+  // Track subtotals and shared-standard statistics retain their unified-ranking scope.
   const unifiedIds = (classIds: string[]) => classIds.filter((id) => unifiedClassIds.has(id));
   const totalIds = (key: GradeTotalScoreAggregateKey) => classes.map((item) => item.classId)
     .filter((id) => options.totalClassIds?.[key]?.includes(id) ?? true);
-  const standardIds = (key: GradeTotalScoreTargetKey) => unifiedIds(totalIds(key));
   const totalStandardValidCounts = Object.fromEntries(TARGET_KEYS.map((key) => [
-    key, standardIds(key).reduce((sum, id) => sum + (totalsByClass.get(id)?.length || 0), 0),
+    key, totalIds(key).reduce((sum, id) => sum + (totalsByClass.get(id)?.length || 0), 0),
   ])) as Record<GradeTotalScoreTargetKey, number>;
   const valuesByColumns = (
     key: GradeTotalScoreTargetKey,
@@ -488,7 +487,7 @@ export function buildGradeTotalScoreSegmentReport(
     column.key,
     column.kind === "class" && column.classId
       ? classValues[column.classId] ?? null
-      : aggregate(column.kind === "total" ? standardIds(key) : column.track ? unifiedIds(column.classIds) : column.classIds),
+      : aggregate(column.kind === "total" ? totalIds(key) : column.track ? unifiedIds(column.classIds) : column.classIds),
   ]));
 
   const targetValues = (key: GradeTotalScoreTargetKey) => {
@@ -543,6 +542,14 @@ export function buildGradeTotalScoreSegmentReport(
     ]));
     return valuesByColumns(key, perClass, (classIds) => sumNumbers(classIds.map((classId) => perClass[classId])));
   };
+  const generalStandardStats = Object.fromEntries(TARGET_KEYS.map((key) => {
+    const ids = unifiedIds(totalIds(key));
+    const threshold = generalStandards[key];
+    const count = sumNumbers(ids.map((id) => threshold === null
+      ? null : (totalsByClass.get(id) || []).filter((total) => total >= threshold).length));
+    const candidates = ids.reduce((sum, id) => sum + (totalsByClass.get(id)?.length || 0), 0);
+    return [key, { count, candidates }];
+  })) as GradeTotalScoreSegmentReport["generalStandardStats"];
   const extraGeneralRows = TARGET_KEYS.filter((key) => generalVisibility[key]
     && (["science", "arts"] as const).some((track) => trackVisibility[track][key]))
     .map((key) => ({
@@ -603,5 +610,6 @@ export function buildGradeTotalScoreSegmentReport(
     validTotalCounts,
     unifiedValidTotalCounts,
     totalStandardValidCounts,
+    generalStandardStats,
   };
 }

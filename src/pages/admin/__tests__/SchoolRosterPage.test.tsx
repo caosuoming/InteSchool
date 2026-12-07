@@ -220,6 +220,27 @@ describe("SchoolRosterPage", () => {
     });
   });
 
+  it("collapses graduated grades and reveals archived students with statistics status", async () => {
+    const archivedGrade = { ...grade, id: "old-grade", name: "2026届高三", gradYear: 2026, status: "graduated" as const };
+    const archivedClass = { ...classes[0], id: "old-class", gradeId: archivedGrade.id, name: "毕业一班", status: "graduated" as const, studentCount: 0 };
+    vi.mocked(classService.listSchoolGrades).mockResolvedValue([archivedGrade, grade]);
+    vi.mocked(classService.listSchoolClasses).mockResolvedValue([archivedClass, ...classes]);
+    vi.mocked(classService.listStudentsBySchool).mockResolvedValue([
+      student,
+      { ...student, id: "old-student", classId: archivedClass.id, name: "毕业学生", status: "graduated", includeInStatistics: false },
+    ]);
+    renderPage();
+    expect(await screen.findByText(student.name)).toBeInTheDocument();
+    expect(screen.getByText("参与统计")).toBeInTheDocument();
+    expect(screen.queryByText(archivedGrade.name)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "已毕业年级 (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: /2026届高三/ }));
+    expect(await screen.findByText("毕业学生")).toBeInTheDocument();
+    expect(screen.getByText("不参与统计").closest("tr")).toHaveClass("bg-amber-50");
+    fireEvent.click(screen.getByRole("button", { name: "已毕业年级 (1)" }));
+    expect(await screen.findByText(student.name)).toBeInTheDocument();
+  });
+
   it("renders classes in a compact ten-column selector", async () => {
     renderPage();
 
