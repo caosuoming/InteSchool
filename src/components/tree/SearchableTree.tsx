@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { DirectoryMathNameDialog } from "./DirectoryMathName";
 import { TreeView } from "./TreeView";
 import type { TreeNode, FilterLogic } from "@/types";
 import { cn } from "@/lib/utils";
@@ -128,6 +129,7 @@ export function SearchableTree({
   const activeEditableSchoolId = editableSchoolId ?? (editable ? currentSchoolId ?? undefined : undefined);
   const [keyword, setKeyword] = useState("");
   const [displayData, setDisplayData] = useState(data);
+  const [nameDialog, setNameDialog] = useState<{ node: TreeNode; rename: boolean } | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const normalizedKeyword = keyword.trim();
 
@@ -177,12 +179,8 @@ export function SearchableTree({
   }, [displayData.type, activeEditableSchoolId]);
 
   const handleAddNode = useCallback(
-    async (parent: TreeNode) => {
+    async (parent: TreeNode, entered: string) => {
       if (!activeEditableSchoolId || editingNodeId) return;
-      const entered = window.prompt(
-        `在「${parent.name}」下添加新节点，请输入名称`,
-      );
-      if (entered === null) return;
       const name = entered.trim();
       if (!name) return;
 
@@ -253,10 +251,8 @@ export function SearchableTree({
   );
 
   const handleRenameNode = useCallback(
-    async (node: TreeNode) => {
+    async (node: TreeNode, entered: string) => {
       if (!activeEditableSchoolId || editingNodeId || node.id === "root") return;
-      const entered = window.prompt("请输入新名称", node.name);
-      if (entered === null) return;
       const name = entered.trim();
       if (!name || name === node.name) return;
 
@@ -284,7 +280,7 @@ export function SearchableTree({
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              void handleAddNode(node);
+              setNameDialog({ node, rename: false });
             }}
             disabled={editingNodeId !== null}
             className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700 disabled:cursor-not-allowed disabled:opacity-40"
@@ -298,7 +294,7 @@ export function SearchableTree({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
-                void handleRenameNode(node);
+                setNameDialog({ node, rename: true });
               }}
               disabled={editingNodeId !== null}
               className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700 disabled:cursor-not-allowed disabled:opacity-40"
@@ -336,6 +332,7 @@ export function SearchableTree({
 
   return (
     <div className={cn("flex flex-col", className)}>
+      {nameDialog && <DirectoryMathNameDialog title={nameDialog.rename ? "节点改名" : "添加新节点"} initialValue={nameDialog.rename ? nameDialog.node.name : ""} onClose={() => setNameDialog(null)} onSave={(name) => { setNameDialog(null); void (nameDialog.rename ? handleRenameNode(nameDialog.node, name) : handleAddNode(nameDialog.node, name)); }} />}
       {showHeader && (
         <div className={cn("px-3 py-2 border-b", accentClass)}>
           <div className="flex items-center justify-between gap-2">
