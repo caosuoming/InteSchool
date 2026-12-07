@@ -5,6 +5,8 @@ import type { Chapter, KnowledgePoint } from "../src/types/index.js";
 import type { DatabaseStore } from "./database.js";
 import type { AppState, SessionUser, TeacherRecord } from "./types.js";
 import { invokeRpc } from "./rpc.js";
+import { initializeTeacherDirectories } from "./domain/knowledge.js";
+import { runWithState } from "./runtime-db.js";
 
 function personalTeacher(): TeacherRecord {
   return {
@@ -61,6 +63,7 @@ describe("personal directory RPC authorization", () => {
       directoryCatalogs: [],
       directoryDonations: [],
     } as AppState;
+    runWithState(appState, () => initializeTeacherDirectories("teacher-1"));
     const store = storeFor(appState);
 
     const initial = await invokeRpc(store, session(), "knowledge", "getChapterTree", [null]) as {
@@ -68,6 +71,7 @@ describe("personal directory RPC authorization", () => {
     };
     expect(initial.children.map((item) => item.name)).toEqual(["原目录"]);
     expect(initial.children[0].id).not.toBe("legacy-chapter");
+    expect(store.saveState).not.toHaveBeenCalled();
 
     await invokeRpc(store, session(), "knowledge", "addChapter", [null, null, "个人新增"]);
     const after = await invokeRpc(store, session(), "knowledge", "getChapterTree", ["school-1"]) as {

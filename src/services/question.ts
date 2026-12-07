@@ -7,6 +7,8 @@ import type {
   Question,
   QuestionAdaptationInput,
   QuestionFilter,
+  QuestionPageCriteria,
+  QuestionPageDirectoryNames,
   QuestionLink,
   QuestionType,
   QuestionRemark,
@@ -45,6 +47,7 @@ export type QuestionSortKey = "usage" | "weakness" | "recommendation" | "newest"
 export interface QuestionPage {
   items: Question[];
   total: number;
+  directoryNames?: QuestionPageDirectoryNames;
 }
 
 export const questionService = {
@@ -62,11 +65,12 @@ export const questionService = {
     page = 1,
     pageSize = 20,
     sortKey: QuestionSortKey = "newest",
+    criteria?: QuestionPageCriteria,
   ): Promise<QuestionPage> {
     const result = await rpcCall(
       "question",
       "listQuestionPage",
-      [filter, page, pageSize, sortKey, null],
+      criteria ? [filter, page, pageSize, sortKey, null, criteria] : [filter, page, pageSize, sortKey, null],
     ) as QuestionPage;
     return {
       ...result,

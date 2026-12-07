@@ -2413,6 +2413,20 @@ export interface ResourceBase {
 export type FilterLogic = "or" | "and";
 export type QuestionSearchField = "stem" | "analysis" | "summary" | "remark";
 
+export interface QuestionPageDirectoryNames {
+  chapter: Record<string, string>;
+  knowledge: Record<string, string>;
+  method: Record<string, string>;
+}
+
+/** Additional use-mode filters/sort keys, computed from already authorized student analytics. */
+export interface QuestionPageCriteria {
+  answeredOnlyIds?: string[];
+  trainingStatus?: "trained" | "untrained";
+  mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
+  weakness?: [string, number][];
+}
+
 export interface QuestionFilter {
   subject?: string;
   /** RPC internal: include the owner's questions from other school identities. */

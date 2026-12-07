@@ -1,3 +1,4 @@
+import { createStateDraft } from "./state-draft.js";
 import type { DuplicateSchedule } from "./domain/scheduledDuplicate.js";
 import { DuplicateScanQueue } from "./duplicate-scan-queue.js";
 import type { AppState, SessionUser, TeacherRecord } from "./types.js";
@@ -87,8 +88,6 @@ const MUTATING_READ_PREFIX_CALLS = new Set([
   "knowledge.listChapters",
   "knowledge.listKnowledgePoints",
   "knowledge.getAliasIds",
-  "knowledge.getChapterTree",
-  "knowledge.getKnowledgeTree",
   "knowledge.listDirectoryCatalogs",
   "settings.listSettings",
   "settings.listClassTypes",
@@ -103,6 +102,7 @@ const PERSONAL_DIRECTORY_SCOPE_ARG_INDEX: Partial<Record<string, number>> = {
   getChapterTree: 0,
   getKnowledgeTree: 0,
   getMethodTree: 0,
+  getErrorReasonTree: 0,
   addChapter: 0,
   addKnowledgePoint: 0,
   addThoughtMethod: 0,
@@ -243,9 +243,9 @@ export function withSerializedState<T>(
     const readSharedState = sharedStateReader(store);
     if (readSharedState) {
       const before = readSharedState();
-      const state = structuredClone(before);
-      const result = await task(state);
-      await store.saveState(before, state, true);
+      const draft = createStateDraft(before);
+      const result = await task(draft.state);
+      await store.saveState(before, draft.finish(), true);
       return result;
     }
 
@@ -521,6 +521,29 @@ function validateEmbeddedIdentity(
   }
 }
 
+// Snapshot identity changes whenever question records change. Mutable test/write
+// snapshots are not cached, so authorization cannot observe stale scope flags.
+type QuestionScopeIndex = Map<string, { subjects: Set<string>; schools: Set<string> }>;
+const questionScopeIndexes = new WeakMap<object, QuestionScopeIndex>();
+
+function questionScopeIndex(questions: AppState["questions"]): QuestionScopeIndex {
+  if (!Array.isArray(questions)) return new Map();
+  const cached = questionScopeIndexes.get(questions);
+  if (cached) return cached;
+  const index: QuestionScopeIndex = new Map();
+  for (const item of questions) {
+    let entry = index.get(item.teacherId);
+    if (!entry) {
+      entry = { subjects: new Set(), schools: new Set() };
+      index.set(item.teacherId, entry);
+    }
+    if (item.subject) entry.subjects.add(item.subject);
+    entry.schools.add(item.schoolId);
+  }
+  if (Object.isFrozen(questions)) questionScopeIndexes.set(questions, index);
+  return index;
+}
+
 function authorize(
   state: AppState,
   session: SessionUser | null,
@@ -541,8 +564,8 @@ function authorize(
     const subject = selectedSubject(teacher);
     const affiliation = teacher.affiliations?.find((item) => item.id === teacher.currentAffiliationId);
     const multipleSubjects = Array.isArray(affiliation?.subjects) && affiliation.subjects.length > 1;
-    const hasOtherSubjectRecords = Array.isArray(state.questions) && state.questions.some((item) =>
-      item.teacherId === teacher.id && item.subject && item.subject !== subject);
+    const scope = questionScopeIndex(state.questions).get(teacher.id);
+    const hasOtherSubjectRecords = !!scope && [...scope.subjects].some((value) => value !== subject);
     // Keep indexed queries available for single-subject teachers without historical cross-subject records.
     const filter = args[0] as Record<string, unknown> || {};
     // Explicit document question references are owned resources, even when their
@@ -550,8 +573,7 @@ function authorize(
     const referencesById = Array.isArray(filter.ids) && filter.ids.length > 0;
     if (!referencesById && subject && (multipleSubjects || hasOtherSubjectRecords)) {
       const hasCrossSchoolResources = filter.teacherId === teacher.id
-        && Array.isArray(state.questions)
-        && state.questions.some((item) => item.teacherId === teacher.id && item.schoolId !== teacher.schoolId);
+        && !!scope && [...scope.schools].some((schoolId) => schoolId !== teacher.schoolId);
       args = [{
         ...filter,
         subject,
