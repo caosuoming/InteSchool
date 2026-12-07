@@ -7,10 +7,10 @@ import { lectureService } from "./lecture.js";
 
 const now = "2026-11-07T00:00:00.000Z";
 
-function question(id: string, chapters: string[], knowledge: string[]): Question {
+function question(id: string, chapters: string[], knowledge: string[], methods?: string[]): Question {
   return {
     id, teacherId: "t", schoolId: "s", type: "short", stem: id, answer: "", analysis: "",
-    chapterIds: chapters, knowledgePointIds: knowledge, difficulty: 2, recommendation: 3,
+    chapterIds: chapters, knowledgePointIds: knowledge, thoughtMethodIds: methods, difficulty: 2, recommendation: 3,
     usageCount: 0, remark: "", isShared: false, createdAt: now, updatedAt: now,
   };
 }
@@ -42,15 +42,15 @@ describe("document list annotation summary", () => {
   it("counts each paper question separately, including unlinked and missing records", async () => {
     const state: AppState = {
       teachers: [], currentTeacherId: null,
-      questions: [question("q1", ["ch"], []), question("q2", [], ["kp"])],
+      questions: [question("q1", ["ch"], [], ["method"]), question("q2", [], ["kp"], [])],
       examPapers: [paper("paper", ["q1", "q2", undefined, "deleted"])],
     };
     await runWithState(state, async () => {
       const [result] = await examPaperService.listPapers();
-      expect(result.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 3, missingKnowledgePointCount: 3 });
-      db.update("questions", (all: Question[]) => all.map((q) => ({ ...q, chapterIds: ["ch"], knowledgePointIds: ["kp"] })));
+      expect(result.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 3, missingKnowledgePointCount: 3, missingThoughtMethodCount: 3 });
+      db.update("questions", (all: Question[]) => all.map((q) => ({ ...q, chapterIds: ["ch"], knowledgePointIds: ["kp"], thoughtMethodIds: ["method"] })));
       const [updated] = await examPaperService.listPapers();
-      expect(updated.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 2, missingKnowledgePointCount: 2 });
+      expect(updated.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 2, missingKnowledgePointCount: 2, missingThoughtMethodCount: 2 });
     });
   });
 
@@ -66,15 +66,15 @@ describe("document list annotation summary", () => {
     ];
     await runWithState({
       teachers: [], currentTeacherId: null,
-      questions: [question("q1", ["ch"], []), question("q2", [], ["kp"])],
+      questions: [question("q1", ["ch"], [], ["method"]), question("q2", [], ["kp"], [])],
       lectures: [nested, blocks],
     }, async () => {
       const results = await lectureService.listLectures();
       expect(results.find((item) => item.id === "nested")?.annotationSummary).toEqual({
-        totalQuestions: 3, missingChapterCount: 2, missingKnowledgePointCount: 2,
+        totalQuestions: 3, missingChapterCount: 2, missingKnowledgePointCount: 2, missingThoughtMethodCount: 2,
       });
       expect(results.find((item) => item.id === "blocks")?.annotationSummary).toEqual({
-        totalQuestions: 1, missingChapterCount: 0, missingKnowledgePointCount: 1,
+        totalQuestions: 1, missingChapterCount: 0, missingKnowledgePointCount: 1, missingThoughtMethodCount: 0,
       });
     });
   });
@@ -87,16 +87,16 @@ describe("document list annotation summary", () => {
     const extractedLecture = { ...lecture("copy", [section("q", "question", "q2")]), isExtractCopy: true, sourceResourceId: originalLecture.id };
     await runWithState({
       teachers: [], currentTeacherId: null,
-      questions: [question("q1", ["ch"], []), question("q2", [], ["kp"])],
+      questions: [question("q1", ["ch"], [], ["method"]), question("q2", [], ["kp"], [])],
       examPapers: [newPaper, originalPaper, oldPaper], lectures: [extractedLecture, originalLecture],
     }, async () => {
       const papers = await examPaperService.listPapers();
       expect(papers.find((item) => item.id === originalPaper.id)?.annotationSummary).toEqual({
-        totalQuestions: 1, missingChapterCount: 0, missingKnowledgePointCount: 1,
+        totalQuestions: 1, missingChapterCount: 0, missingKnowledgePointCount: 1, missingThoughtMethodCount: 0,
       });
       const lectures = await lectureService.listLectures();
       expect(lectures.find((item) => item.id === originalLecture.id)?.annotationSummary).toEqual({
-        totalQuestions: 1, missingChapterCount: 1, missingKnowledgePointCount: 0,
+        totalQuestions: 1, missingChapterCount: 1, missingKnowledgePointCount: 0, missingThoughtMethodCount: 1,
       });
     });
   });

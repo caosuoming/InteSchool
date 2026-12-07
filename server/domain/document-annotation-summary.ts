@@ -20,16 +20,18 @@ function getLectureQuestionIds(lecture: Lecture): (string | undefined)[] {
 
 function countMissing(
   questionIds: (string | undefined)[],
-  questions: Map<string, Pick<Question, "chapterIds" | "knowledgePointIds">>,
+  questions: Map<string, Pick<Question, "chapterIds" | "knowledgePointIds" | "thoughtMethodIds">>,
 ): QuestionAnnotationSummary {
   let missingChapterCount = 0;
   let missingKnowledgePointCount = 0;
+  let missingThoughtMethodCount = 0;
   for (const id of questionIds) {
     const question = id ? questions.get(id) : undefined;
     if (!question?.chapterIds?.length) missingChapterCount++;
     if (!question?.knowledgePointIds?.length) missingKnowledgePointCount++;
+    if (!question?.thoughtMethodIds?.length) missingThoughtMethodCount++;
   }
-  return { totalQuestions: questionIds.length, missingChapterCount, missingKnowledgePointCount };
+  return { totalQuestions: questionIds.length, missingChapterCount, missingKnowledgePointCount, missingThoughtMethodCount };
 }
 
 function questionIndex(): Map<string, Question> {

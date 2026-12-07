@@ -1811,6 +1811,7 @@ export interface QuestionAnnotationSummary {
   totalQuestions: number;
   missingChapterCount: number;
   missingKnowledgePointCount: number;
+  missingThoughtMethodCount: number;
 }
 
 export interface ExamPaper {
