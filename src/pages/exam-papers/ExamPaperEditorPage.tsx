@@ -900,6 +900,22 @@ export default function ExamPaperEditorPage() {
         : flatDisplayQuestions;
     return geographyPaperNumberMap(ordered, geographySubject);
   }, [isStructuredExtract, contentBlocks, paperQuestions, questions, groupOrder, layoutMode, flatDisplayQuestions, geographySubject]);
+  const numberedBatchQuestions = useMemo(() => {
+    const candidates = isStructuredExtract
+      ? contentBlocks.filter((block) => block.type === "question").map((block) => ({
+        displayId: block.id,
+        question: paperQuestions.find((item) => item.id === block.examPaperQuestionId),
+        linkedId: block.questionId,
+      }))
+      : (layoutMode === "grouped"
+        ? getQuestionTypeSections(paperQuestions, questions, groupOrder).flatMap((section) => section.questions)
+        : flatDisplayQuestions).map((question) => ({ displayId: question.id, question, linkedId: question.questionId }));
+    return candidates.map(({ displayId, question, linkedId }, index) => ({
+      id: question?.questionId || linkedId || (question ? `exam-item:${paper?.id || id}:${question.id}` : ""),
+      number: paperDisplayNumbers.get(displayId) ?? index + 1,
+    })).filter((entry) => entry.id);
+  }, [isStructuredExtract, contentBlocks, paperQuestions, questions, groupOrder, layoutMode, flatDisplayQuestions, paperDisplayNumbers, paper?.id, id]);
+  const catalogBatchQuestions = numberedBatchQuestions.filter((entry) => !entry.id.startsWith("exam-item:"));
   // Excel 列号采用预览卷面上的题号顺序，不能直接使用内部 questions 数组顺序。
   const usageQuestions = useMemo(() => {
     const candidates = isStructuredExtract
@@ -1940,12 +1956,12 @@ export default function ExamPaperEditorPage() {
           <DocumentQuestionBatchActions
             layout="horizontal"
             schoolId={schoolId}
-            questionIds={paperQuestions.flatMap((item) => item.questionId ? [item.questionId] : [])}
+            questions={catalogBatchQuestions}
             onUpdated={(updated) => setQuestions((previous) => ({ ...previous, ...Object.fromEntries(updated.map((question) => [question.id, question])) }))}
             markAllButton={<>
               <DocumentQuestionCompletionBatch
                 documentId={paper!.id}
-                questions={paperQuestions.map((item, index) => ({ id: getCompletionQuestionId(item), number: index + 1 }))}
+                questions={numberedBatchQuestions}
                 disabled={audienceStudentIds.length === 0 || paperQuestions.length === 0}
                 buttonClassName="justify-start"
                 onApplied={refreshCompletionRecords}
@@ -2487,7 +2503,7 @@ export default function ExamPaperEditorPage() {
           <div className="rounded-lg border border-ink-200 bg-paper p-3">
             <DocumentQuestionBatchActions
                   schoolId={schoolId}
-                  questionIds={paperQuestions.flatMap((item) => item.questionId ? [item.questionId] : [])}
+                  questions={catalogBatchQuestions}
                     onUpdated={(updated) => setQuestions((previous) => ({ ...previous, ...Object.fromEntries(updated.map((question) => [question.id, question])) }))}
                 />
           </div>

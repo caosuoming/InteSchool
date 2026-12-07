@@ -2689,7 +2689,10 @@ export default function LectureEditorPage() {
               <Card className="p-4">
                 <DocumentQuestionBatchActions
                   schoolId={teacher?.schoolId}
-                  questionIds={lectureQuestionIds}
+                  questions={[...editorLayout.chapters.map(({ chapter, items }) => ({ title: chapter.title || "未命名栏目", items })),
+                    { title: "未归入栏目内容", items: editorLayout.ungrouped }].flatMap(({ title, items }) =>
+                    items.filter(({ section }) => section.type === "question").flatMap(({ section }, index) =>
+                      section.questionId ? [{ id: section.questionId, number: index + 1, label: `${title} · ${section.customLabel || `第 ${index + 1} 题`}` }] : []))}
                   onUpdated={(updated) => setLectureQuestions((previous) => ({ ...previous, ...Object.fromEntries(updated.map((question) => [question.id, question])) }))}
                 />
               </Card>
