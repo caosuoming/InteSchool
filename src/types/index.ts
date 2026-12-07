@@ -3779,8 +3779,14 @@ export interface SchoolResourceBackup {
 }
 
 // ============ 工作台待办状态 ============
-export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture";
+export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture" | "manual";
 export type DashboardTodoStatus = "completed" | "cancelled";
+
+export interface ManualDashboardTodoInput {
+  title: string;
+  detail: string;
+  dueDate?: string;
+}
 
 export interface DashboardTodoInput {
   type: DashboardTodoType;
@@ -3789,9 +3795,11 @@ export interface DashboardTodoInput {
   detail: string;
   href: string;
   status: DashboardTodoStatus;
+  dueDate?: string;
 }
 
-export interface DashboardTodoRecord extends DashboardTodoInput {
+export interface DashboardTodoRecord extends Omit<DashboardTodoInput, "status"> {
+  status: DashboardTodoStatus | "pending";
   id: string;
   teacherId: string;
   updatedAt: string;
