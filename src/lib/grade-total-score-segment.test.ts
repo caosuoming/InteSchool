@@ -137,6 +137,42 @@ describe("buildGradeTotalScoreSegmentReport", () => {
     expect(report.totalStandardValidCounts.firstTier).toBe(2);
   });
 
+  it("includes selected separate-ranking classes in ordinary and custom table totals", () => {
+    const rankSettings = { ...exam.settings, classSubjects: [
+      { classId: "class-1", examSubjects: ["数学"], statisticSubjects: [], separateRankSubjects: ["数学"] },
+      { classId: "class-2", examSubjects: ["数学"], statisticSubjects: ["数学"], separateRankSubjects: [] },
+    ] };
+    const scopedTemplate = {
+      ...template,
+      totalScoreSegmentOptions: {
+        generalThresholds: { highScore1: 80, firstTier: 80, undergraduate: 70 },
+        separateRankThresholds: { '["数学"]': { highScore1: 90, firstTier: 90 } },
+        classTargets: { "class-1": { highScore1: 2 }, "class-2": { highScore1: 5 } },
+        totalClassIds: { segment: ["class-2"], highScore1: ["class-1"],
+          firstTier: ["class-1"], undergraduate: [] },
+        customTotalGeneralThresholds: { math: { highScore1: 80, firstTier: 80, undergraduate: 70 } },
+      },
+    };
+    const report = buildGradeTotalScoreSegmentReport(exam, scopedTemplate, context, classAverageTemplate, rankSettings);
+    const totals = Object.fromEntries(report.summaryRows.map((row) => [row.key, row.values.__total__]));
+    expect(totals).toMatchObject({
+      attendedCount: 2, highScore1Target: 2, highScore1Count: 1,
+      highScore1Status: "未完成（-1）", firstTierCount: 1, firstTierRate: "50.0%",
+      undergraduateCount: null, undergraduateRate: null,
+    });
+    expect(report.rows.find((row) => row.threshold === 80)?.counts.__total__).toBe(1);
+    expect(report.totalStandardValidCounts.firstTier).toBe(2);
+    expect(report.generalStandardStats.highScore1).toEqual({ count: null, candidates: 0 });
+
+    const custom = buildGradeTotalScoreSegmentReport(exam, scopedTemplate, context, classAverageTemplate, rankSettings,
+      { id: "math", name: "数学", subjects: ["数学"], scoreMode: "raw" });
+    const customTotals = Object.fromEntries(custom.summaryRows.map((row) => [row.key, row.values.__total__]));
+    expect(customTotals).toMatchObject({
+      attendedCount: 2, highScore1Count: 2, firstTierCount: 2, firstTierRate: "100.0%",
+      undergraduateCount: null, undergraduateRate: null,
+    });
+  });
+
   it("respects shared class order across tracks when only general standards are visible", () => {
     const thirdClass = {
       ...context.classes[0], id: "class-10", name: "高三(10)班",
@@ -405,10 +441,10 @@ describe("buildGradeTotalScoreSegmentReport", () => {
       "class-2": 1,
       __science_subtotal__: null,
       __arts_subtotal__: null,
-      __total__: null,
+      __total__: 2,
     });
     const firstTier = report.summaryRows.find((row) => row.key === "firstTierCount");
-    expect(firstTier?.values).toMatchObject({ "class-1": 1, "class-2": 1, __total__: null });
+    expect(firstTier?.values).toMatchObject({ "class-1": 1, "class-2": 1, __total__: 2 });
 
     const withoutOverrides = buildGradeTotalScoreSegmentReport(
       separateExam,
@@ -417,7 +453,7 @@ describe("buildGradeTotalScoreSegmentReport", () => {
       classAverageTemplate,
     );
     expect(withoutOverrides.summaryRows.find((row) => row.key === "highScore1Count")?.values)
-      .toMatchObject({ "class-1": 1, "class-2": 1, __total__: null });
+      .toMatchObject({ "class-1": 1, "class-2": 1, __total__: 2 });
     expect(withoutOverrides.separateStandards[0].thresholds.highScore1).toBeNull();
   });
 
@@ -442,7 +478,7 @@ describe("buildGradeTotalScoreSegmentReport", () => {
     expect(main.values["class-1"]).toBe(1); // separate threshold 90: 95 passes, 85 fails
     expect(main.values.__science_subtotal__).toBeNull();
     expect(main.values.__arts_subtotal__).toBe(1);
-    expect(main.values.__total__).toBe(1);
+    expect(main.values.__total__).toBe(2);
     expect(general.values["class-1"]).toBeNull();
     expect(general.values.__total__).toBe(1);
     expect(report.validTotalCounts.__total__).toBe(4);
