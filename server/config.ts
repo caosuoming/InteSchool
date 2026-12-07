@@ -76,7 +76,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     bootstrapAdminPassword: process.env.INTESCHOOL_BOOTSTRAP_ADMIN_PASSWORD || "",
     bootstrapAdminName: process.env.INTESCHOOL_BOOTSTRAP_ADMIN_NAME || "平台管理员",
     bootstrapSchoolId: process.env.INTESCHOOL_BOOTSTRAP_SCHOOL_ID || "sch-1",
-    bootstrapSchoolName: process.env.INTESCHOOL_BOOTSTRAP_SCHOOL_NAME || "InteSchool 初始学校",
+    bootstrapSchoolName: process.env.INTESCHOOL_BOOTSTRAP_SCHOOL_NAME || "研题台初始学校",
     bootstrapSchoolCode: process.env.INTESCHOOL_BOOTSTRAP_SCHOOL_CODE || "INITIAL",
     bootstrapSchoolCity: process.env.INTESCHOOL_BOOTSTRAP_SCHOOL_CITY || "",
     autoApproveApplications: booleanEnv(process.env.INTESCHOOL_AUTO_APPROVE_APPLICATIONS, false),

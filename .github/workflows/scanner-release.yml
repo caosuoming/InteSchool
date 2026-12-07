@@ -43,7 +43,7 @@ jobs:
             gh release create scanner-bridge-latest \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'InteSchool Windows 扫描桥接' \
+              --title '研题台（ItemLab）Windows 扫描桥接' \
               --notes 'Windows x64 扫描桥接安装包。' \
               --latest=false
           fi

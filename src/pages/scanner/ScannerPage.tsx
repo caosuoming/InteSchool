@@ -370,7 +370,7 @@ export default function ScannerPage() {
               {bridgeUnavailable && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3 text-sm text-ink-800">
                   <p className="font-semibold">连接 Windows 扫描客户端</p>
-                  <p>首次使用：下载安装包，在安装程序中勾选“授权 InteSchool 网站使用本机扫描仪”，安装完成后点击“刷新设备”，无需手动输入网址或配置 Node.js。其他学校网址可点击“授权连接本站”并确认。</p>
+                  <p>首次使用：下载安装包，在安装程序中勾选“授权研题台网站使用本机扫描仪”，安装完成后点击“刷新设备”，无需手动输入网址或配置 Node.js。其他学校网址可点击“授权连接本站”并确认。</p>
                   <div className="flex flex-wrap gap-3 items-center">
                     <a className="inline-flex items-center gap-1 text-teal-700 underline font-medium" href="https://github.com/caosuoming/InteSchool/releases/download/scanner-bridge-latest/InteSchool-Scanner-Setup.exe"><Download className="h-4 w-4" />下载 Windows 安装包</a>
                     <a className="inline-flex items-center gap-1 text-teal-700 underline font-medium" href={`inteschool-scanner://connect?origin=${encodeURIComponent(window.location.origin)}`}>授权连接本站</a>
@@ -378,7 +378,7 @@ export default function ScannerPage() {
                   </div>
                   <div className="space-y-2 rounded-md border border-amber-200 bg-white/70 p-3">
                     <p className="font-medium">没有授权菜单或点击后没有弹窗？</p>
-                    <p>先重新下载安装最新版客户端，并在安装程序中勾选本站授权（仅限 InteSchool 官方网站）。也可以右键 InteSchool 托盘图标（可能在「^」中），选择「授权网站」粘贴网址；没有该菜单说明客户端版本较旧。菜单顶部灰色的服务状态仅用于显示，不是授权按钮。</p>
+                    <p>先重新下载安装最新版客户端，并在安装程序中勾选本站授权（仅限研题台官方网站）。也可以右键研题台托盘图标（可能在「^」中），选择「授权网站」粘贴网址；没有该菜单说明客户端版本较旧。菜单顶部灰色的服务状态仅用于显示，不是授权按钮。</p>
                     <div className="flex flex-wrap items-center gap-2">
                       <Button size="sm" variant="outline" onClick={() => void copyScannerOrigin()}>复制本站网址</Button>
                       <code className="break-all text-xs text-ink-700">{window.location.origin}</code>
@@ -386,7 +386,7 @@ export default function ScannerPage() {
                     {pairingHint && <p role="status">{pairingHint}</p>}
                   </div>
                   <p className="text-xs text-ink-600">双击托盘图标打开扫描页面，右键还可查看运行状态和诊断日志。只对可信学校网址授权。扫描仪还需安装厂商驱动；TWAIN 设备可能需要 NAPS2。若已安装仍无法连接，请在浏览器网站权限中允许“本机设备/本地网络访问”。</p>
-                  <p className="text-xs text-ink-600">无法安装桥接时，也可以用系统扫描软件先保存为 PNG/JPEG 图片，然后使用下方答题卡的“导入图片”功能，无须安装 InteSchool 客户端。</p>
+                  <p className="text-xs text-ink-600">无法安装桥接时，也可以用系统扫描软件先保存为 PNG/JPEG 图片，然后使用下方答题卡的“导入图片”功能，无须安装研题台客户端。</p>
                 </div>
               )}
               <Select label="扫描仪" value={deviceId} onChange={(event) => {

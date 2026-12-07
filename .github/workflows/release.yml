@@ -97,7 +97,7 @@ jobs:
             type=raw,value=${{ env.RELEASE_TAG }}
             type=raw,value=latest,enable=${{ !contains(env.RELEASE_TAG, '-') }}
           labels: |
-            org.opencontainers.image.title=InteSchool
+            org.opencontainers.image.title=ItemLab
             org.opencontainers.image.description=教师题库、讲义、试卷和教学资源管理服务
       - name: Publish multi-architecture image
         id: image

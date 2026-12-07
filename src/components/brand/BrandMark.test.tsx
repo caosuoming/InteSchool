@@ -15,6 +15,6 @@ describe("BrandMark", () => {
   it("can expose the product name when used without adjacent brand text", () => {
     render(<BrandMark decorative={false} />);
 
-    expect(screen.getByRole("img", { name: "智题云校" })).toHaveAttribute("src", "/brand-mark.svg");
+    expect(screen.getByRole("img", { name: "研题台" })).toHaveAttribute("src", "/brand-mark.svg");
   });
 });

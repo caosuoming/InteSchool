@@ -39,7 +39,7 @@ export default function SharedChangelogPage() {
             <FileClock className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-ink-950">智题云校更新日志</h1>
+            <h1 className="text-xl font-semibold text-ink-950">研题台更新日志</h1>
             <p className="mt-1 text-sm text-ink-500">平台功能、体验优化与问题修复记录</p>
           </div>
         </div>

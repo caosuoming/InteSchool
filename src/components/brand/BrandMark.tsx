@@ -10,7 +10,7 @@ export function BrandMark({ className, decorative = true, alt, ...props }: Brand
     <img
       src="/brand-mark.svg"
       className={cn("block flex-shrink-0", className)}
-      alt={decorative ? "" : (alt ?? "智题云校")}
+      alt={decorative ? "" : (alt ?? "研题台")}
       aria-hidden={decorative || undefined}
       {...props}
     />

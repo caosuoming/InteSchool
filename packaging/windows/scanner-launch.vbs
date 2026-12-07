@@ -10,7 +10,7 @@ If WScript.Arguments.Count > 0 Then
   ' Protocol arguments come from an untrusted website.
   If Len(originUri) > 600 Or InStr(originUri, quote) > 0 Or InStr(originUri, vbCr) > 0 Or InStr(originUri, vbLf) > 0 Then WScript.Quit 1
   If LCase(Left(originUri, Len("inteschool-scanner://connect?"))) <> "inteschool-scanner://connect?" Then WScript.Quit 1
-  answer = MsgBox("Allow this website to access the local scanner?" & vbCrLf & vbCrLf & originUri & vbCrLf & vbCrLf & "Only approve websites you trust.", vbQuestion + vbYesNo + vbDefaultButton2, "InteSchool Scanner Authorization")
+  answer = MsgBox("Allow this website to access the local scanner?" & vbCrLf & vbCrLf & originUri & vbCrLf & vbCrLf & "Only approve websites you trust.", vbQuestion + vbYesNo + vbDefaultButton2, "ItemLab Scanner Authorization")
   If answer <> vbYes Then WScript.Quit 0
 End If
 command = quote & dir & "\node.exe" & quote & " " & quote & dir & "\scripts\scanner-launcher.mjs" & quote

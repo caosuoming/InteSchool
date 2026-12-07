@@ -37,7 +37,7 @@ describe("offline lesson courseware export", () => {
     const { html, warnings } = await buildOfflineLessonCoursewareHtml(lesson());
 
     expect(warnings).toEqual([]);
-    expect(html).toContain("InteSchool 脱机课件");
+    expect(html).toContain("研题台 · ItemLab 脱机课件");
     expect(html).toContain('id="toggleSidebar"');
     expect(html).toContain('id="fullscreen"');
     expect(html).toContain('id="prev"');

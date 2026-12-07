@@ -9,7 +9,7 @@ const PORT = 17380;
 
 export function createBridge(origin, scanner = createScannerDevices(), options = {}) {
   if (origin !== undefined && (!/^https?:\/\/[^/]+$/.test(origin) || origin === "null")) {
-    throw new Error("请通过 SCANNER_ALLOWED_ORIGIN 指定 InteSchool 网站来源，例如 https://school.example.com");
+    throw new Error("请通过 SCANNER_ALLOWED_ORIGIN 指定研题台网站来源，例如 https://school.example.com");
   }
   let scanning = false;
   return createServer(async (request, response) => {
@@ -64,6 +64,6 @@ export function createBridge(origin, scanner = createScannerDevices(), options =
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const origin = process.env.SCANNER_ALLOWED_ORIGIN || undefined;
   createBridge(origin).listen(PORT, "127.0.0.1", () => {
-    process.stdout.write(`InteSchool scanner bridge running at http://127.0.0.1:${PORT} (origin: ${origin || "paired websites"})\n`);
+    process.stdout.write(`ItemLab scanner bridge running at http://127.0.0.1:${PORT} (origin: ${origin || "paired websites"})\n`);
   });
 }

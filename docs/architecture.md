@@ -1,4 +1,4 @@
-# InteSchool 技术架构
+# 研题台（ItemLab）技术架构
 
 ## 1. 总体架构
 
