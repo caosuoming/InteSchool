@@ -372,6 +372,7 @@ export const serviceParameters = {
   },
   "analytics": {
     "recordClassroomQuestionProgress": ["input", "teacher"],
+    "listQuestionStudentUsage": ["questionId", "teacher"],
     "listAnswerRecordsByQuestion": [
       "questionId",
       "range"
