@@ -370,6 +370,41 @@ describe("grade service", () => {
     });
   });
 
+  it("keeps graduated cohorts available for historical score imports and queries", async () => {
+    const appState = state();
+    for (const item of appState.schoolClasses as any[]) {
+      item.status = "graduated";
+      item.studentCount = 0;
+    }
+    (appState.students as any[])[0].status = "graduated";
+    await runWithState(appState, async () => {
+      expect(await gradeService.listCohorts("school-1")).toEqual([
+        expect.objectContaining({ key: "grad-2026", label: "2026届高三（已毕业）", studentCount: 1 }),
+      ]);
+      const context = await gradeService.getImportContext("school-1", "grad-2026");
+      expect(context.students.map((item) => item.id)).toEqual(["student-1"]);
+      const subjects = ["数学"];
+      const input = {
+        cohortKey: "grad-2026", name: "历史考试", subjects,
+        sourceFileName: "scores.xlsx", sourceSheetName: "成绩",
+        settings: buildDefaultGradeSettings(subjects, context.classes.map((item) => item.id), context.teachers),
+        rows: [{ rowKey: "row-1", sourceRowNumber: 2, sourceName: "旧姓名", sourceStudentNo: "202601",
+          sourceClassName: "高三(1)班", studentId: "student-1", scores: { 数学: 100 } }],
+      };
+      const exam = await gradeService.importExam("school-1", "teacher-1", input);
+      expect(exam.records).toHaveLength(1);
+      const teacher = structuredClone((appState.teachers as unknown as Teacher[])[0]);
+      teacher.role = "school_admin";
+      teacher.affiliations![0].role = "school_admin";
+      const query = await gradeService.getQueryData(teacher);
+      expect(query.exams.find((item) => item.id === exam.id)?.records).toHaveLength(1);
+      await expect(gradeService.importExam("school-1", "teacher-1", {
+        ...input, rows: [{ ...input.rows[0], studentId: undefined,
+          createStudent: { name: "新学生", studentNo: "202602", classId: "class-1" } }],
+      })).rejects.toThrow("不能向已毕业班级新增学生");
+    });
+  });
+
   it("discovers cohorts and imports matched, renamed, and new students", async () => {
     const appState = state();
 

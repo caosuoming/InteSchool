@@ -159,9 +159,9 @@ function compareClassNames(left: SchoolClass, right: SchoolClass): number {
 
 function buildCohorts(schoolId: string): GradeCohort[] {
   const classes = readList<SchoolClass>("schoolClasses")
-    .filter((item) => item.schoolId === schoolId && item.status !== "graduated" && item.status !== "deleted");
+    .filter((item) => item.schoolId === schoolId && item.status !== "deleted");
   const students = readList<Student>("students")
-    .filter((item) => item.schoolId === schoolId && item.status === "active");
+    .filter((item) => item.schoolId === schoolId && (item.status === "active" || item.status === "graduated"));
   const groups = new Map<string, SchoolClass[]>();
 
   classes.forEach((item) => {
@@ -177,13 +177,14 @@ function buildCohorts(schoolId: string): GradeCohort[] {
       const first = sorted[0];
       const classIds = sorted.map((item) => item.id);
       const classIdSet = new Set(classIds);
+      const archivedClassIds = new Set(sorted.filter((item) => item.status === "graduated").map((item) => item.id));
       return {
         key,
-        label: first.gradYear ? `${first.gradYear}届${first.grade}` : first.grade,
+        label: (first.gradYear ? `${first.gradYear}届${first.grade}` : first.grade) + (sorted.every((item) => item.status === "graduated") ? "（已毕业）" : ""),
         grade: first.grade,
         gradYear: first.gradYear,
         classIds,
-        studentCount: students.filter((student) => classIdSet.has(student.classId)).length,
+        studentCount: students.filter((student) => classIdSet.has(student.classId) && (student.status === "active" || archivedClassIds.has(student.classId))).length,
       } satisfies GradeCohort;
     })
     .sort((left, right) => {
@@ -218,8 +219,9 @@ function requireContext(schoolId: string, cohortKey: string): GradeImportContext
   const classes = readList<SchoolClass>("schoolClasses")
     .filter((item) => item.schoolId === schoolId && classIdSet.has(item.id))
     .sort(compareClassNames);
+  const archivedClassIds = new Set(classes.filter((item) => item.status === "graduated").map((item) => item.id));
   const students = readList<Student>("students")
-    .filter((item) => item.schoolId === schoolId && classIdSet.has(item.classId) && item.status === "active")
+    .filter((item) => item.schoolId === schoolId && classIdSet.has(item.classId) && (item.status === "active" || (item.status === "graduated" && archivedClassIds.has(item.classId))))
     .sort((left, right) => left.classId.localeCompare(right.classId) || left.studentNo.localeCompare(right.studentNo));
   const latestExam = readList<GradeExam>("gradeExams")
     .filter((item) => item.schoolId === schoolId && item.cohortKey === cohortKey)
@@ -558,7 +560,7 @@ function buildQueryData(teacher: Teacher): GradeQueryData {
   const accountRole = affiliation?.role || teacher.role;
   const subject = affiliation ? affiliation.subject : teacher.subject;
   const allClasses = readList<SchoolClass>("schoolClasses")
-    .filter((item) => item.schoolId === schoolId && item.status !== "graduated");
+    .filter((item) => item.schoolId === schoolId);
   const classMap = new Map(allClasses.map((item) => [item.id, item]));
   const configuredTeachingClassIds = affiliation
     ? affiliation.teachingClassIds || []
@@ -1072,6 +1074,7 @@ export const gradeService = {
         const create = row.createStudent!;
         const classItem = classMap.get(create.classId);
         if (!classItem) throw new Error(`第 ${sourceRowNumber} 行选择的班级不属于所选年级`);
+        if (classItem.status === "graduated") throw new Error(`第 ${sourceRowNumber} 行不能向已毕业班级新增学生`);
         const studentName = create.name.trim();
         const studentNo = create.studentNo.trim();
         if (!studentName) throw new Error(`第 ${sourceRowNumber} 行的新学生姓名不能为空`);
