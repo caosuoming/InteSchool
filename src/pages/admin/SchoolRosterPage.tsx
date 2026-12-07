@@ -7,6 +7,8 @@ import {
   ArrowRightLeft,
   ArrowUp,
   Download,
+  ChevronDown,
+  ChevronRight,
   FileSpreadsheet,
   GraduationCap,
   Layers,
@@ -213,6 +215,8 @@ export default function SchoolRosterPage() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [recycleBin, setRecycleBin] = useState<SchoolRosterRecycleBin>(EMPTY_RECYCLE_BIN);
   const [selectedGradeId, setSelectedGradeId] = useState("");
+  const [showGraduatedGrades, setShowGraduatedGrades] = useState(false);
+  const [showGraduatedClasses, setShowGraduatedClasses] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -268,7 +272,7 @@ export default function SchoolRosterPage() {
       setClassTypes(nextClassTypes);
       setTeachers(nextTeachers);
       setSelectedGradeId((current) =>
-        nextGrades.some((item) => item.id === current) ? current : nextGrades[0]?.id || "",
+        nextGrades.some((item) => item.id === current) ? current : nextGrades.find((item) => item.status !== "graduated")?.id || "",
       );
     } catch (error) {
       toast.error("班级与学生数据加载失败", error instanceof Error ? error.message : undefined);
@@ -289,16 +293,23 @@ export default function SchoolRosterPage() {
     [classes, selectedGrade],
   );
 
+  const graduatedGrades = grades.filter((item) => item.status === "graduated");
+  const graduatedClasses = gradeClasses.filter((item) => item.status === "graduated");
+  const visibleGradeClasses = useMemo(() => gradeClasses.filter((item) =>
+    selectedGrade?.status === "graduated" || showGraduatedClasses || item.status !== "graduated",
+  ), [gradeClasses, selectedGrade?.status, showGraduatedClasses]);
+
   useEffect(() => {
     setSelectedClassId((current) =>
-      gradeClasses.some((item) => item.id === current) ? current : gradeClasses[0]?.id || "",
+      visibleGradeClasses.some((item) => item.id === current) ? current : visibleGradeClasses[0]?.id || "",
     );
-  }, [gradeClasses]);
+  }, [visibleGradeClasses]);
 
   const selectedClass = gradeClasses.find((item) => item.id === selectedClassId) || null;
   const classStudents = useMemo(
-    () => students.filter((item) => item.classId === selectedClassId && item.status === "active"),
-    [selectedClassId, students],
+    () => students.filter((item) => item.classId === selectedClassId
+      && (item.status === "active" || (selectedClass?.status === "graduated" && item.status === "graduated"))),
+    [selectedClassId, selectedClass?.status, students],
   );
   const suspendedStudents = useMemo(
     () => students.filter((item) => item.status === "suspended"),
@@ -440,6 +451,7 @@ export default function SchoolRosterPage() {
     if (!selectedGrade) return;
     if (!window.confirm(`确定将“${selectedGrade.name}”标记为毕业吗？该年级全部在读学生会正常毕业，班级会统一封存。`)) return;
     const result = await classService.graduateSchoolGrade(selectedGrade.id);
+    setShowGraduatedGrades(true);
     toast.success(`“${result.grade.name}”已毕业`, `封存 ${result.updatedClasses} 个班级、毕业 ${result.graduatedStudents} 名学生`);
     await load();
   });
@@ -867,12 +879,12 @@ export default function SchoolRosterPage() {
               <EmptyState icon={<GraduationCap className="h-7 w-7" />} title="尚未创建年级" description="先创建如“2027届高二”的年级。" />
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {grades.map((item) => {
+                {grades.filter((item) => showGraduatedGrades || item.status !== "graduated").map((item) => {
                   const count = classes.filter((classItem) => classBelongsToGrade(classItem, item)).length;
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setSelectedGradeId(item.id)}
+                      onClick={() => { setSelectedGradeId(item.id); setShowGraduatedClasses(false); }}
                       title={`${item.name} · ${count} 个班级 · ${gradeStatusLabel(item)}`}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
@@ -882,11 +894,22 @@ export default function SchoolRosterPage() {
                       )}
                     >
                       <GraduationCap className="h-3.5 w-3.5 text-gold-600" />
-                      {item.name}
+                      {item.name}{item.status === "graduated" && <span className="text-[10px] text-ink-500">已毕业</span>}
                       <span className="text-[10px] text-ink-400">{count}</span>
                     </button>
                   );
                 })}
+                {graduatedGrades.length > 0 && (
+                  <Button size="sm" variant="outline" aria-expanded={showGraduatedGrades} onClick={() => {
+                    if (showGraduatedGrades && selectedGrade?.status === "graduated") {
+                      setSelectedGradeId(grades.find((item) => item.status !== "graduated")?.id || "");
+                    }
+                    setShowGraduatedGrades(!showGraduatedGrades);
+                  }}>
+                    {showGraduatedGrades ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    已毕业年级 ({graduatedGrades.length})
+                  </Button>
+                )}
               </div>
             )}
 
@@ -897,13 +920,21 @@ export default function SchoolRosterPage() {
                     <div className="text-sm font-semibold text-ink-900">{selectedGrade.name}</div>
                     <div className="mt-0.5 text-xs text-ink-400">选择班级后在下方查看和编辑学生资料</div>
                   </div>
-                  <Badge>{gradeClasses.length} 个班级</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge>{gradeClasses.length} 个班级</Badge>
+                    {selectedGrade.status !== "graduated" && graduatedClasses.length > 0 && (
+                      <Button size="sm" variant="outline" aria-expanded={showGraduatedClasses} onClick={() => setShowGraduatedClasses(!showGraduatedClasses)}>
+                        {showGraduatedClasses ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        已毕业班级 ({graduatedClasses.length})
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 {gradeClasses.length === 0 ? (
                   <EmptyState icon={<Users className="h-7 w-7" />} title="该年级暂无班级" description="可批量填写班级名称，或在导入学生时自动创建。" />
                 ) : (
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-10">
-                    {gradeClasses.map((item) => {
+                    {visibleGradeClasses.map((item) => {
                       const classType = item.classTypeId ? classTypeById.get(item.classTypeId) : undefined;
                       const details = classTeacherDetails.get(item.id);
                       const teacherSummary = details?.subjectTeachers.length
@@ -916,6 +947,9 @@ export default function SchoolRosterPage() {
                         `任课教师：${teacherSummary}`,
                       ].join("\n");
                       const selected = selectedClassId === item.id;
+                      const count = item.status === "graduated"
+                        ? students.filter((student) => student.classId === item.id && student.status === "graduated").length
+                        : item.studentCount;
                       return (
                         <div
                           key={item.id}
@@ -935,7 +969,7 @@ export default function SchoolRosterPage() {
                           >
                             <div className="truncate text-xs font-medium text-ink-900">{item.name}</div>
                             <div className="truncate text-[10px] text-ink-500">
-                              {classType?.name || "未设置班型"} · {item.studentCount} 人
+                              {classType?.name || "未设置班型"} · {count} 人{item.status === "graduated" ? " · 已毕业" : ""}
                             </div>
                           </button>
                           <button
@@ -998,6 +1032,7 @@ export default function SchoolRosterPage() {
                       <th className="px-4 py-2.5 text-left font-medium">选科</th>
                       <th className="px-4 py-2.5 text-left font-medium">年级</th>
                       <th className="px-4 py-2.5 text-left font-medium">类型</th>
+                      <th className="px-4 py-2.5 text-left font-medium">成绩统计</th>
                       <th className="px-4 py-2.5 text-right font-medium">操作</th>
                     </tr>
                   </thead>
@@ -1008,7 +1043,7 @@ export default function SchoolRosterPage() {
                       const subjectIsDifferent = commonSubjectSelection !== null && subjectValue !== commonSubjectSelection;
                       const studentTypeIsDifferent = commonStudentType !== null && studentTypeValue !== commonStudentType;
                       return (
-                        <tr key={item.id} className="hover:bg-mist/60">
+                        <tr key={item.id} className={item.includeInStatistics === false ? "bg-amber-50 hover:bg-amber-100" : "hover:bg-mist/60"}>
                           <td className="px-4 py-3 font-medium text-ink-900">{item.name}</td>
                           <td className="px-4 py-3 font-mono text-xs text-ink-600">{item.studentNo || "—"}</td>
                           <td className="px-4 py-3 font-mono text-xs text-ink-600">{item.yantiNumber || "待确定入学年份"}</td>
@@ -1030,6 +1065,11 @@ export default function SchoolRosterPage() {
                                 {studentTypeLabel(item)}
                               </Badge>
                             </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant={item.includeInStatistics === false ? "amber" : "teal"}>
+                              {item.includeInStatistics === false ? "不参与统计" : "参与统计"}
+                            </Badge>
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1">

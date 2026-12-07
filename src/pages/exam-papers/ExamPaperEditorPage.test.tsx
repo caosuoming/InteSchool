@@ -1037,6 +1037,12 @@ describe("ExamPaperEditorPage preview", () => {
     const details = await screen.findByTestId("exam-question-details-1");
     fireEvent.click(within(details).getByRole("button", { name: "编辑题目属性" }));
     expect(screen.getByRole("heading", { name: "编辑题目属性" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "题目预览" })).toHaveTextContent(question.stem);
+    expect(screen.getByRole("button", { name: "展开答案与解析" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(within(details).getByRole("button", { name: "编辑第 1 题思想方法" }));
+    expect(screen.getByRole("button", { name: "思想方法（0）" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("思想方法目录")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "保存属性" }));
     await waitFor(() => expect(mocks.updateQuestion).toHaveBeenCalledWith(question.id, expect.objectContaining({
       type: "single",

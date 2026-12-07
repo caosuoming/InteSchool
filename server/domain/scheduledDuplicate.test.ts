@@ -80,6 +80,33 @@ describe("scheduled duplicate scan", () => {
     });
   });
 
+  it("shows original dated student attempts on a question added from scheduled same-question search", async () => {
+    const data = state([question("mine", "求解方程 x² + 3x + 2 = 0"), question("other", "求解方程 x² + 3x + 2 = 0", "other")]);
+    data.students = [
+      { id: "student", name: "学生甲", classId: "class", schoolId: "school" },
+      { id: "outside", name: "外校学生", classId: "outside", schoolId: "outside" },
+    ];
+    data.answerRecords = [
+      { ...record("older", "other"), score: "done", answeredAt: "2026-11-17T00:00:00.000Z" },
+      { ...record("r", "other"), earnedScore: 3, maxScore: 4, score: "partial" },
+      { ...record("private", "other"), studentId: "outside" },
+    ];
+    await runWithState(data, async () => {
+      const task = await makeTask("student");
+      expect(await scheduledDuplicateService.runSchedule("teacher", task.id)).toBe(1);
+      const [candidate] = await scheduledDuplicateService.listCandidates("teacher");
+      await scheduledDuplicateService.resolveCandidate("teacher", candidate.id, "add");
+      const copy = (data.questions as Question[]).find((q) => q.id !== "mine" && q.id !== "other")!;
+      const teacher = data.teachers[0];
+      expect(await analyticsService.listQuestionStudentUsage(copy.id, teacher)).toEqual([
+        { id: "r", studentName: "学生甲", answeredAt: "2026-11-18T00:00:00.000Z", scoreRate: 0.75 },
+        { id: "older", studentName: "学生甲", answeredAt: "2026-11-17T00:00:00.000Z", scoreRate: null },
+      ]);
+      expect((data.answerRecords as AnswerRecord[]).map((item) => item.questionId)).toEqual(["other", "other", "other"]);
+      await expect(analyticsService.listQuestionStudentUsage("other", teacher)).rejects.toThrow("无权访问");
+    });
+  });
+
   it("recognizes an exam-only item without overwriting student scores", async () => {
     const data = state([question("mine", "已知 x = 2，求 x² 的值")]);
     data.examPapers = [{ id: "paper", teacherId: "other", schoolId: "school", chapterIds: [],

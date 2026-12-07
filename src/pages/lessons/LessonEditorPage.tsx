@@ -66,6 +66,7 @@ import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { getCoursewareEditorUrl, getCoursewareFileUrl } from "@/lib/courseware-online";
 import { downloadOfflineLessonCourseware } from "@/lib/lesson-courseware-offline";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
+import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
 import { LessonEditorInspector } from "@/components/lessons/LessonEditorInspector";
 import { QuickEditModal } from "@/components/question/QuickEditModal";
@@ -1873,6 +1874,12 @@ export function LessonEditorPage() {
                       onExtractInlineImage={extractContentImage}
                     />
                   </LessonSlideCanvas>
+                )}
+
+                {!!currentSlide.questionSnapshot?.demonstrations?.length && (
+                  <div className="mt-3 h-80">
+                    <QuestionDemonstrations key={currentSlide.id} items={currentSlide.questionSnapshot.demonstrations} />
+                  </div>
                 )}
 
                 <div className="mt-4 flex items-center justify-between">

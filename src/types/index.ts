@@ -1649,6 +1649,16 @@ export interface QuestionLink {
   url: string;
 }
 
+export interface QuestionDemonstration {
+  materialId: string;
+  title: string;
+  remark: string;
+  type: MaterialType;
+  fileUrl?: string;
+  fileName?: string;
+  content: string;
+}
+
 export interface QuestionVideoReference {
   materialId: string;
   title: string;
@@ -1688,6 +1698,7 @@ export interface Question {
   boardImages?: string[];
   /** 课堂中可直接调用的相关链接。 */
   links?: QuestionLink[];
+  demonstrations?: QuestionDemonstration[];
   /** 关联到素材库中的讲解视频。 */
   explanationVideo?: QuestionVideoReference | null;
   listeningAudios?: QuestionAudioReference[];
@@ -2698,6 +2709,13 @@ export interface AnswerRecord {
   answeredAt: string;
 }
 
+export interface QuestionStudentUsage {
+  id: string;
+  studentName: string;
+  answeredAt: string;
+  scoreRate: number | null;
+}
+
 // ============ AI 拆解类型 ============
 
 export type DuplicateQuestionFieldChoice = "existing" | "incoming" | "both";
@@ -3203,6 +3221,7 @@ export interface LessonSlide {
     board?: string;
     boardImages?: string[];
     links?: QuestionLink[];
+    demonstrations?: QuestionDemonstration[];
     explanationVideo?: QuestionVideoReference | null;
   };
   /** 知识块内容（type=knowledge时） */
@@ -3416,7 +3435,7 @@ export interface ClassroomHomework {
   /** 与本次作业合并布置的试卷 ID。 */
   examPaperIds?: string[];
   /** 服务器按班级过滤后的试卷展示信息。 */
-  linkedPapers?: { id: string; title: string; originalFileUrl?: string }[];
+  linkedPapers?: { id: string; title: string; originalFileUrl?: string; questions?: Pick<ExamPaperQuestion, "id" | "stem" | "options">[] }[];
   classIds: string[];
   /** 作业展示开始日期，格式为 YYYY-MM-DD。 */
   assignedDate: string;
@@ -3787,8 +3806,14 @@ export interface SchoolResourceBackup {
 }
 
 // ============ 工作台待办状态 ============
-export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture";
+export type DashboardTodoType = "correction" | "document" | "courseware" | "scan" | "lecture" | "manual";
 export type DashboardTodoStatus = "completed" | "cancelled";
+
+export interface ManualDashboardTodoInput {
+  title: string;
+  detail: string;
+  dueDate?: string;
+}
 
 export interface DashboardTodoInput {
   type: DashboardTodoType;
@@ -3797,9 +3822,11 @@ export interface DashboardTodoInput {
   detail: string;
   href: string;
   status: DashboardTodoStatus;
+  dueDate?: string;
 }
 
-export interface DashboardTodoRecord extends DashboardTodoInput {
+export interface DashboardTodoRecord extends Omit<DashboardTodoInput, "status"> {
+  status: DashboardTodoStatus | "pending";
   id: string;
   teacherId: string;
   updatedAt: string;

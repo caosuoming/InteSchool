@@ -8,6 +8,8 @@ import { useAuthStore } from "@/stores/auth";
 import { classService } from "@/services/class";
 import { settingsService } from "@/services/settings";
 import { knowledgeService } from "@/services/knowledge";
+import { homeworkRecordService } from "@/services/homeworkRecord";
+import { LearningTrackingPanel } from "./LearningTrackingPanel";
 import { questionService } from "@/services/question";
 import { analyticsService, type KnowledgeMastery, type StudentAnswerDetail, type DateRange } from "@/services/analytics";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -17,7 +19,7 @@ import { ResizableSplitPane } from "@/components/layout/ResizableSplitPane";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
-import type { SchoolClass, PersonalClass, Student, AnyClass, ClassTypeCategory, Chapter, KnowledgePoint, NodePrerequisite, Question } from "@/types";
+import type { SchoolClass, PersonalClass, Student, AnyClass, ClassTypeCategory, Chapter, KnowledgePoint, NodePrerequisite, Question, HomeworkKnowledgeRecord } from "@/types";
 import { cn } from "@/lib/utils";
 import { findClassTypeByReference } from "@/lib/class-type";
 import {
@@ -115,6 +117,10 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   const [selection, setSelection] = useState<Selection | null>(null);
 
   const [mastery, setMastery] = useState<KnowledgeMastery[]>([]);
+  const [trackingStudentIds, setTrackingStudentIds] = useState<string[]>([]);
+  const [trackingHomework, setTrackingHomework] = useState<HomeworkKnowledgeRecord[]>([]);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingIncomplete, setTrackingIncomplete] = useState(false);
   const [answerDetails, setAnswerDetails] = useState<StudentAnswerDetail[]>([]);
   const [allQuestions, setAllQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(false);
@@ -287,6 +293,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   // 选中班级或学生时加载数据
   useEffect(() => {
     if (!selection) return;
+    let cancelled = false;
     const load = async () => {
       setLoading(true);
       let studentIds: string[] = [];
@@ -300,10 +307,13 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
           studentIds = loaded.map((s) => s.id);
         }
       }
+      if (cancelled) return;
+      setTrackingStudentIds(studentIds);
       const [m, d] = await Promise.all([
         analyticsService.getKnowledgeMastery(studentIds, schoolId, dateRange),
         analyticsService.getStudentAnswerDetails(studentIds, dateRange),
       ]);
+      if (cancelled) return;
       setMastery(m);
       setAnswerDetails(d);
 
@@ -314,12 +324,14 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
           analyticsService.getSameGradeTypeAverage(selection.classId, schoolId, dateRange),
           analyticsService.getPrevGradeBestClass(selection.classId, schoolId, dateRange),
         ]);
+        if (cancelled) return;
         setSameGradeTypeAvg(avg);
         setPrevBestClass(prev);
         setClassAvgMastery([]);
       } else {
         // 个别学生模式：班级平均
         const avg = await analyticsService.getClassAverageMastery(selection.classId, schoolId, dateRange);
+        if (cancelled) return;
         setClassAvgMastery(avg);
         setSameGradeTypeAvg([]);
         setPrevBestClass(null);
@@ -328,7 +340,35 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       setLoading(false);
     };
     load();
+    return () => { cancelled = true; };
   }, [selection, schoolId, studentsByClass, dateRange]);
+
+  const trackingOpen = activeDirectory !== null;
+  useEffect(() => {
+    if (!trackingOpen) return;
+    let cancelled = false;
+    setTrackingHomework([]);
+    setTrackingLoading(true);
+    setTrackingIncomplete(false);
+    const load = async () => {
+      const records: HomeworkKnowledgeRecord[] = [];
+      let incomplete = false;
+      for (let i = 0; i < trackingStudentIds.length && !cancelled; i += 8) {
+        const batch = await Promise.allSettled(trackingStudentIds.slice(i, i + 8).map((id) => homeworkRecordService.listByStudent(id)));
+        for (const result of batch) {
+          if (result.status === "fulfilled") records.push(...result.value);
+          else incomplete = true;
+        }
+      }
+      if (!cancelled) {
+        setTrackingHomework(records);
+        setTrackingIncomplete(incomplete);
+        setTrackingLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [trackingOpen, trackingStudentIds]);
 
   // 统计概览
   const overview = useMemo(() => {
@@ -496,7 +536,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     <div>
       {!embedded && (
         <PageHeader
-          title="学生学情"
+          title="学情追踪"
           description="点击班级或学生查看各知识点训练与掌握情况、做题记录"
           icon={<BarChart3 className="w-5 h-5" />}
         />
@@ -1061,11 +1101,28 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       </ResizableSplitPane>
 
       <StudentDirectoryQuestionsModal
-        directory={activeDirectory}
+        directory={loading ? null : activeDirectory}
         placement={activeDirectoryPlacement}
         answeredDetails={filteredAnswerDetails}
         unansweredQuestions={unansweredQuestions}
         loadingQuestions={loadingQuestions}
+        tracking={!loading && activeDirectory && (
+          <LearningTrackingPanel
+            directory={loading ? null : activeDirectory}
+            chapters={chapters}
+            knowledgePoints={knowledgePoints}
+            questions={allQuestions}
+            answers={answerDetails}
+            homework={trackingHomework}
+            range={dateRange}
+            loading={trackingLoading || loadingQuestions}
+            incomplete={trackingIncomplete}
+            onNavigate={(directory) => {
+              setMasteryView(directory.view);
+              setActiveDirectory(directory);
+            }}
+          />
+        )}
         onPlacementChange={changeActiveDirectoryPlacement}
         onClose={() => setActiveDirectory(null)}
       />

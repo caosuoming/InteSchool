@@ -6,6 +6,32 @@ import { DatabaseStore } from "./database.js";
 import type { AppState, TeacherRecord } from "./types.js";
 
 describe("subject-filtered indexed question pages", () => {
+  it("matches every keyword literally across selected fields before pagination", async () => {
+    const sql = new PGlite();
+    try {
+      await sql.exec("CREATE TABLE app_records (collection text, id text, school_id text, owner_id text, data_json jsonb, created_at timestamptz)");
+      for (const [id, stem, analysis] of [
+        ["both", "函数 ABC", "求最值"],
+        ["one", "函数 ABC", ""],
+        ["same-field", "求最值的函数 abc", ""],
+        ["literal", "函数 100%", "求最值"],
+      ]) {
+        await sql.query("INSERT INTO app_records VALUES ('questions', $1, 'school-a', 'teacher-1', $2::jsonb, now())",
+          [id, JSON.stringify({ id, stem, analysis })]);
+      }
+      const store = Object.assign(Object.create(DatabaseStore.prototype), { sql }) as DatabaseStore;
+      const filter = { keyword: " 最值　ABC " };
+      expect((await store.searchQuestions(filter)).map((item) => item.id).sort()).toEqual(["both", "same-field"]);
+      const page = await store.searchQuestionPage(filter, 1, 1, "newest", "teacher-1");
+      expect(page.total).toBe(2);
+      expect(page.items).toHaveLength(1);
+      expect((await store.searchQuestions({ ...filter, searchFields: ["stem"] })).map((item) => item.id)).toEqual(["same-field"]);
+      expect((await store.searchQuestions({ keyword: "最值 %" })).map((item) => item.id)).toEqual(["literal"]);
+    } finally {
+      await sql.close();
+    }
+  });
+
   it("preserves explicit subjects and legacy affiliation inheritance", async () => {
     const sql = new PGlite();
     try {

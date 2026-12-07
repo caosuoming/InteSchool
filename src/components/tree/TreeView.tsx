@@ -8,6 +8,7 @@ import {
   Circle,
 } from "lucide-react";
 import type { TreeNode } from "@/types";
+import { DirectoryMathName } from "./DirectoryMathName";
 import { cn } from "@/lib/utils";
 
 interface TreeViewProps {
@@ -322,7 +323,7 @@ export function TreeView({
             )}
             title={node.name}
           >
-            {node.name}
+            <DirectoryMathName>{node.name}</DirectoryMathName>
           </span>
 
           {showCount && !isRoot && (

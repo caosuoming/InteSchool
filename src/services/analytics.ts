@@ -1,6 +1,6 @@
 import { rpcCall } from "./api";
 
-import type { AnswerRecord, AnswerScore, AnswerSource, Question, Student, TreeNode } from "@/types";
+import type { AnswerRecord, AnswerScore, AnswerSource, Question, QuestionStudentUsage, Student, TreeNode } from "@/types";
 
 export interface KnowledgeMastery {
   knowledgePointId: string;
@@ -51,6 +51,10 @@ export function inferScore(record: AnswerRecord): AnswerScore {
 }
 
 export const analyticsService = {
+  async listQuestionStudentUsage(questionId: string): Promise<QuestionStudentUsage[]> {
+    return rpcCall("analytics", "listQuestionStudentUsage", [questionId]);
+  },
+
   async listAnswerRecordsByQuestion(questionId: string, range?: DateRange): Promise<AnswerRecord[]> {
     return rpcCall("analytics", "listAnswerRecordsByQuestion", [questionId, range]) as any;
   },
