@@ -142,6 +142,7 @@ export const serviceParameters = {
     ]
   },
   "dashboardTodo": {
+    "createManualTodo": ["teacherId", "input"],
     "listTodoRecords": ["teacherId"],
     "setTodoStatus": ["teacherId", "input"]
   },

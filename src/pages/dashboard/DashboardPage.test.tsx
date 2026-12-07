@@ -30,11 +30,12 @@ vi.mock("@/services/prep", () => ({ prepService: { listTasks: vi.fn(async () => 
 vi.mock("@/services/lessonCourseware", () => ({ lessonCoursewareService: { listCoursewares: vi.fn() } }));
 vi.mock("@/services/examPaper", () => ({ examPaperService: { listPapers: vi.fn() } }));
 vi.mock("@/services/scanner", () => ({ scannerService: { listPages: vi.fn() } }));
-vi.mock("@/services/dashboardTodo", () => ({ dashboardTodoService: { listTodoRecords: vi.fn(), setTodoStatus: vi.fn() } }));
+vi.mock("@/services/dashboardTodo", () => ({ dashboardTodoService: { listTodoRecords: vi.fn(), setTodoStatus: vi.fn(), createManualTodo: vi.fn() } }));
 
 beforeEach(() => {
   vi.mocked(dashboardTodoService.listTodoRecords).mockReset().mockResolvedValue([]);
   vi.mocked(dashboardTodoService.setTodoStatus).mockReset();
+  vi.mocked(dashboardTodoService.createManualTodo).mockReset();
   vi.mocked(aiService.getDashboardDocumentSummary).mockReset().mockResolvedValue({ weekly: 0, recognized: [] });
   vi.mocked(lessonCoursewareService.listCoursewares).mockReset().mockResolvedValue([]);
   vi.mocked(examPaperService.listPapers).mockReset().mockResolvedValue([]);
@@ -72,6 +73,38 @@ describe("DashboardPage pending work", () => {
 });
 
 describe("DashboardPage todo status", () => {
+  it("adds a personal todo with content and due date, then completes it", async () => {
+    const user = userEvent.setup();
+    const record = {
+      id: "teacher1:manual:1", teacherId: "teacher1", type: "manual" as const,
+      resourceId: "1", title: "准备材料", detail: "整理讲义", href: "",
+      dueDate: "2026-12-15", status: "pending" as const, updatedAt: "2026-12-07T00:00:00Z",
+    };
+    vi.mocked(dashboardTodoService.createManualTodo).mockResolvedValue(record);
+    vi.mocked(dashboardTodoService.setTodoStatus).mockResolvedValue({ ...record, status: "completed" });
+    const view = render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    await screen.findByText("0 项待处理");
+    await user.click(screen.getByRole("button", { name: "添加待办" }));
+    expect(screen.getByRole("button", { name: "保存待办" })).toBeDisabled();
+    await user.type(screen.getByLabelText("标题 *"), record.title);
+    await user.type(screen.getByLabelText("内容"), record.detail);
+    await user.type(screen.getByLabelText("截止日期"), record.dueDate);
+    await user.click(screen.getByRole("button", { name: "保存待办" }));
+    expect(await screen.findByText("1 项待处理")).toBeInTheDocument();
+    expect(dashboardTodoService.createManualTodo).toHaveBeenCalledWith("teacher1", {
+      title: record.title, detail: record.detail, dueDate: record.dueDate,
+    });
+    expect(screen.getByText("整理讲义")).toBeInTheDocument();
+    expect(screen.getByText("截止日期：2026-12-15")).toBeInTheDocument();
+    view.unmount();
+    vi.mocked(dashboardTodoService.listTodoRecords).mockResolvedValue([record]);
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "将准备材料标记为已完成" }));
+    expect(await screen.findByText("0 项待处理")).toBeInTheDocument();
+    expect(screen.getByText("准备材料")).toBeInTheDocument();
+    expect(screen.getByText("截止日期：2026-12-15")).toBeInTheDocument();
+  });
+
   it("moves a pending task to completed and keeps it after reloading", async () => {
     const user = userEvent.setup();
     vi.mocked(aiService.getDashboardDocumentSummary).mockResolvedValue({ weekly: 0, recognized: [{
