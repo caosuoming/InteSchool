@@ -56,6 +56,7 @@ import { QuestionStudentUsage } from "./QuestionStudentUsage";
 const QuestionDetail = lazy(() => import("@/components/question/QuestionDetail"));
 const QuestionEditor = lazy(() => import("@/components/question/QuestionEditor"));
 const QuestionAdaptationModal = lazy(() => import("@/components/question/QuestionAdaptationModal"));
+const QuestionDemonstrationsModal = lazy(() => import("@/components/question/QuestionDemonstrationsModal"));
 const QuestionLinksModal = lazy(() => import("@/components/question/QuestionLinksModal"));
 const QuestionVideoModal = lazy(() => import("@/components/question/QuestionVideoModal"));
 const RelatedQuestionsModal = lazy(() => import("@/components/question/RelatedQuestionsModal"));
@@ -304,6 +305,7 @@ export default function QuestionBankPage({
   const [shareQuestion, setShareQuestion] = useState<Question | null>(null);
 
   const [adaptingQuestion, setAdaptingQuestion] = useState<Question | null>(null);
+  const [demonstrationQuestion, setDemonstrationQuestion] = useState<Question | null>(null);
   const [linksQuestion, setLinksQuestion] = useState<Question | null>(null);
   const [videoQuestion, setVideoQuestion] = useState<Question | null>(null);
 
@@ -1568,6 +1570,7 @@ export default function QuestionBankPage({
                   onShare={setShareQuestion}
                   onAdapt={setAdaptingQuestion}
                   onInsertLinks={setLinksQuestion}
+                  onInsertDemonstrations={setDemonstrationQuestion}
                   onExplanationVideo={setVideoQuestion}
                   onDelete={handleDeleteQuestion}
                   onShowRelated={(type, value, title, desc) =>
@@ -1666,6 +1669,20 @@ export default function QuestionBankPage({
           loadQuestions();
         }}
       />
+      </Suspense>}
+
+      {demonstrationQuestion && <Suspense fallback={null}>
+        <QuestionDemonstrationsModal
+          question={demonstrationQuestion}
+          teacherId={teacher?.id}
+          schoolId={teacher?.schoolId}
+          onClose={() => setDemonstrationQuestion(null)}
+          onSaved={(updated) => {
+            setDemonstrationQuestion(null);
+            setDetailQuestion((current) => current?.id === updated.id ? updated : current);
+            loadQuestions();
+          }}
+        />
       </Suspense>}
 
       {Boolean(linksQuestion) && <Suspense fallback={null}>
@@ -2174,7 +2191,7 @@ function QuestionRow({
   usageResourcesLoaded, usageResourcesLoading, onLoadUsageResources,
   onView, onEdit, onAddToBasket, onQuickAddToDefault, onRemoveFromDefault, isInDefaultBasket,
   onShowUsageDetail, onNavigateToLecture,
-  onQuickEdit, onShare, onAdapt, onInsertLinks, onExplanationVideo, onDelete, onShowRelated,
+  onQuickEdit, onShare, onAdapt, onInsertLinks, onInsertDemonstrations, onExplanationVideo, onDelete, onShowRelated,
   onDownload, onReplace, onUpdateStudentAnswer,
   tagOrder,
   hiddenTags,
@@ -2227,6 +2244,7 @@ function QuestionRow({
   onShare: (q: Question) => void;
   onAdapt: (q: Question) => void;
   onInsertLinks: (q: Question) => void;
+  onInsertDemonstrations: (q: Question) => void;
   onExplanationVideo: (q: Question) => void;
   onDelete: (q: Question) => void;
   onShowRelated: (type: "chapter" | "knowledge" | "keyword", value: string, title: string, desc?: string) => void;
@@ -2791,6 +2809,17 @@ function QuestionRow({
             )
           )}
 
+          {!!question.demonstrations?.length && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
+              <span className="font-medium">演示：</span>
+              {question.demonstrations.map((item) => (
+                <span key={item.materialId} className="rounded border border-ink-100 bg-mist/40 px-2 py-1" title={item.title}>
+                  {item.remark || item.title}
+                </span>
+              ))}
+            </div>
+          )}
+
           {/* 底部操作菜单 */}
           <div className="mt-3 pt-2 border-t border-ink-50">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2865,6 +2894,13 @@ function QuestionRow({
                     icon: <WandSparkles className="w-3.5 h-3.5" />,
                     variant: "gold",
                     onClick: () => onAdapt(question),
+                  },
+                  {
+                    key: "demonstrations",
+                    label: "插入演示",
+                    icon: <FileText className="w-3.5 h-3.5" />,
+                    variant: "ghost",
+                    onClick: () => onInsertDemonstrations(question),
                   },
                   {
                     key: "links",

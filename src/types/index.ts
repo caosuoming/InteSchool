@@ -1645,6 +1645,16 @@ export interface QuestionLink {
   url: string;
 }
 
+export interface QuestionDemonstration {
+  materialId: string;
+  title: string;
+  remark: string;
+  type: MaterialType;
+  fileUrl?: string;
+  fileName?: string;
+  content: string;
+}
+
 export interface QuestionVideoReference {
   materialId: string;
   title: string;
@@ -1684,6 +1694,7 @@ export interface Question {
   boardImages?: string[];
   /** 课堂中可直接调用的相关链接。 */
   links?: QuestionLink[];
+  demonstrations?: QuestionDemonstration[];
   /** 关联到素材库中的讲解视频。 */
   explanationVideo?: QuestionVideoReference | null;
   listeningAudios?: QuestionAudioReference[];
@@ -3202,6 +3213,7 @@ export interface LessonSlide {
     board?: string;
     boardImages?: string[];
     links?: QuestionLink[];
+    demonstrations?: QuestionDemonstration[];
     explanationVideo?: QuestionVideoReference | null;
   };
   /** 知识块内容（type=knowledge时） */
