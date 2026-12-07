@@ -494,7 +494,6 @@ describe("KnowledgeTreePage", () => {
       .mockResolvedValueOnce(initialTree)
       .mockReturnValueOnce(refreshPromise);
     vi.mocked(knowledgeService.renameNode).mockResolvedValue();
-    vi.spyOn(window, "prompt").mockReturnValue("选中章节（新）");
 
     render(
       <MemoryRouter>
@@ -510,6 +509,8 @@ describe("KnowledgeTreePage", () => {
     expect(screen.getByRole("button", { name: "添加节点到「选中章节」" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "改名" }));
+    fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "选中章节（新）" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => {
       expect(knowledgeService.renameNode).toHaveBeenCalledWith(
         "chapter-selected",
@@ -606,7 +607,6 @@ describe("KnowledgeTreePage", () => {
   });
 
   it("renames the active chapter catalog and root label", async () => {
-    vi.spyOn(window, "prompt").mockReturnValue("人教A版");
 
     render(
       <MemoryRouter>
@@ -615,6 +615,8 @@ describe("KnowledgeTreePage", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "目录改名" }));
+    fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "人教A版" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(knowledgeService.renameDirectoryCatalog).toHaveBeenCalledWith(
@@ -626,7 +628,6 @@ describe("KnowledgeTreePage", () => {
   });
 
   it("creates another chapter catalog and activates it", async () => {
-    vi.spyOn(window, "prompt").mockReturnValue("苏教版");
 
     render(
       <MemoryRouter>
@@ -635,6 +636,8 @@ describe("KnowledgeTreePage", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "新建目录" }));
+    fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "苏教版" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(knowledgeService.createDirectoryCatalog).toHaveBeenCalledWith(

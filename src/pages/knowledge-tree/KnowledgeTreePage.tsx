@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { Input } from "@/components/ui/Input";
+import { DirectoryMathName, DirectoryMathNameInput, DirectoryMathNameDialog } from "@/components/tree/DirectoryMathName";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -87,6 +87,7 @@ export default function KnowledgeTreePage() {
   const [addToBasketFor, setAddToBasketFor] = useState<Question | null>(null);
   const [search, setSearch] = useState("");
   const [addNodeOpen, setAddNodeOpen] = useState(false);
+  const [nameDialog, setNameDialog] = useState<{ title: string; initialValue: string; save: (name: string) => void } | null>(null);
   const [newNodeName, setNewNodeName] = useState("");
   const [parentNode, setParentNode] = useState<TreeNode | null>(null);
   const [moveToOpen, setMoveToOpen] = useState(false);
@@ -426,9 +427,13 @@ export default function KnowledgeTreePage() {
     return result;
   };
 
-  const handleRename = async () => {
+  const handleRename = () => {
     if (!selectedNode || !teacher) return;
-    const newName = window.prompt("请输入新名称", selectedNode.name);
+    setNameDialog({ title: "节点改名", initialValue: selectedNode.name, save: (newName) => void renameSelectedNode(newName) });
+  };
+
+  const renameSelectedNode = async (newName: string) => {
+    if (!selectedNode || !teacher) return;
     if (newName === null || !newName.trim() || newName.trim() === selectedNode.name) return;
     try {
       if (selectedNode.id === "root") {
@@ -559,10 +564,14 @@ export default function KnowledgeTreePage() {
     }
   };
 
-  const handleCreateCatalog = async () => {
+  const handleCreateCatalog = () => {
     if (!teacher) return;
     const defaultName = kind === "chapter" ? "新章节课目录" : kind === "knowledge" ? "新知识点目录" : kind === "method" ? "新思想方法目录" : "新错因字典";
-    const name = window.prompt("请输入新目录名称", defaultName);
+    setNameDialog({ title: "新建目录", initialValue: defaultName, save: (name) => void createCatalog(name) });
+  };
+
+  const createCatalog = async (name: string) => {
+    if (!teacher) return;
     if (name === null || !name.trim()) return;
     try {
       await knowledgeService.createDirectoryCatalog(teacher.id, kind, name.trim());
@@ -575,12 +584,19 @@ export default function KnowledgeTreePage() {
     }
   };
 
-  const handleRenameActiveCatalog = async () => {
+  const handleRenameActiveCatalog = () => {
     if (!teacher) return;
     const active = catalogs.find((catalog) => catalog.isActive) || catalogs[0];
     if (!active) return;
     const currentName = active.rootName || active.name;
-    const name = window.prompt("请输入新目录名称", currentName);
+    setNameDialog({ title: "目录改名", initialValue: currentName, save: (name) => void renameActiveCatalog(name) });
+  };
+
+  const renameActiveCatalog = async (name: string) => {
+    if (!teacher) return;
+    const active = catalogs.find((catalog) => catalog.isActive) || catalogs[0];
+    if (!active) return;
+    const currentName = active.rootName || active.name;
     if (name === null || !name.trim() || name.trim() === currentName) return;
     try {
       await knowledgeService.renameDirectoryCatalog(teacher.id, active.id, name.trim());
@@ -944,7 +960,7 @@ export default function KnowledgeTreePage() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 添加节点
-                {activeAddParent ? `到「${activeAddParent.name}」` : ""}
+                {activeAddParent ? <>到「<DirectoryMathName>{activeAddParent.name}</DirectoryMathName>」</> : ""}
               </Button>
             </div>
           </Card>
@@ -972,7 +988,7 @@ export default function KnowledgeTreePage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-2">
-                      <h2 className="font-serif text-xl font-bold text-ink-900">{selectedNode.name}</h2>
+                      <h2 className="font-serif text-xl font-bold text-ink-900"><DirectoryMathName>{selectedNode.name}</DirectoryMathName></h2>
                       <Badge variant="ink">
                         {selectedNode.id === "root"
                           ? "目录"
@@ -1146,7 +1162,7 @@ export default function KnowledgeTreePage() {
                           ) : (
                             <FileText className="w-3 h-3 text-teal-400" />
                           )}
-                          <span className="text-ink-700">{c.name}</span>
+                          <span className="text-ink-700"><DirectoryMathName>{c.name}</DirectoryMathName></span>
                           <span className="text-ink-400 font-mono">{c.count}</span>
                         </button>
                       ))}
@@ -1226,7 +1242,7 @@ export default function KnowledgeTreePage() {
                     { type: prerequisiteType, id: item.id },
                   ])}
                 >
-                  {item.name}
+                  <DirectoryMathName>{item.name}</DirectoryMathName>
                 </button>
               ))}
           </div>
@@ -1261,6 +1277,8 @@ export default function KnowledgeTreePage() {
         </div>
       </Modal>
 
+      {nameDialog && <DirectoryMathNameDialog title={nameDialog.title} initialValue={nameDialog.initialValue} onClose={() => setNameDialog(null)} onSave={(name) => { setNameDialog(null); nameDialog.save(name); }} />}
+
       {/* 添加节点 */}
       <Modal
         open={addNodeOpen}
@@ -1278,12 +1296,10 @@ export default function KnowledgeTreePage() {
           </>
         }
       >
-        <Input
-          label="节点名称"
+        <DirectoryMathNameInput
           placeholder={kind === "chapter" ? "如：1.1 集合的概念" : "如：子集与真子集"}
           value={newNodeName}
-          onChange={(e) => setNewNodeName(e.target.value)}
-          autoFocus
+          onChange={setNewNodeName}
         />
       </Modal>
 
@@ -1309,7 +1325,7 @@ export default function KnowledgeTreePage() {
               <div className="flex items-center gap-2">
                 <GitMerge className="w-3.5 h-3.5 text-gold-600" />
                 <span className="text-ink-500">合并到</span>
-                <span className="font-medium text-ink-900 truncate">{node.name}</span>
+                <span className="font-medium text-ink-900 truncate"><DirectoryMathName>{node.name}</DirectoryMathName></span>
                 <span className="ml-auto text-xs text-ink-400">{node.count} 道题</span>
               </div>
             </button>
@@ -1352,7 +1368,7 @@ export default function KnowledgeTreePage() {
                   ) : (
                     <FileText className="w-3.5 h-3.5 text-teal-400" />
                   )}
-                  <span className="text-ink-700 truncate">{path.join(" / ")}</span>
+                  <span className="text-ink-700 truncate"><DirectoryMathName>{path.join(" / ")}</DirectoryMathName></span>
                 </div>
               </button>
             ));
