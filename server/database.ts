@@ -1,3 +1,4 @@
+import { assignYantiNumbers } from "./lib/yanti-number.js";
 import { migrateMathCoursewareMaterials } from "./lib/math-courseware-migration.js";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -24,7 +25,7 @@ import { resourceSubject } from "./lib/resource-subject.js";
 
 export const COLLECTIONS = [
   "schools", "teachers", "applications", "schoolClasses", "personalClasses",
-  "schoolGrades", "classTypeCategories", "students", "chapters", "knowledgePoints", "thoughtMethods", "errorReasons",
+  "schoolGrades", "classTypeCategories", "students", "yantiNumberRegistry", "chapters", "knowledgePoints", "thoughtMethods", "errorReasons",
   "directoryCatalogs", "directoryDonations", "directoryNodeAssociations",
   "schoolChapters", "schoolKnowledgePoints", "questions",
   "lectures", "lectureColumnTemplates", "examPapers", "coursewares", "materials", "resourceFolders", "baskets", "documents",
@@ -198,7 +199,8 @@ export class DatabaseStore {
       await store.ensureBootstrapAdmin();
       const beforeMigration = store.loadState();
       const nextState = structuredClone(beforeMigration);
-      if (migrateMathCoursewareMaterials(nextState) > 0) {
+      const migratedMaterials = migrateMathCoursewareMaterials(nextState);
+      if (assignYantiNumbers(nextState) || migratedMaterials > 0) {
         await store.saveState(beforeMigration, nextState);
       }
       return store;
@@ -801,6 +803,7 @@ export class DatabaseStore {
   }
 
   async saveState(_before: AppState, after: AppState, adoptAfter = false): Promise<void> {
+    assignYantiNumbers(after);
     const now = new Date().toISOString();
     const nextRecordJsonCache = new Map<CollectionName, Map<string, string>>();
     await this.sql.transaction(async (client) => {

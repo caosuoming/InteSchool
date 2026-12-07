@@ -994,6 +994,7 @@ export default function SchoolRosterPage() {
                     <tr>
                       <th className="px-4 py-2.5 text-left font-medium">姓名</th>
                       <th className="px-4 py-2.5 text-left font-medium">学号</th>
+                      <th className="px-4 py-2.5 text-left font-medium">研题号</th>
                       <th className="px-4 py-2.5 text-left font-medium">选科</th>
                       <th className="px-4 py-2.5 text-left font-medium">年级</th>
                       <th className="px-4 py-2.5 text-left font-medium">类型</th>
@@ -1010,6 +1011,7 @@ export default function SchoolRosterPage() {
                         <tr key={item.id} className="hover:bg-mist/60">
                           <td className="px-4 py-3 font-medium text-ink-900">{item.name}</td>
                           <td className="px-4 py-3 font-mono text-xs text-ink-600">{item.studentNo || "—"}</td>
+                          <td className="px-4 py-3 font-mono text-xs text-ink-600">{item.yantiNumber || "—"}</td>
                           <td className="px-4 py-3 text-ink-600">
                             <span
                               title={subjectIsDifferent ? "与本班多数学生的选科不同" : undefined}
