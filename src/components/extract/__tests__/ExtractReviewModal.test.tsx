@@ -199,7 +199,7 @@ describe("ExtractReviewModal", () => {
     await user.type(screen.getByLabelText("文档信息"), "新增开头");
     await user.click(screen.getByRole("button", { name: "在第4块后添加空白区域" }));
     await user.type(screen.getByLabelText("文档信息"), "新增末尾");
-    await user.click(screen.getAllByRole("button", { name: "删除", exact: true })[3]);
+    await user.click(screen.getAllByRole("button", { name: "删除" })[3]);
     expect(screen.queryByText("待删除")).not.toBeInTheDocument();
     expect(screen.getAllByLabelText("调整区域属性")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "在第4块后添加空白区域" })).toBeInTheDocument();
@@ -218,7 +218,7 @@ describe("ExtractReviewModal", () => {
       grade="高一" schoolYear="2026-2027" semester="上学期"
       initialBlocks={[{ id: "block-info", type: "documentInfo", content: "原文", order: 0, status: "new" }]}
     />);
-    await user.click(screen.getByRole("button", { name: "删除", exact: true }));
+    await user.click(screen.getByRole("button", { name: "删除" }));
     expect(screen.getByText("暂无文档块")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "在开头添加空白区域" }));
     expect(screen.getByLabelText("文档信息")).toHaveValue("");
