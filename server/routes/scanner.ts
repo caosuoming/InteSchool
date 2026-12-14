@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,6 +22,7 @@ interface ScannerPageRecord {
   sheetType: "paper" | "lecture";
   sheetId: string;
   fileId: string;
+  contentHash?: string;
   qrPayload: string | null;
   verified: boolean;
   studentId: string | null;
@@ -160,11 +161,13 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
     const filename = `${id}${extension}`;
     const path = join(config.uploadsDir, filename);
     const tmp = `${path}.uploading`;
+    let contentHash: string;
     try {
       await pipeline(part.file, createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
       if (part.file.truncated) throw new Error("扫描件超过上传大小限制");
       const data = await readFile(tmp);
       if (!data.length || data.length > 25 * 1024 * 1024 || signatureMime(data) !== part.mimetype) throw new Error("扫描图像无效或超过 25 MB");
+      contentHash = createHash("sha256").update(data).digest("hex");
       await rename(tmp, path);
     } catch (error) {
       await rm(tmp, { force: true });
@@ -177,7 +180,7 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
     };
     const record: ScannerPageRecord = {
       id: randomUUID(), schoolId: teacher.schoolId, teacherId: teacher.id,
-      sheetId: input.sheetId, sheetType: input.sheetType, fileId: id,
+      sheetId: input.sheetId, sheetType: input.sheetType, fileId: id, contentHash,
       qrPayload: input.qrPayload ?? null, verified: false,
       studentId: null, status: "pending", reviewedAt: null, reviewedBy: null, createdAt: file.createdAt,
     };

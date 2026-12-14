@@ -29,6 +29,7 @@ export interface ScannerPageRecord {
   sheetType: "paper" | "lecture";
   sheetId: string;
   fileId: string;
+  contentHash?: string;
   qrPayload: string | null;
   verified: boolean;
   studentId: string | null;
