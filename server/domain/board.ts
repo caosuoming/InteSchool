@@ -121,6 +121,8 @@ function normalizeNodes(raw: BoardNode[], rootNodeId: string): BoardNode[] {
         freeScale: Number.isFinite(node.freeScale) ? Math.max(0.4, Math.min(3, node.freeScale!)) : 1,
         ...(Number.isFinite(node.freeWidth) ? { freeWidth: Math.max(80, Math.min(960, node.freeWidth!)) } : {}),
         ...(Number.isFinite(node.freeHeight) ? { freeHeight: Math.max(60, Math.min(640, node.freeHeight!)) } : {}),
+        ...(Number.isFinite(node.freeContentOffsetX) ? { freeContentOffsetX: node.freeContentOffsetX } : {}),
+        ...(Number.isFinite(node.freeContentOffsetY) ? { freeContentOffsetY: node.freeContentOffsetY } : {}),
         ...(node.freeQuestion && typeof node.freeQuestion.stem === "string" && typeof node.freeQuestion.type === "string" ? { freeQuestion: {
           type: node.freeQuestion.type, stem: safeFreeQuestionContent(node.freeQuestion.stem),
           answer: safeFreeQuestionContent(node.freeQuestion.answer), analysis: safeFreeQuestionContent(node.freeQuestion.analysis),
