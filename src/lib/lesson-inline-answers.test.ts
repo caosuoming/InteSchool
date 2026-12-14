@@ -64,3 +64,22 @@ describe("document answers with image and Word math runs", () => {
       .toEqual({ stem: "正确的是（    ）。", answer: "C" });
   });
 });
+
+describe("issue 1707: split Word answer formatting", () => {
+  it("extracts formatted and full-width choice letters", () => {
+    expect(extractParenthesizedChoiceAnswer('则 $1-\\cos 2\\alpha=$（ <i class="math-variable">D</i> ）', "single"))
+      .toEqual({ stem: '则 $1-\\cos 2\\alpha=$（    ）', answer: "D" });
+    expect(extractParenthesizedChoiceAnswer("则值为（&nbsp;Ａ&nbsp;）", "single"))
+      .toEqual({ stem: "则值为（    ）", answer: "A" });
+  });
+  it("extracts a choice in a complete equation without breaking LaTeX", () => {
+    expect(extractParenthesizedChoiceAnswer(String.raw`则 $\tan\theta=\left(\quad\mathrm{A}\quad\right)$`, "single"))
+      .toEqual({ stem: String.raw`则 $\tan\theta=\left(\quad \right)$`, answer: "A" });
+    expect(extractParenthesizedChoiceAnswer(String.raw`已知 $f(A)$`, "single").answer).toBeUndefined();
+  });
+  it("extracts plain numeric answers between separate underline runs", () => {
+    expect(extractUnderlinedAnswers("计算：$x= $____ 1 ____。"))
+      .toEqual({ content: "计算：$x= $____。", answers: ["1"] });
+    expect(extractUnderlinedAnswers("分别填写 ____ 和 ____。").answers).toEqual([]);
+  });
+});

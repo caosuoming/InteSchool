@@ -3549,3 +3549,23 @@ describe("issue 1619: math answers and explanations in the same paragraph", () =
     expect(blocks[2].summary).toBe("注意边界。");
   });
 });
+
+describe("issue 1707: answers embedded in mathematics stems", () => {
+  it("extracts choice and numeric fill answers even when only analysis follows", () => {
+    const source = String.raw`一、单项选择题
+5. 若 $3\sin(\pi-\alpha)-4\cos\alpha=0$，则 $1-\cos2\alpha=$（ <i class="math-variable">D</i> ）
+A. 7 B. 18 C. 27 D. 32
+解析：由已知条件计算。
+6. 则 $\tan\theta=\left(\quad\mathrm{A}\quad\right)$
+A. 1 B. 2 C. 3 D. 4
+解析：化简可得。
+二、填空题
+13. 计算：$\frac{1}{1}=$____ 1 ____。
+解析：原式等于 1。`;
+    const questions = parseDocumentBlocks(source, { ...config, subject: "数学" }).filter((block) => block.type === "question");
+    expect(questions.map((block) => block.answer)).toEqual(["D", "A", "1"]);
+    expect(questions[0].content).not.toContain('>D<');
+    expect(questions[1].content).not.toContain('mathrm{A}');
+    expect(questions[2].content).toContain("____。");
+  });
+});
