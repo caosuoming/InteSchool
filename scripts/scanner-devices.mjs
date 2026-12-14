@@ -34,8 +34,11 @@ export function execScanner(command, args, timeout = 240_000) {
 function pngOrJpeg(bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
-  if (bytes.subarray(0, 2).toString() === "BM") return "image/bmp";
   throw new Error("扫描仪返回了无法识别的图像格式");
+}
+
+function isCamera(name) {
+  return /\b(?:camera|webcam)\b|摄像头|相机/i.test(name);
 }
 
 function findNaps2() {
@@ -50,25 +53,32 @@ export function createScannerDevices({ platform = process.platform, execute = ex
     const devices = [];
     const errors = [];
     if (windows) {
-      try {
-        const result = await execute("powershell.exe", ["-NoProfile", "-Sta", "-File", SCRIPT, "-Action", "List"]);
-        const parsed = JSON.parse(result.replace(/^\uFEFF/, "").trim());
-        for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
-          if (item?.id && item?.name) devices.push({ id: `wia:${item.id}`, name: item.name, driver: "WIA", duplex: false });
-        }
-      } catch (error) { errors.push(`WIA: ${error.message}`); }
-      for (const driver of ["twain"]) {
+      // Each driver has its own deadline. A hung WIA driver must not prevent
+      // TWAIN discovery or exceed the browser's 20-second request timeout.
+      const [wia, twain] = await Promise.allSettled([
+        execute("powershell.exe", ["-NoProfile", "-Sta", "-File", SCRIPT, "-Action", "List"], 12_000),
+        execute(naps2, ["--listdevices", "--driver", "twain"], 15_000),
+      ]);
+      if (wia.status === "fulfilled") {
         try {
-          const names = await execute(naps2, ["--listdevices", "--driver", driver], 15_000);
-          for (const name of names.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)) {
-            devices.push({ id: `${driver}:${name}`, name, driver: "TWAIN (NAPS2)", duplex: true });
+          const parsed = JSON.parse(wia.value.replace(/^\uFEFF/, "").trim());
+          for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
+            if (item?.id && item?.name && !isCamera(item.name)) devices.push({ id: `wia:${item.id}`, name: item.name, driver: "WIA", duplex: false });
           }
-        } catch (error) {
-          const message = /ENOENT/i.test(error.message)
-            ? "未找到 NAPS2.Console.exe；如扫描仪仅提供 TWAIN 驱动，请安装 NAPS2 和设备厂商驱动"
-            : error.message;
-          errors.push(`TWAIN: ${message}`);
+          if (!devices.length) errors.push("WIA: 未发现扫描仪");
+        } catch (error) { errors.push(`WIA: ${error.message}`); }
+      } else { errors.push(`WIA: ${wia.reason.message}`); }
+      if (twain.status === "fulfilled") {
+        const names = [...new Set(twain.value.split(/\r?\n/).map((line) => line.trim()).filter((name) => name && !isCamera(name)))];
+        for (const name of names) {
+          devices.push({ id: `twain:${name}`, name, driver: "TWAIN (NAPS2)", duplex: true });
         }
+        if (!names.length) errors.push("TWAIN: 未发现扫描仪，请在 NAPS2 中检查 TWAIN 驱动");
+      } else {
+        const message = /ENOENT/i.test(twain.reason.message)
+          ? "未找到 NAPS2.Console.exe；如扫描仪仅提供 TWAIN 驱动，请安装 NAPS2 和设备厂商驱动"
+          : twain.reason.message;
+        errors.push(`TWAIN: ${message}`);
       }
     } else {
       try {
@@ -109,7 +119,7 @@ export function createScannerDevices({ platform = process.platform, execute = ex
           if ((await readdir(dir)).length === 0) throw error;
         }
       }
-      const paths = (await readdir(dir)).filter((name) => /^page-\d+\.(?:png|jpg|jpeg)$/i.test(name)).sort();
+      const paths = (await readdir(dir)).filter((name) => /^page-\d+\.(?:png|jpg|jpeg)$/i.test(name)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
       if (!paths.length) throw new Error("扫描完成但没有获取到图像，请检查进纸器、设备纸源和驱动");
       if (paths.length > MAX_PAGES) throw new Error("单批最多扫描 40 页");
       let bytes = 0;

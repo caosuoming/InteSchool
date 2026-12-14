@@ -106,7 +106,7 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:", "https://www.geogebra.org"],
         fontSrc: ["'self'", "data:", "https://www.geogebra.org"],
-        connectSrc: ["'self'", "https://www.geogebra.org"],
+        connectSrc: ["'self'", "https://www.geogebra.org", "http://127.0.0.1:17380"],
         workerSrc: ["'self'", "blob:", "https://www.geogebra.org"],
         frameSrc: ["'self'", "https://view.officeapps.live.com"],
         objectSrc: ["'none'"],
