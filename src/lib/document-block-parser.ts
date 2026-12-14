@@ -435,6 +435,9 @@ function isCompactImageHeading(text: string): boolean {
 }
 
 
+// Numbered labels and bracketed markers may be attached directly to the title.
+const mathPropositionPointHeadingPattern = /^(?:[【［[]\s*)?(?:(?:高频|核心|重点|常考|高考|典型|易错)\s*)?命题点(?:(?:\s*(?:第\s*)?[（(]?\s*(?:[\d０-９]{1,3}|[零〇一二三四五六七八九十百两]{1,4})[）)]?)[^。！？；;]*|(?:突破|梳理|归纳|精讲|分析|解读|训练|总结|探究|回顾|扫描|预测)?(?:$|[】］\]][^。！？；;]*$|(?:\s+|\s*[:：、.．]\s*)[^。！？；;]+$))$/;
+
 function isProjectHeading(text: string, config: DocumentParseConfig): boolean {
   const categorizedKeywords = categorizedQuestionFieldKeywords(config);
   const structuredFieldPattern = keywordPattern([
@@ -458,6 +461,8 @@ function isProjectHeading(text: string, config: DocumentParseConfig): boolean {
     .map((keyword) => normalizeStructuralText(keyword).trim())
     .filter(Boolean);
   if (keywords.includes(normalized)) return true;
+  if (keywords.includes("命题点") && config.subject?.trim() === "数学"
+    && mathPropositionPointHeadingPattern.test(normalized)) return true;
   const descriptiveLabels = keywords.filter((keyword) => descriptiveProjectHeadingLabels.includes(keyword));
   if (descriptiveLabels.length && new RegExp(
     "^(?:" + descriptiveLabels.map(flexibleLiteralSource).join("|") + ")(?:\\s*[:：、]\\s*|\\s+)(?![。！？；;])[^。！？；;]{1,60}$",
