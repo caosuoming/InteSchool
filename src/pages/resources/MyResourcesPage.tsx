@@ -1,3 +1,4 @@
+import { DocumentAnnotationSummaryActions } from "@/components/resources/DocumentAnnotationSummaryActions";
 import { QuestionAnnotationSummary } from "@/components/resources/QuestionAnnotationSummary";
 import { openPage } from "@/lib/navigation";
 import { lazy, Suspense, useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -4145,6 +4146,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       description={documentDescription(mainLecture)}
                       studentProgress={studentProgressDescription(mainLecture)}
                       annotationSummary={mainLecture.annotationSummary}
+                          annotationActions={<DocumentAnnotationSummaryActions resource={mainLecture} kind="lecture" schoolId={schoolId} onUpdated={() => void refreshResourceViews()} />}
                       titleIcon={item.originalFileUrl ? (
                         <DocumentFormatIcon
                           fileType={item.originalFileType}
@@ -4276,6 +4278,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                         description={documentDescription(copy)}
                         studentProgress={studentProgressDescription(copy)}
                         annotationSummary={copy.annotationSummary}
+                          annotationActions={<DocumentAnnotationSummaryActions resource={copy} kind="examPaper" schoolId={schoolId} onUpdated={() => void refreshResourceViews()} />}
                         titleActions={hasCompletedLesson("examPaper", copy.id)
                           || hasCompletedLesson("examPaper", item.id)
                           ? <Badge variant="green">已上课</Badge>
@@ -4333,6 +4336,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                           description={documentDescription(item)}
                           studentProgress={studentProgressDescription(item)}
                           annotationSummary={item.annotationSummary}
+                          annotationActions={<DocumentAnnotationSummaryActions resource={item} kind="examPaper" schoolId={schoolId} onUpdated={() => void refreshResourceViews()} />}
                           titleIcon={item.originalFileUrl ? (
                             <DocumentFormatIcon
                               fileType={item.originalFileType}
@@ -5553,6 +5557,7 @@ interface ResourceCardProps {
   description?: string;
   studentProgress?: string;
   annotationSummary?: ExamPaper["annotationSummary"];
+  annotationActions?: React.ReactNode;
   remark?: string;
   meta: { label: string; value: string }[];
   content?: string;
@@ -5591,7 +5596,7 @@ interface ResourceCardProps {
   additionalActions?: ConfigurableResourceAction[];
 }
 
-export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, annotationSummary, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
+export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, annotationSummary, annotationActions, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -5837,7 +5842,7 @@ export function ResourceCard({ title, cover, titleIcon, titleActions, primaryAct
               )}
             </div>
             {annotationSummary && (
-              <div className="mb-1"><QuestionAnnotationSummary summary={annotationSummary} /></div>
+              <div className="mb-1">{annotationActions || <QuestionAnnotationSummary summary={annotationSummary} />}</div>
             )}
             {chapterNames && chapterNames.length > 0 && (
               <div data-testid="resource-card-chapters" className="mb-1 text-xs text-ink-600" title={chapterNames.join("、")}>
