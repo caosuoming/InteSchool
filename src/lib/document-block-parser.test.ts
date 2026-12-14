@@ -2293,6 +2293,16 @@ describe("document block parser", () => {
   });
 
   it.each([
+    "命题点",
+    "命题点1 函数的零点",
+    "命题点２：函数的零点",
+    "命题点一函数的零点",
+    "命题点（3）函数的零点",
+    "【命题点1】函数的零点",
+    "【命题点】函数的零点",
+    "高频命题点一 函数的零点",
+    "命题点突破：函数的零点",
+    "命题点：函数的零点",
     "视角1 根据零点个数分类讨论",
     "视角２：利用图像判断参数范围",
     "目标3 根据零点情况确定参数",
@@ -2318,6 +2328,18 @@ describe("document block parser", () => {
       ["question", "例2 已知另一个函数，求其零点。"],
     ]);
     expect(blocks[0].analysis).toBe("由函数的单调性可得。");
+  });
+
+  it("keeps mentions of 命题点 in question content and analysis", () => {
+    const blocks = parseDocumentBlocks([
+      "例1 已知函数 f(x)，求其零点。",
+      "解析：本题的命题点是函数的零点。",
+      "命题点是本题需要掌握的知识。",
+      "例2 求函数的最值。",
+    ].join("\n"), { ...config, subject: "数学" });
+
+    expect(blocks.map((block) => block.type)).toEqual(["question", "question"]);
+    expect(blocks[0].analysis).toContain("命题点是本题需要掌握的知识。");
   });
 
   it("recognizes an image-based project marker followed by a title", () => {

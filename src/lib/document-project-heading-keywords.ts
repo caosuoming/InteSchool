@@ -17,6 +17,7 @@ export const defaultProjectTypeKeywords = [
   "配套精炼",
   "热点",
   "考向",
+  "命题点",
   "题型",
   "类型",
   "视角",
