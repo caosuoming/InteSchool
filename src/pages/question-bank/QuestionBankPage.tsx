@@ -498,7 +498,13 @@ export default function QuestionBankPage({
     const key = resourceCacheKey("question-directory", scope, visibleLeftTab);
     if (loadedDirectoryKeys.current.has(key)) return;
     const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
-    if (cached) update(cached);
+    if (cached) {
+      update(cached);
+      if (directoryReloadToken === 0 && refreshToken === 0) {
+        loadedDirectoryKeys.current.add(key);
+        return;
+      }
+    }
     void request().then((tree) => {
       if (cancelled) return;
       update(tree);
@@ -960,6 +966,11 @@ export default function QuestionBankPage({
   const baseDisplayTree = visibleLeftTab === "chapter" ? chapterTree : visibleLeftTab === "knowledge" ? knowledgeTree : visibleLeftTab === "method" ? methodTree : errorTree;
   const countsReady = needsDirectoryCounts && annotatedDirectory?.type === visibleLeftTab;
   const displayTree = countsReady ? annotatedDirectory.tree : baseDisplayTree;
+  const [previousDirectory, setPreviousDirectory] = useState<{ scope: string; tree: TreeNode } | null>(null);
+  useEffect(() => {
+    if (firstPageReady && displayTree) setPreviousDirectory({ scope: scopeKey, tree: displayTree });
+  }, [displayTree, scopeKey, firstPageReady]);
+  const fallbackDirectory = directoryLoadErrors.length === 0 && previousDirectory?.scope === scopeKey ? previousDirectory.tree : null;
   const displayCheckedIds = visibleLeftTab === "chapter" ? checkedChapters : visibleLeftTab === "knowledge" ? checkedKnowledge : visibleLeftTab === "method" ? checkedMethods : checkedErrors;
   const setDisplayCheckedIds = visibleLeftTab === "chapter" ? setCheckedChapters : visibleLeftTab === "knowledge" ? setCheckedKnowledge : visibleLeftTab === "method" ? setCheckedMethods : setCheckedErrors;
   const handleIncludeDescendantsChange = (next: boolean) => {
@@ -1147,10 +1158,12 @@ export default function QuestionBankPage({
                     <button type="button" className="ml-2 underline" onClick={() => setDirectoryReloadToken((value) => value + 1)}>重试</button>
                   </div>
                 )}
+                <div className="relative" aria-busy={!displayTree && directoryLoadErrors.length === 0}>
+                <div inert={!displayTree} className={!displayTree ? "opacity-40 pointer-events-none" : undefined}>
                 <SearchableTree
                   title=""
                   accent={leftTab === "chapter" ? "gold" : "teal"}
-                  data={displayTree ?? { id: "root", name: "", type: leftTab, count: 0, children: [] }}
+                  data={displayTree ?? fallbackDirectory ?? { id: "root", name: "", type: leftTab, count: 0, children: [] }}
                   checkable
                   checkedIds={displayCheckedIds}
                   onCheck={setDisplayCheckedIds}
@@ -1199,6 +1212,14 @@ export default function QuestionBankPage({
                     </>
                   )}
                 />
+                </div>
+                {!displayTree && directoryLoadErrors.length === 0 && (
+                  <div role="status" className="absolute inset-0 flex items-start justify-center pt-12">
+                    <Spinner size={24} />
+                    <span className="sr-only">正在加载目录</span>
+                  </div>
+                )}
+                </div>
               </div>
           </Card>
         )}

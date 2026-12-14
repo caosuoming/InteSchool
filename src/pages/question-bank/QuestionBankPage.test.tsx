@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import QuestionBankPage from "@/pages/question-bank/QuestionBankPage";
-import { clearResourceCache } from "@/lib/resource-cache";
+import { clearResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { useAuthStore } from "@/stores/auth";
 import { questionService } from "@/services/question";
 import { knowledgeService } from "@/services/knowledge";
@@ -374,6 +374,16 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
     expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
+  });
+
+  it("reuses a fresh shared directory cache without a network request", async () => {
+    writeResourceCache(resourceCacheKey("question-directory", {
+      teacherId: "teacher-1", schoolId: "school-2",
+    }, "chapter"), chapterTree);
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId("searchable-tree-chapter"))
+      .toHaveAttribute("data-tree-id", "chapter-root"));
+    expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
   });
 
   it("keeps visible directory content when an unrelated metadata request fails", async () => {
