@@ -15,6 +15,15 @@ export interface KnowledgeMastery {
   masteryLevel: "mastered" | "basic" | "weak" | "untrained";
 }
 
+export interface SchoolTutoringWeakness {
+  knowledgePointId: string;
+  gradeRate: number;
+  targetRate: number;
+  weakness: number;
+  weakStudentCount: number;
+  trainedStudentCount: number;
+}
+
 export interface StudentAnswerDetail {
   record: AnswerRecord;
   question: Question | null;
@@ -154,6 +163,10 @@ export const analyticsService = {
 
   async getKnowledgeMastery(studentIds: string[], schoolId: string, range?: DateRange): Promise<KnowledgeMastery[]> {
     return rpcCall("analytics", "getKnowledgeMastery", [studentIds, schoolId, range]) as any;
+  },
+
+  async getSchoolTutoringWeakness(anchorClassId: string, wholeGrade: boolean, schoolId: string): Promise<SchoolTutoringWeakness[]> {
+    return rpcCall("analytics", "getSchoolTutoringWeakness", [anchorClassId, wholeGrade, schoolId]);
   },
 
   async getSameGradeTypeAverage(classId: string, schoolId: string, range?: DateRange): Promise<KnowledgeMastery[]> {

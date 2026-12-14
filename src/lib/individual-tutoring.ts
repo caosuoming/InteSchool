@@ -1,4 +1,4 @@
-import type { Chapter, KnowledgePoint, Question, TreeNode } from "@/types";
+import type { Chapter, KnowledgePoint, Question, SchoolClass, TreeNode } from "@/types";
 import type { KnowledgeMastery } from "@/services/analytics";
 
 export type TutoringTopic = {
@@ -105,4 +105,8 @@ export function tutoringSuggestions(
   });
   topics.sort((a, b) => (a.level === "weak" ? 0 : 1) - (b.level === "weak" ? 0 : 1));
   return { topics, questions: eligible };
+}
+
+export function tutoringGradeKey(cls: SchoolClass): string {
+  return cls.gradeId || (cls.gradeYear ? String(cls.gradeYear) : cls.grade);
 }
