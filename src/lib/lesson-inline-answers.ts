@@ -48,6 +48,40 @@ export function extractUnderlinedAnswers(content: string, knowledge = false): {
   return { content: cleaned, answers };
 }
 
+/** Recover the original answer positions after a question stem has been blanked. */
+export function recoverKnowledgeInlineAnswers(content: string, source?: string, answer?: string): {
+  content: string;
+  answers: string[];
+} {
+  const extracted = extractUnderlinedAnswers(content, true);
+  if (extracted.answers.length) return extracted;
+
+  // Match markers before other HTML, and skip formulas, images and HTML attributes.
+  const tokens = /<span class="knowledge-answer-blank" data-answer-index="(\d+)">_{4,}<\/span>|\$\$[\s\S]*?\$\$|\$[^$]*\$|!\[[^\]]*\]\([^)]+\)|<[^>]+>|[_＿]{2,}|[ \t\u3000]{3,}/g;
+  const blanks = (value: string) => [...value.matchAll(tokens)].filter((match) => match[1] || /^[_＿ \t\u3000]/.test(match[0]));
+  const current = blanks(content);
+  if (!current.length) return extracted;
+
+  const original = source === undefined ? undefined : extractUnderlinedAnswers(source, true);
+  const originalBlanks = original ? blanks(original.content) : undefined;
+  const answers = original?.answers ?? (current.length === 1
+    ? [answer?.trim() || ""]
+    : (answer || "").split(/[；;\n]/).map((part) => part.trim()));
+  if (!answers.length || answers.some((part) => !part)) return extracted;
+  if (originalBlanks ? originalBlanks.length !== current.length : answers.length !== current.length) return extracted;
+
+  let result = content;
+  for (let i = current.length - 1; i >= 0; i--) {
+    const index = originalBlanks ? originalBlanks[i][1] : String(i + 1);
+    if (!index) continue; // A genuinely empty underline is not an answer.
+    const match = current[i];
+    if (match[1]) continue;
+    const start = match.index!;
+    result = `${result.slice(0, start)}<span class="knowledge-answer-blank" data-answer-index="${index}">____</span>${result.slice(start + match[0].length)}`;
+  }
+  return { content: result, answers };
+}
+
 export function extractParenthesizedChoiceAnswer(stem: string, type: "single" | "multiple"): {
   stem: string;
   answer?: string;

@@ -35,7 +35,7 @@ import { examPaperService } from "@/services/examPaper";
 import { lectureService } from "@/services/lecture";
 import { renderExtractText } from "@/lib/extract-text-renderer";
 import { ensureFillBlankAnswerArea, restoreFillBlankAnswerArea } from "@/lib/fill-blank";
-import { extractUnderlinedAnswers } from "@/lib/lesson-inline-answers";
+import { extractUnderlinedAnswers, recoverKnowledgeInlineAnswers } from "@/lib/lesson-inline-answers";
 import { stripLeadingScoreLabels } from "@/lib/question-text-cleanup";
 import { AUTO_QUESTION_CATEGORIES, detectQuestionCategories } from "@/lib/question-category-detection";
 import {
@@ -685,9 +685,14 @@ export function ExtractReviewModal({
           updated.difficulty = 3;
         }
         if (type === "knowledge" && b.type !== "knowledge") {
-          const extracted = extractUnderlinedAnswers(updated.content, true);
+          const extracted = b.type === "question" && b.questionType === "short"
+            ? recoverKnowledgeInlineAnswers(b.content, b.inlineAnswerSource, b.answer)
+            : extractUnderlinedAnswers(b.content, true);
           updated.content = extracted.content;
-          if (extracted.answers.length) updated.inlineAnswers = extracted.answers;
+          if (extracted.answers.length) {
+            updated.inlineAnswers = extracted.answers;
+            if (updated.answer?.trim() === extracted.answers.join("；")) updated.answer = "";
+          }
         }
         if (type === "knowledge" && !updated.knowledgeTitle) {
           updated.knowledgeTitle = truncate(b.content, 20);
@@ -721,6 +726,7 @@ export function ExtractReviewModal({
         ) {
           const extracted = extractUnderlinedAnswers(updated.content);
           if (extracted.answers.length) {
+            updated.inlineAnswerSource = updated.content;
             updated.content = extracted.content;
             if (!updated.answer?.trim()) updated.answer = extracted.answers.join("；");
           }
@@ -1311,6 +1317,14 @@ export function ExtractReviewModal({
                     className="whitespace-pre-wrap text-sm leading-relaxed text-ink-700"
                     dangerouslySetInnerHTML={{ __html: renderExtractText(block.content, allKeywords, true) }}
                   />
+                  {!!block.inlineAnswers?.length && (
+                    <div className="rounded border border-ink-200 px-2 py-1.5 text-xs">
+                      <span className="font-medium text-ink-700">行内答案：</span>
+                      {block.inlineAnswers.map((answer, index) => (
+                        <div key={index} dangerouslySetInnerHTML={{ __html: renderExtractText(`${index + 1}. ${answer}`, [], false) }} />
+                      ))}
+                    </div>
+                  )}
                   {renderSolutionField("answer")}
                   {renderSolutionField("analysis")}
                 </div>
@@ -1658,6 +1672,17 @@ export function ExtractReviewModal({
                   onChange={(e) => updateBlockField(block.id, { content: e.target.value })}
                   rows={5}
                 />
+                {block.inlineAnswers?.map((answer, index) => (
+                  <Textarea
+                    key={index}
+                    label={`行内答案 ${index + 1}`}
+                    value={answer}
+                    onChange={(e) => updateBlockField(block.id, {
+                      inlineAnswers: block.inlineAnswers?.map((value, i) => i === index ? e.target.value : value),
+                    })}
+                    rows={2}
+                  />
+                ))}
                 <Textarea
                   label="答案"
                   value={block.answer || ""}
