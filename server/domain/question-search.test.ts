@@ -169,6 +169,34 @@ describe("question pagination", () => {
     });
   });
 
+  it.each(["chapter", "knowledge", "method"] as const)("iterates %s facets across all matching pages", async (kind) => {
+    const teacher = { id: "teacher-1", schoolId: "school-1" } as TeacherRecord;
+    const field = kind === "chapter" ? "chapterIds" : kind === "knowledge" ? "knowledgePointIds" : "thoughtMethodIds";
+    const questions = [
+      question("many", { [field]: ["a", "b", "c", "b"] }),
+      question("few", { [field]: ["a"] }),
+      question("middle", { [field]: ["a", "b"] }),
+      question("unrelated", { [field]: ["b"] }),
+      question("private", { teacherId: "teacher-2", [field]: ["a", "secret"] }),
+    ];
+    await runWithState(state(questions), async () => {
+      const filter = { [field]: ["a"] };
+      const first = await questionService.listQuestionPage(filter, 1, 1, "newest", teacher, { directory: { kind, requiredIds: [], preferFewer: true } });
+      expect(first.total).toBe(3);
+      expect(first.items.map(q => q.id)).toEqual(["few"]);
+      expect(first.directoryFacets).toEqual([{ id: "b", count: 2 }, { id: "c", count: 1 }]);
+      const refined = await questionService.listQuestionPage(filter, 1, 1, "newest", teacher, { directory: { kind, requiredIds: ["b"], preferFewer: true } });
+      expect(refined.total).toBe(2);
+      expect(refined.items.map(q => q.id)).toEqual(["middle"]);
+      expect(refined.directoryFacets).toEqual([{ id: "c", count: 1 }]);
+      const final = await questionService.listQuestionPage(filter, 1, 1, "newest", teacher, { directory: { kind, requiredIds: ["b", "c"], preferFewer: true } });
+      expect(final.items.map(q => q.id)).toEqual(["many"]);
+      expect(final.directoryFacets).toEqual([]);
+      const manual = await questionService.listQuestionPage(filter, 1, 1, "newest", teacher, { directory: { kind, requiredIds: [], preferFewer: false } });
+      expect(manual.items.map(q => q.id)).toEqual(["many"]);
+    });
+  });
+
   it("keeps teacher subject-filtered pages on indexed pagination", async () => {
     const teacher = { id: "teacher-1", schoolId: "school-1" } as TeacherRecord;
     const filter = { teacherId: teacher.id, subject: "数学" };

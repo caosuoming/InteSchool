@@ -8,6 +8,8 @@ import type {
   QuestionFilter,
   QuestionPageCriteria,
   QuestionPageDirectoryNames,
+  QuestionDirectoryFacet,
+  QuestionDirectoryKind,
   QuestionLink,
   QuestionType,
   QuestionRemark,
@@ -413,7 +415,7 @@ export const questionService = {
     sortKey: QuestionSortKey = "newest",
     teacher: TeacherRecord,
     criteria?: QuestionPageCriteria,
-  ): Promise<{ items: Question[]; total: number; directoryNames: QuestionPageDirectoryNames }> {
+  ): Promise<{ items: Question[]; total: number; directoryNames: QuestionPageDirectoryNames; directoryFacets?: QuestionDirectoryFacet[] }> {
     const requiresCurrentUsageSort = sortKey === "usage" || sortKey === "weakness";
     if (!criteria && !requiresCurrentUsageSort && (!filter.subject || filter.teacherId)) {
       const indexed = await db.searchQuestionPage(filter, page, pageSize, sortKey, teacher.id);
@@ -430,6 +432,17 @@ export const questionService = {
     const answered = Array.isArray(criteria?.answeredOnlyIds) ? new Set(criteria.answeredOnlyIds) : null;
     let visible = data.filter((question) => (question.teacherId === teacher.id || question.isShared)
       && (!answered || answered.has(question.id)));
+    const directory = criteria?.directory;
+    const kinds: QuestionDirectoryKind[] = ["chapter", "knowledge", "method"];
+    const kind = directory && kinds.includes(directory.kind) ? directory.kind : undefined;
+    const idsFor = (q: Question) =>
+      kind === "chapter" ? q.chapterIds || [] : kind === "knowledge" ? q.knowledgePointIds || [] : q.thoughtMethodIds || [];
+    const baseIds = kind === "chapter" ? filter.chapterIds : kind === "knowledge" ? filter.knowledgePointIds : filter.thoughtMethodIds;
+    const active = Boolean(kind && baseIds?.length);
+    const requiredIds = active && Array.isArray(directory?.requiredIds) ? directory.requiredIds : [];
+    if (requiredIds.length) {
+      visible = visible.filter((q) => requiredIds.every((id) => idsFor(q).includes(id)));
+    }
     let sorted: Question[];
     if (criteria?.trainingStatus === "trained" || criteria?.trainingStatus === "untrained") {
       const mastery = new Map((criteria.mastery || []).map((item) => [item.knowledgePointId, item]));
@@ -454,13 +467,31 @@ export const questionService = {
     } else {
       sorted = sortQuestions(visible, sortKey);
     }
+    let directoryFacets: QuestionDirectoryFacet[] | undefined;
+    if (active) {
+      const selected = new Set([...(baseIds || []), ...requiredIds]);
+      const counts = new Map<string, number>();
+      const sizes = new Map<string, number>();
+      for (const q of sorted) {
+        const others = [...new Set(idsFor(q))].filter((id) => !selected.has(id));
+        sizes.set(q.id, others.length);
+        for (const id of others) counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      directoryFacets = [...counts].map(([id, count]) => ({ id, count }))
+        .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+      if (directory?.preferFewer) sorted.sort((a, b) => sizes.get(a.id)! - sizes.get(b.id)!);
+    }
     const safePageSize = Math.max(1, Math.min(200, Math.floor(pageSize) || 20));
     const total = sorted.length;
     const totalPages = Math.max(1, Math.ceil(total / safePageSize));
     const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
     const start = (safePage - 1) * safePageSize;
     const items = sorted.slice(start, start + safePageSize);
-    return { items, total, directoryNames: questionDirectoryNames(teacher.id, items) };
+    return {
+      items, total,
+      directoryNames: questionDirectoryNames(teacher.id, directoryFacets ? sorted : items),
+      ...(directoryFacets ? { directoryFacets } : {}),
+    };
   },
 
   async getQuestion(id: string): Promise<Question | null> {

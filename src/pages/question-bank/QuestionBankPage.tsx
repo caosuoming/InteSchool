@@ -1,4 +1,4 @@
-import type { QuestionPageCriteria, QuestionPageDirectoryNames } from "@/types";
+import type { QuestionPageCriteria, QuestionPageDirectoryNames, QuestionDirectoryKind, QuestionDirectoryFacet } from "@/types";
 import { isGeographyChoiceGroup } from "@/lib/geography-paper-layout";
 import { geographyOptionLabelClass } from "@/lib/geography-question-markup";
 import { openPage } from "@/lib/navigation";
@@ -249,7 +249,15 @@ export default function QuestionBankPage({
   const [selectedSemester, setSelectedSemester] = useState<string>("");
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>("newest");
+  const [manualSort, setSortKey] = useState<SortKey | null>(null);
+  const sortKey = manualSort ?? "newest";
+  const facetKind: QuestionDirectoryKind | null = visibleLeftTab === "error" ? null : visibleLeftTab;
+  const facetActive = Boolean(facetKind && isTreeEnabled(facetKind) && (
+    facetKind === "chapter" ? checkedChapters.length : facetKind === "knowledge" ? checkedKnowledge.length : checkedMethods.length));
+  const [refinement, setRefinement] = useState<{ kind: QuestionDirectoryKind; ids: string[] } | null>(null);
+  const refinementIds = useMemo(() => facetActive && refinement?.kind === facetKind ? refinement.ids : [], [facetActive, refinement, facetKind]);
+  const [facets, setFacets] = useState<QuestionDirectoryFacet[]>([]);
+  const [facetsExpanded, setFacetsExpanded] = useState(false);
 
   const [detailQuestion, setDetailQuestion] = useState<Question | null>(null);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -416,6 +424,9 @@ export default function QuestionBankPage({
       };
 
       const criteria: QuestionPageCriteria = {};
+      if (facetActive && facetKind) {
+        criteria.directory = { kind: facetKind, requiredIds: refinementIds, preferFewer: manualSort === null };
+      }
       if (answeredOnlyIds) criteria.answeredOnlyIds = [...answeredOnlyIds];
       if (mode === "use" && selectedStudentIds.length > 0 && isTreeEnabled("knowledge") && trainingStatus !== "all") {
         criteria.trainingStatus = trainingStatus;
@@ -426,11 +437,12 @@ export default function QuestionBankPage({
       if (questionsLoadIdRef.current !== loadId) return;
       const cacheKey = resourceCacheKey("question", {
         teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject,
-      }, { filter, currentPage, pageSize, sortKey });
+      }, { filter, currentPage, pageSize, sortKey, ...(criteria.directory ? { directory: criteria.directory } : {}) });
       const cached = mode === "manage" ? readResourceCache<QuestionPage>(cacheKey) : null;
       if (cached && Array.isArray(cached.items) && Number.isFinite(cached.total)) {
         setQuestions(cached.items);
         setPageDirectoryNames(cached.directoryNames);
+        setFacets(cached.directoryFacets || []);
         setTotalQuestionCount(cached.total);
         setLoading(false);
       }
@@ -440,6 +452,7 @@ export default function QuestionBankPage({
       if (questionsLoadIdRef.current !== loadId) return;
       setQuestions(page.items);
       setPageDirectoryNames(page.directoryNames);
+      setFacets(page.directoryFacets || []);
       setTotalQuestionCount(page.total);
       if (mode === "manage") writeResourceCache(cacheKey, page);
     } catch (error) {
@@ -455,7 +468,7 @@ export default function QuestionBankPage({
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
     selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, sortKey, trainingStatus, dateRange,
-    currentPage, pageSize, isTreeEnabled,
+    currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort,
   ]);
 
   useEffect(() => {
@@ -474,6 +487,8 @@ export default function QuestionBankPage({
 
   useEffect(() => {
     setPageDirectoryNames(undefined);
+    setFacets([]);
+    setRefinement(null);
     setQuestions([]); setTotalQuestionCount(0);
     setBaskets([]); setBasketsLoading(true); setQuota(null); setSchoolQuestionStats(new Map());
   }, [scopeKey]);
@@ -784,6 +799,7 @@ export default function QuestionBankPage({
     setSubmittedKeyword("");
     setSearchFields([]);
     setCheckedChapters([]);
+    setRefinement(null);
     setCheckedKnowledge([]);
     setCheckedMethods([]);
     setCheckedErrors([]);
@@ -963,6 +979,8 @@ export default function QuestionBankPage({
   const displayCheckedIds = visibleLeftTab === "chapter" ? checkedChapters : visibleLeftTab === "knowledge" ? checkedKnowledge : visibleLeftTab === "method" ? checkedMethods : checkedErrors;
   const setDisplayCheckedIds = visibleLeftTab === "chapter" ? setCheckedChapters : visibleLeftTab === "knowledge" ? setCheckedKnowledge : visibleLeftTab === "method" ? setCheckedMethods : setCheckedErrors;
   const handleIncludeDescendantsChange = (next: boolean) => {
+    setRefinement(null);
+    setCurrentPage(1);
     setIncludeDescendants(next);
     setCheckedChapters((current) =>
       adjustDirectorySelectionForDescendants(chapterTree, current, next),
@@ -1042,14 +1060,15 @@ export default function QuestionBankPage({
           <ArrowUpDown className="w-3.5 h-3.5 text-ink-400" />
           <span className="text-xs text-ink-500">排序：</span>
           <div className="flex items-center gap-1">
+            {facetActive && <button type="button" onClick={() => { setSortKey(null); setCurrentPage(1); }} className={cn("px-2.5 py-1 rounded text-xs border", manualSort === null ? "bg-gold-400 border-gold-400 text-ink-900" : "bg-paper border-ink-200 text-ink-600")}>关联目录少优先</button>}
             {sortOptions.map((opt) => (
               <button
                 key={opt.value}
-                onClick={() => setSortKey(opt.value)}
+                onClick={() => { setSortKey(opt.value); setCurrentPage(1); }}
                 disabled={opt.value === "weakness" && selectedStudentIds.length === 0}
                     className={cn(
                       "px-2.5 py-1 rounded text-xs border transition-all flex items-center gap-1",
-                      sortKey === opt.value
+                      sortKey === opt.value && !(facetActive && manualSort === null)
                         ? "bg-gold-400 border-gold-400 text-ink-900"
                         : "bg-paper border-ink-200 text-ink-600 hover:border-ink-300",
                       opt.value === "weakness" && selectedStudentIds.length === 0 && "opacity-40 cursor-not-allowed",
@@ -1075,7 +1094,7 @@ export default function QuestionBankPage({
               <div className="flex border-b border-ink-100">
                 <div className="flex flex-1 min-w-0">
                   {isTreeEnabled("chapter") && <button
-                    onClick={() => setLeftTab("chapter")}
+                    onClick={() => { setLeftTab("chapter"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
                     className={cn(
                       "flex-1 px-4 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "chapter"
@@ -1089,7 +1108,7 @@ export default function QuestionBankPage({
                     </span>
                   </button>}
                   {isTreeEnabled("knowledge") && <button
-                    onClick={() => setLeftTab("knowledge")}
+                    onClick={() => { setLeftTab("knowledge"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
                     className={cn(
                       "flex-1 px-4 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "knowledge"
@@ -1103,7 +1122,7 @@ export default function QuestionBankPage({
                     </span>
                   </button>}
                   {isTreeEnabled("method") && <button
-                    onClick={() => setLeftTab("method")}
+                    onClick={() => { setLeftTab("method"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
                     className={cn(
                       "flex-1 px-2 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "method"
@@ -1117,7 +1136,7 @@ export default function QuestionBankPage({
                     </span>
                   </button>}
                   {isTreeEnabled("error") && <button
-                    onClick={() => setLeftTab("error")}
+                    onClick={() => { setLeftTab("error"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
                     className={cn(
                       "flex-1 px-2 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "error"
@@ -1153,7 +1172,12 @@ export default function QuestionBankPage({
                   data={displayTree ?? { id: "root", name: "", type: leftTab, count: 0, children: [] }}
                   checkable
                   checkedIds={displayCheckedIds}
-                  onCheck={setDisplayCheckedIds}
+                  onCheck={(ids) => {
+                    setDisplayCheckedIds(ids);
+                    setRefinement(null);
+                    setFacetsExpanded(false);
+                    setCurrentPage(1);
+                  }}
                   cascadeCheck={includeDescendants}
                   includeDescendantCounts={includeDescendants}
                   showCount={Boolean(countsReady)}
@@ -1392,6 +1416,26 @@ export default function QuestionBankPage({
               </div>
             )}
           </Card>
+
+          {facetActive && facetKind && (
+            <Card className="mb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="关联目录迭代筛选">
+                <span className="text-ink-500">关联{facetKind === "chapter" ? "章节课" : facetKind === "knowledge" ? "知识点" : "思想方法"}：</span>
+                {refinementIds.map((id) => (
+                  <button key={id} type="button" aria-pressed="true" className="rounded border border-gold-400 bg-gold-400 px-2 py-1" onClick={() => { setRefinement({ kind: facetKind, ids: refinementIds.filter((item) => item !== id) }); setCurrentPage(1); }}>
+                    {(facetKind === "chapter" ? chapterMap : facetKind === "knowledge" ? knowledgeMap : methodMap).get(id) || id} ×
+                  </button>
+                ))}
+                {!loading && (facetsExpanded ? facets : facets.slice(0, 5)).map(({ id, count }) => (
+                  <button key={id} type="button" aria-pressed="false" className="rounded border border-ink-200 px-2 py-1 hover:border-gold-400" onClick={() => { setRefinement({ kind: facetKind, ids: [...new Set([...refinementIds, id])] }); setFacetsExpanded(false); setCurrentPage(1); }}>
+                    {(facetKind === "chapter" ? chapterMap : facetKind === "knowledge" ? knowledgeMap : methodMap).get(id) || id}（{count}）
+                  </button>
+                ))}
+                {!loading && facets.length > 5 && <button type="button" className="text-gold-600" aria-expanded={facetsExpanded} onClick={() => setFacetsExpanded((old) => !old)}>{facetsExpanded ? "收起" : `更多（${facets.length - 5}）`}</button>}
+                {loading ? <span className="text-ink-400">统计中…</span> : facets.length === 0 && <span className="text-ink-400">无其他关联目录</span>}
+              </div>
+            </Card>
+          )}
 
           {/* 结果计数 + 顶部分页 */}
           <div className="flex items-center justify-between mb-3">

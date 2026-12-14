@@ -2426,7 +2426,15 @@ export interface QuestionPageDirectoryNames {
 }
 
 /** Additional use-mode filters/sort keys, computed from already authorized student analytics. */
+export type QuestionDirectoryKind = "chapter" | "knowledge" | "method";
+export interface QuestionDirectoryFacet { id: string; count: number; }
+
 export interface QuestionPageCriteria {
+  directory?: {
+    kind: QuestionDirectoryKind;
+    requiredIds: string[];
+    preferFewer: boolean;
+  };
   answeredOnlyIds?: string[];
   trainingStatus?: "trained" | "untrained";
   mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
