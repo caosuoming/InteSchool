@@ -111,6 +111,22 @@ function chineseSectionNumber(number: number): string {
   return String(number);
 }
 
+function cleanQuestionNumber(value: string | number): string {
+  return String(value).trim().replace(/[.．、。\s]+$/u, "");
+}
+
+function questionNumberText(value: string | number): string {
+  return cleanQuestionNumber(value) + ".";
+}
+
+// Imported papers may already include the displayed question label in their stem.
+function stripMatchingStemNumber(stem: string, number: string | number): string {
+  const label = cleanQuestionNumber(number).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!label) return stem;
+  const prefix = new RegExp(`^((?:\\s|&nbsp;|&#160;|<(?:p|div|span|strong|b)(?:\\s[^>]*)?>)*)(?:${label})[.．、。]+(?![.．、。0-9])(?:\\s|&nbsp;|&#160;)*`, "u");
+  return stem.replace(prefix, "$1");
+}
+
 interface NumberedQuestion {
   question: AnswerSheetQuestion;
   number: number;
@@ -255,25 +271,38 @@ function groupProjectQuestions(questions: AnswerSheetQuestion[], projects: Answe
   ];
 }
 
+function StudentNumberCell({ value }: { value?: number }) {
+  const filled = (bit: number) => value !== undefined && (value & bit) !== 0;
+  const parity = value !== undefined && [8, 4, 2, 1].filter(filled).length % 2 === 0;
+  return (
+    <svg viewBox="0 0 40 40" className="block aspect-square w-full" aria-hidden="true">
+      {[[1, 1, 8], [21, 1, 4], [1, 21, 2], [21, 21, 1]].map(([x, y, bit]) => (
+        <rect key={bit} x={x} y={y} width="18" height="18" fill={filled(bit) ? "#111" : "#fff"} stroke="#111" strokeWidth="1.2" />
+      ))}
+      <circle cx="20" cy="20" r="5" fill={parity ? "#111" : "#fff"} stroke="#111" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
 function StudentNumberGrid({ digits, label = "学号" }: { digits: number; label?: string }) {
   return (
-    <div
-      className="w-[46mm] shrink-0 space-y-0.5 bg-white"
-      aria-label={`${digits}位${label}涂填区`}
-      data-testid="student-number-grid"
-    >
-      {Array.from({ length: digits }, (_, row) => (
-        <div key={row} className="flex gap-0.5" data-testid="student-number-row">
-          {Array.from({ length: 10 }, (_, digit) => (
-            <span
-              key={digit}
-              className="flex h-[4mm] w-[4mm] shrink-0 items-center justify-center border border-ink-700 font-mono text-[8px] leading-none text-ink-700"
-            >
-              [{digit}]
-            </span>
-          ))}
-        </div>
-      ))}
+    <div className="w-full min-w-0" aria-label={`${digits}位${label}涂填区`} data-testid="student-number-grid">
+      <div className="flex gap-[0.5mm]">
+        {Array.from({ length: digits }, (_, index) => (
+          <div key={index} className="min-w-0 max-w-[8mm] flex-1" data-testid="student-number-row" aria-label={`第${index + 1}位`}>
+            <StudentNumberCell />
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 text-[8px] leading-tight">按下方图例涂黑，每位涂黑区域数为奇数。</div>
+      <div className="mt-1 grid grid-cols-10 gap-[0.5mm]" data-testid="student-number-legend">
+        {Array.from({ length: 10 }, (_, digit) => (
+          <div key={digit} className="min-w-0 text-center text-[8px] leading-none">
+            <StudentNumberCell value={digit} />
+            <span>{digit}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -312,11 +341,12 @@ function splitEssayStemContent(stem: string): EssayStemContent {
   };
 }
 
-function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped = false }: {
+function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped = false, questionId }: {
   number: number | string;
   optionCount: number;
   direction?: AnswerSheetChoiceDirection;
   grouped?: boolean;
+  questionId?: string;
 }) {
   const count = Math.min(8, Math.max(2, optionCount || 4));
   const vertical = direction === "vertical";
@@ -325,10 +355,11 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
       className={vertical ? "flex w-[8mm] shrink-0 flex-col items-center gap-1" : "flex items-center"}
       style={!vertical && !grouped ? { width: `${CHOICE_NUMBER_WIDTH_MM + count * CHOICE_OPTION_WIDTH_MM}mm` } : undefined}
       data-testid="choice-answer"
+      data-question-id={questionId}
     >
       <span className={vertical
         ? "font-mono text-xs font-semibold text-ink-800"
-        : "w-[8mm] shrink-0 font-mono text-xs font-semibold text-ink-800"}>{number}.</span>
+        : "w-[8mm] shrink-0 font-mono text-xs font-semibold text-ink-800"}>{questionNumberText(number)}</span>
       <div
         className={vertical ? "flex flex-col items-center gap-[1mm]" : "flex min-w-0 flex-1 items-center"}
         data-testid="choice-answer-options"
@@ -349,9 +380,10 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
   );
 }
 
-function ChoiceAnswerGroup({ items, direction }: {
+function ChoiceAnswerGroup({ items, direction, blank }: {
   items: NumberedQuestion[];
   direction: AnswerSheetChoiceDirection;
+  blank: boolean;
 }) {
   const width = choiceGroupWidthMm(items, direction);
   return (
@@ -370,6 +402,7 @@ function ChoiceAnswerGroup({ items, direction }: {
           optionCount={choiceOptionCount(question)}
           direction={direction}
           grouped
+          questionId={blank ? question.id : undefined}
         />
       ))}
     </div>
@@ -379,7 +412,7 @@ function ChoiceAnswerGroup({ items, direction }: {
 function JudgeAnswer({ number, hideNumber = false }: { number: number | string; hideNumber?: boolean }) {
   return (
     <div className="flex items-center gap-2 text-xs text-ink-900">
-      {!hideNumber && <span className="w-7 shrink-0 font-mono font-semibold">{number}.</span>}
+      {!hideNumber && <span className="w-7 shrink-0 font-mono font-semibold">{questionNumberText(number)}</span>}
       <span>[√]</span>
       <span>[×]</span>
     </div>
@@ -513,7 +546,7 @@ function AnswerBox({
           }}
         />
       )}
-      {!hideNumber && <div className="font-mono text-xs font-semibold text-ink-800">{number}.</div>}
+      {!hideNumber && <div className="font-mono text-xs font-semibold text-ink-800">{questionNumberText(number)}</div>}
       {children && (
         <div className="min-h-0 flow-root pr-[14mm] pb-[9mm]" data-testid="answer-box-content">
           {children}
@@ -685,7 +718,7 @@ function InlineChoiceQuestion(props: ChoiceQuestionProps) {
   return (
     <div className="space-y-2" data-testid="inline-choice-question" data-answer-sheet-question>
       <div className="flex items-start gap-0 text-xs text-ink-800">
-        <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{question.label || number}.</span>
+        <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
         <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
           {question.stem}
@@ -701,7 +734,7 @@ function ChoiceQuestionText(props: ChoiceQuestionProps) {
   return (
     <div className="space-y-1.5" data-testid="concentrated-choice-question" data-answer-sheet-question>
       <div className="flex items-start gap-0 text-xs text-ink-800">
-        <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{question.label || number}.</span>
+        <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
         <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
           {question.stem}
@@ -720,7 +753,7 @@ function FillQuestionInline({ question, number, editable, imageLayouts, blankLay
 
   return (
     <div className="flex items-start gap-0 text-xs text-ink-800" data-testid="inline-fill-question" data-answer-sheet-question>
-      <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{question.label || number}.</span>
+      <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
       <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
         {decoratedStem}
@@ -732,7 +765,7 @@ function FillQuestionInline({ question, number, editable, imageLayouts, blankLay
 function QuestionStemOnly({ question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange }: NumberedQuestion & { editable: boolean } & QuestionImageProps) {
   return (
     <div className="flex items-start gap-0 text-xs text-ink-800" data-testid="concentrated-fill-question" data-answer-sheet-question>
-      <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{question.label || number}.</span>
+      <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
       <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
         {question.stem}
@@ -836,7 +869,7 @@ function QuestionWithAnswer({
           className="flex items-start gap-0 text-xs text-ink-700"
           data-testid={question.type === "essay" ? "essay-question-stem" : undefined}
         >
-          <span className="answer-sheet-question-number shrink-0 font-mono font-semibold text-ink-800">{question.label || number}.</span>
+          <span className="answer-sheet-question-number shrink-0 font-mono font-semibold text-ink-800">{questionNumberText(question.label || number)}</span>
           <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={stemImageLayouts} blankLayouts={stemBlankLayouts} onImageLayoutChange={onStemImageLayoutChange} onBlankLayoutChange={onStemBlankLayoutChange}>
             {displayStem}
@@ -961,9 +994,13 @@ export function AnswerSheetComposer({
   const headerRef = useRef<HTMLElement>(null);
   const previewPagesRef = useRef<HTMLDivElement>(null);
 
+  const displayQuestions = useMemo(() => questions.map((question, index) => {
+    const label = cleanQuestionNumber(question.label || index + 1);
+    return { ...question, label, stem: stripMatchingStemNumber(question.stem, label) };
+  }), [questions]);
   const groups = useMemo(
-    () => sourceLayoutMode === "flat" ? groupProjectQuestions(questions, projects) : groupQuestions(questions, questionTypeLabels),
-    [questions, projects, questionTypeLabels, sourceLayoutMode],
+    () => sourceLayoutMode === "flat" ? groupProjectQuestions(displayQuestions, projects) : groupQuestions(displayQuestions, questionTypeLabels),
+    [displayQuestions, projects, questionTypeLabels, sourceLayoutMode],
   );
   const numberedQuestions = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const choiceItems = useMemo(
@@ -1210,7 +1247,23 @@ export function AnswerSheetComposer({
           groupIndex,
         });
       }
-      group.items.forEach((item, itemIndex) => {
+      // Keep the original project/type order; compact each consecutive choice run.
+      for (let itemIndex = 0; itemIndex < group.items.length;) {
+        const item = group.items[itemIndex];
+        if (settings.mode === "blank" && isChoiceQuestion(item.question)) {
+          let end = itemIndex + 1;
+          while (end < group.items.length && isChoiceQuestion(group.items[end].question)) end += 1;
+          const rows = groupChoiceRows(group.items.slice(itemIndex, end), settings.concentratedChoiceDirection ?? "horizontal", columnWidthMm - 7);
+          rows.forEach((choiceGroups, rowIndex) => items.push({
+            key: `blank-choice-${item.question.id}-${rowIndex}`,
+            kind: "zone-choice",
+            choiceGroups,
+            first: itemIndex === 0 && rowIndex === 0,
+            last: end === group.items.length && rowIndex === rows.length - 1,
+          }));
+          itemIndex = end;
+          continue;
+        }
         items.push({
           key: `question-${item.question.id}`,
           kind: "question",
@@ -1220,12 +1273,13 @@ export function AnswerSheetComposer({
           first: itemIndex === 0,
           last: itemIndex === group.items.length - 1,
         });
-      });
+        itemIndex += 1;
+      }
     });
 
     items.push({ key: "footer", kind: "footer" });
     return items;
-  }, [choiceItems, choiceRows, fillItems, fillRows, groups, projects.length, settings.choiceLayout, settings.mode, sourceLayoutMode]);
+  }, [choiceItems, choiceRows, fillItems, fillRows, groups, projects.length, settings.choiceLayout, settings.mode, settings.concentratedChoiceDirection, columnWidthMm, sourceLayoutMode]);
 
   const recalculatePagination = useCallback(() => {
     if (flowItems.length === 0 || pageContentHeightPx <= 0) return;
@@ -1320,10 +1374,6 @@ export function AnswerSheetComposer({
           className="box-border w-[38mm] shrink-0 border border-ink-900 px-[1mm] pb-[1mm] pt-[1mm]"
           data-testid="answer-sheet-identity-fields"
         >
-          <div className={isWidePaper ? "mb-1 flex items-center gap-1 text-xs" : "mb-2 flex items-center gap-2 text-sm"}>
-            <span className="shrink-0">学校：</span>
-            <span className="h-5 min-w-0 flex-1 border-b border-ink-700" aria-label="学校填写区" />
-          </div>
           <div className={isWidePaper ? "mb-1 flex items-center gap-1 text-xs" : "mb-2 flex items-center gap-2 text-sm"}>
             <span className="shrink-0">班级：</span>
             <span className="h-5 min-w-10 flex-1 border-b border-ink-700" aria-label="班级填写区" />
@@ -1445,7 +1495,7 @@ export function AnswerSheetComposer({
     if (flowItem.kind === "zone-choice" && flowItem.choiceGroups) {
       return (
         <div
-          className={`flex flex-wrap ${settings.concentratedChoiceDirection === "vertical" ? "gap-x-[1mm] gap-y-[2mm]" : "gap-[5mm]"} border-x border-ink-800 px-3 py-1.5 ${flowItem.first ? "border-t pt-3" : ""} ${flowItem.last ? "border-b pb-3 mb-4" : ""}`}
+          className={`flex flex-wrap ${settings.concentratedChoiceDirection === "vertical" ? "gap-x-[1mm] gap-y-[2mm]" : "gap-[5mm]"} border-x border-ink-800 px-3 py-[1mm] ${flowItem.first ? "border-t pt-3" : ""} ${flowItem.last ? "border-b pb-3 mb-4" : ""}`}
           data-answer-sheet-question
           data-testid="choice-answer-row"
         >
@@ -1453,7 +1503,8 @@ export function AnswerSheetComposer({
             <ChoiceAnswerGroup
               key={items[0].question.id}
               items={items}
-              direction={settings.concentratedChoiceDirection}
+              direction={settings.concentratedChoiceDirection ?? "horizontal"}
+              blank={settings.mode === "blank"}
             />
           ))}
         </div>
@@ -1829,6 +1880,13 @@ export function AnswerSheetComposer({
                       </Button>
                     </>
                   )}
+                </div>
+              )}
+              {settings.mode === "blank" && choiceItems.length > 0 && (
+                <div className="mt-4 w-36" data-testid="blank-choice-controls">
+                  <Select label="选择题填涂方向" value={settings.concentratedChoiceDirection ?? "horizontal"}
+                    onChange={(event) => updateSettings({ concentratedChoiceDirection: event.target.value as AnswerSheetChoiceDirection })}
+                    options={[{ value: "horizontal", label: "横向" }, { value: "vertical", label: "竖向" }]} />
                 </div>
               )}
               {settings.mode === "with-questions" && choiceItems.length > 0 && (
