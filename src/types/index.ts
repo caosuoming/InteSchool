@@ -3051,6 +3051,9 @@ export interface BoardNode {
   freeScale?: number;
   freeWidth?: number;
   freeHeight?: number;
+  /** Local content origin relative to the clipping rectangle (unscaled pixels). */
+  freeContentOffsetX?: number;
+  freeContentOffsetY?: number;
   freeQuestion?: NonNullable<LessonSlide["questionSnapshot"]>;
   id: string;
   label: string;
