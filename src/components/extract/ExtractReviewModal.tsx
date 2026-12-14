@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Settings,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -816,6 +817,52 @@ export function ExtractReviewModal({
     );
   };
 
+  const insertBlock = (afterId: string | null) => {
+    const id = genBlockId();
+    setBlocks((list) => {
+      const index = afterId === null ? 0 : list.findIndex((block) => block.id === afterId) + 1;
+      if (afterId !== null && index === 0) return list;
+      const next = [...list];
+      next.splice(index, 0, { id, type: "documentInfo", content: "", order: index, status: "new" });
+      return next.map((block, order) => ({ ...block, order }));
+    });
+    setEditingBlockId(id);
+  };
+
+  const deleteBlock = (id: string) => {
+    setBlocks((list) => list.filter((block) => block.id !== id).map((block, order) => ({ ...block, order })));
+    setEditingBlockId((current) => current === id ? null : current);
+    const withoutBlock = <T,>(current: Record<string, T>) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    };
+    setAudioAssignments(withoutBlock);
+    setMergeTargets(withoutBlock);
+    setDuplicateChecks(withoutBlock);
+    setPreservedScoreLabelBlockIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    if (repairingMathBlockId === id) {
+      setRepairingMathBlockId(null);
+      setConfirmedMathNumberInput("");
+    }
+  };
+
+  const renderInsertBlock = (afterId: string | null, label: string) => (
+    <div className="flex items-center gap-2">
+      <div className="h-px flex-1 bg-ink-100" />
+      <Button type="button" size="icon" variant="outline" className="rounded-full"
+        aria-label={label} title={label} disabled={phase === "confirming" || mathRepairing}
+        onClick={() => insertBlock(afterId)}>
+        <Plus className="h-4 w-4" />
+      </Button>
+      <div className="h-px flex-1 bg-ink-100" />
+    </div>
+  );
+
   const moveBlockUp = (id: string) => {
     const idx = blocks.findIndex((b) => b.id === id);
     if (idx <= 0) return;
@@ -1560,6 +1607,12 @@ export function ExtractReviewModal({
                 拆分
               </Button>
             )}
+            <Button type="button" size="sm" variant="outline" className="text-red-600 hover:text-red-700"
+              disabled={phase === "confirming" || mathRepairing}
+              onClick={() => deleteBlock(block.id)}>
+              <Trash2 className="h-3.5 w-3.5" />
+              删除
+            </Button>
           </div>
         </div>
 
@@ -2283,13 +2336,19 @@ export function ExtractReviewModal({
             </div>
           )}
 
+          {renderInsertBlock(null, "在开头添加空白区域")}
           {blocks.length === 0 ? (
             <div className="py-12 text-center text-sm text-ink-400">
               <FileText className="mx-auto mb-2 h-10 w-10 text-ink-200" />
               暂无文档块
             </div>
           ) : (
-            blocks.map(renderDocumentBlock)
+            blocks.map((block) => (
+              <div key={block.id} className="space-y-3">
+                {renderDocumentBlock(block)}
+                {renderInsertBlock(block.id, `在第${block.order + 1}块后添加空白区域`)}
+              </div>
+            ))
           )}
         </div>
       </div>
