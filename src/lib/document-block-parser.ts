@@ -23,6 +23,8 @@ export interface DocumentBlock {
   type: DocumentBlockType;
   content: string;
   fillBlankOriginalContent?: string;
+  /** Original underlined stem, retained for reclassifying a question as knowledge. */
+  inlineAnswerSource?: string;
   order: number;
   questionType?: QuestionType;
   categories?: string[];
@@ -2380,6 +2382,7 @@ function normalizeInlineDocumentAnswers(blocks: DocumentBlock[]): DocumentBlock[
       if (extracted.answer && !block.answer?.trim()) block.answer = extracted.answer;
     } else if (block.questionType === "short") {
       const extracted = extractUnderlinedAnswers(block.content);
+      if (extracted.answers.length) block.inlineAnswerSource = block.content;
       block.content = extracted.content;
       if (extracted.answers.length && !block.answer?.trim()) {
         block.answer = extracted.answers.join("；");

@@ -197,6 +197,44 @@ describe("ExtractReviewModal", () => {
     expect(saved.content).not.toContain("<u>");
   });
 
+  it("recovers previously extracted question answers in their original knowledge blank positions", async () => {
+    const user = userEvent.setup();
+    const source = '概念 <u>平行</u>，另留 ____，结论 <u>$x^2$</u>。';
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[{ id: "block-knowledge", type: "question", questionType: "short",
+        content: '概念 ______，另留 ____，结论 ____。', inlineAnswerSource: source,
+        answer: '平行；$x^2$', order: 0, status: "new" }]}
+    />);
+    await user.selectOptions(screen.getByLabelText("调整区域属性"), "knowledge");
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const saved = mocks.confirmExtract.mock.calls[0][2].knowledgeBlocks[0];
+    expect(saved.inlineAnswers).toEqual(["平行", "$x^2$"]);
+    expect(saved.content).toContain('概念 <span class="knowledge-answer-blank" data-answer-index="1">____</span>，另留 ____，结论 <span class="knowledge-answer-blank" data-answer-index="2">____</span>。');
+    expect(saved.content).not.toContain("【答案】");
+  });
+
+  it("recovers ordered answers for older fill-blank blocks without source metadata", async () => {
+    const user = userEvent.setup();
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[{ id: "block-knowledge", type: "question", questionType: "short",
+        content: '概念 ____，结论 ____。', answer: '平行；垂直', order: 0, status: "new" }]}
+    />);
+    await user.selectOptions(screen.getByLabelText("调整区域属性"), "knowledge");
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const saved = mocks.confirmExtract.mock.calls[0][2].knowledgeBlocks[0];
+    expect(saved.inlineAnswers).toEqual(["平行", "垂直"]);
+    expect(saved.content).toContain('data-answer-index="2"');
+    expect(saved.content).not.toContain("【答案】");
+  });
+
   it("extracts table underlines when a question is changed to short answer", async () => {
     const user = userEvent.setup();
     mocks.authState.teacher.subject = "数学";

@@ -2771,6 +2771,7 @@ describe("inline answers in mathematics documents", () => {
     const blocks = parseDocumentBlocks("二、填空题\n2. 解为 <u>2</u>，根的个数是 <u>两个</u>。", config);
     const question = blocks.find((block) => block.type === "question")!;
     expect(question).toMatchObject({ questionType: "short", answer: "2；两个" });
+    expect(question.inlineAnswerSource).toBe("2. 解为 <u>2</u>，根的个数是 <u>两个</u>。");
     expect(question.content).not.toContain("<u>");
     expect(question.content.match(/_{4,}/g)).toHaveLength(2);
   });
