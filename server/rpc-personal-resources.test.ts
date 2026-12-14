@@ -174,6 +174,37 @@ describe("personal resource RPC authorization", () => {
     expect(backInOriginalSchool.map((item) => item.id)).toContain(extracted.id);
   });
 
+  it("confirms an owned document with its original school ID after switching schools", async () => {
+    const appState = state();
+    const teacher = appState.teachers[0];
+    teacher.schoolId = "school-a";
+    const store = storeFor(appState);
+    const source = await invokeRpc(store, session(), "lecture", "createLecture", [
+      teacher.id, "school-a", {
+        title: "跨校原稿", chapterIds: [], knowledgePointIds: [], grade: "高一",
+        schoolYear: "2026-2027", classIds: [], studentIds: [], sections: [],
+      },
+    ]) as Lecture;
+    teacher.schoolId = "school-b";
+    const args = [teacher.id, "school-a", { questions: [], knowledgeBlocks: [] },
+      [], [], "高一", "2026-2027", "上学期", source.id, undefined, undefined, "lecture", []];
+    const unrelatedSchoolArgs = [...args];
+    unrelatedSchoolArgs[1] = "school-unrelated";
+    await expect(invokeRpc(store, session(), "extract", "confirmExtract", unrelatedSchoolArgs))
+      .rejects.toThrow("无权访问其他学校的数据");
+    const foreign = { ...source, id: "foreign-source", teacherId: "teacher-2" };
+    (appState.lectures as Lecture[]).push(foreign);
+    const foreignArgs = [...args];
+    foreignArgs[8] = foreign.id;
+    await expect(invokeRpc(store, session(), "extract", "confirmExtract", foreignArgs))
+      .rejects.toThrow("无权访问其他学校的数据");
+    await expect(invokeRpc(store, session(), "extract", "confirmExtract", args))
+      .resolves.toMatchObject({ createdQuestions: [], createdMaterials: [] });
+    expect((appState.lectures as Lecture[]).find((item) => item.sourceResourceId === source.id))
+      .toMatchObject({ teacherId: teacher.id, schoolId: "school-b" });
+    expect((appState.lectures as Lecture[]).find((item) => item.id === source.id)?.schoolId).toBe("school-a");
+  });
+
   it("still rejects another school's scope embedded in resource filters", async () => {
     const store = storeFor(state());
 
