@@ -106,7 +106,7 @@ describe("AnswerSheetComposer", () => {
       (node) => node.textContent || "");
     expect(headings.map((heading) => heading.match(/、([^（]+)/)?.[1])).toEqual(["未分组", "代数计算", "图形证明"]);
     expect(headings.join(" ")).not.toMatch(/单选题|多选题|填空题|解答题/);
-    const rows = Array.from(container.querySelectorAll('[data-answer-sheet-flow-item="question"]'),
+    const rows = Array.from(container.querySelectorAll('[data-answer-sheet-flow-item="question"], [data-answer-sheet-flow-item="zone-choice"] [data-testid="choice-answer"]'),
       (node) => node.textContent || "");
     expect(rows).toHaveLength(6);
     expect(rows.map((row) => row.match(/(?:例1|[1-6])\./)?.[0])).toEqual(["5.", "例1.", "4.", "6.", "2.", "3."]);
@@ -115,22 +115,19 @@ describe("AnswerSheetComposer", () => {
   it("does not render an ungrouped heading when a project-layout paper has no projects", () => {
     const { container } = renderComposer({ sourceLayoutMode: "flat", projects: [] });
     expect(container.querySelector('[data-answer-sheet-flow-item="group-heading"]')).not.toBeInTheDocument();
-    expect(container.querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-answer-sheet-flow-item="question"], [data-answer-sheet-flow-item="zone-choice"] [data-testid="choice-answer"]')).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "预览答题卡" }));
     expect(container.querySelector('[data-answer-sheet-flow-item="group-heading"]')).not.toBeInTheDocument();
   });
 
-  it("aligns school and class labels and centers the student number title", () => {
+  it("aligns class label and centers the student number title without a school field", () => {
     renderComposer();
-    const school = screen.getByText("学校：").parentElement!;
     const classroom = screen.getByText("班级：").parentElement!;
-    expect(school).toHaveClass("text-sm");
     expect(classroom).toHaveClass("text-sm");
-    expect(screen.getByLabelText("学校填写区")).toBeInTheDocument();
+    expect(screen.queryByLabelText("学校填写区")).not.toBeInTheDocument();
     expect(screen.getByText("学号")).toHaveClass("text-center");
 
     fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "8K" } });
-    expect(screen.getByText("学校：").parentElement).toHaveClass("text-xs");
     expect(screen.getByText("班级：").parentElement).toHaveClass("text-xs");
     expect(screen.getByText("学号")).toHaveClass("text-center");
   });
@@ -271,8 +268,8 @@ describe("AnswerSheetComposer", () => {
     expect(identityArea).toHaveClass("flex");
     expect(identityFields).toHaveClass("border", "border-ink-900", "w-[38mm]");
     expect(identityFields).not.toHaveClass("h-[54mm]");
-    expect(identityFields).toHaveTextContent("学校：");
-    expect(identityFields).toContainElement(screen.getByLabelText("学校填写区"));
+    expect(identityFields).not.toHaveTextContent("学校：");
+    expect(screen.queryByLabelText("学校填写区")).not.toBeInTheDocument();
     expect(identityFields.nextElementSibling).toBe(studentNumberColumn);
     expect(studentNumberColumn.nextElementSibling).toBe(qrPosition);
     expect(studentNumberColumn).toHaveClass("border", "border-ink-900");
@@ -288,8 +285,9 @@ describe("AnswerSheetComposer", () => {
     expect(studentNumberColumn).toHaveClass("w-[52mm]");
     expect(qrPosition).toHaveClass("w-[24mm]");
     expect(screen.getByLabelText("姓名签名填写区")).toHaveClass("block", "w-[32mm]", "h-[13mm]", "shrink-0");
-    expect(screen.getByTestId("student-number-grid")).toHaveClass("w-[46mm]", "shrink-0");
-    expect(screen.getAllByTestId("student-number-row")[0].firstElementChild).toHaveClass("w-[4mm]", "h-[4mm]", "shrink-0");
+    expect(screen.getByTestId("student-number-grid")).toHaveClass("w-full");
+    expect(screen.getAllByTestId("student-number-row")[0].querySelectorAll("rect")).toHaveLength(4);
+    expect(screen.getAllByTestId("student-number-row")[0].querySelector("circle")).toHaveAttribute("fill", "#fff");
     expect(screen.getByLabelText("试卷答题卡二维码")).toHaveStyle({ width: "20mm", height: "20mm" });
     expect(screen.getByLabelText("姓名签名填写区").previousElementSibling).toHaveTextContent("姓名：");
   });
@@ -460,7 +458,7 @@ describe("AnswerSheetComposer", () => {
 
     try {
       const { container } = renderComposer({
-        initialSettings: { paperSize: "A4", a4Columns: 2 },
+        initialSettings: { paperSize: "A4", a4Columns: 2, mode: "with-questions" },
         questions: [
           { id: "a", type: "single", stem: "A" },
           { id: "b", type: "single", stem: "B" },
@@ -493,7 +491,7 @@ describe("AnswerSheetComposer", () => {
 
     try {
       const { container } = renderComposer({
-        initialSettings: { paperSize: "A3", widePaperColumns: 3 },
+        initialSettings: { paperSize: "A3", widePaperColumns: 3, mode: "with-questions" },
       });
       const editor = screen.getByTestId("answer-sheet-editor-pages");
       const editedColumns = container.querySelectorAll<HTMLElement>(".answer-sheet-editor-page");
@@ -607,7 +605,7 @@ describe("AnswerSheetComposer", () => {
     });
 
     try {
-      const { container } = renderComposer({ initialSettings: { a4Columns: 2 } });
+      const { container } = renderComposer({ initialSettings: { a4Columns: 2, mode: "with-questions" } });
       const sheets = container.querySelectorAll<HTMLElement>(".answer-sheet-paper");
       expect(sheets).toHaveLength(2);
       expect(screen.getAllByTestId("answer-sheet-page-header")).toHaveLength(1);
@@ -634,7 +632,7 @@ describe("AnswerSheetComposer", () => {
     try {
       const { container } = renderComposer({
         initialViewMode: "preview",
-        initialSettings: { paperSize: "8K", widePaperColumns: 2 },
+        initialSettings: { paperSize: "8K", widePaperColumns: 2, mode: "with-questions" },
         questions: Array.from({ length: 5 }, (_, index) => ({
           id: `q${index}`, type: "single" as const, stem: String(index),
         })),
@@ -1163,6 +1161,51 @@ describe("AnswerSheetComposer", () => {
     expect(screen.queryByLabelText("选择题填涂方向")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("显题干答题区布局"), { target: { value: "concentrated" } });
     expect(screen.getByLabelText("选择题填涂方向")).toHaveValue("vertical");
+  });
+
+  it("groups blank choices by five and persists the direction without showing stems", () => {
+    const onSettingsChange = vi.fn();
+    renderComposer({
+      questions: Array.from({ length: 12 }, (_, index) => ({
+        id: String(index), type: index < 7 ? "single" as const : "multiple" as const,
+        stem: "隐藏题干", options: ["A", "B", "C", "D"],
+      })),
+      initialSettings: { mode: "blank" },
+      sourceLayoutMode: "grouped",
+      onSettingsChange,
+    });
+    expect(screen.queryByText("隐藏题干")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("choice-answer-group").map(group => group.children.length)).toEqual([5, 2, 5]);
+    fireEvent.change(screen.getByLabelText("选择题填涂方向"), { target: { value: "vertical" } });
+    expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({ concentratedChoiceDirection: "vertical" }));
+    fireEvent.click(screen.getByRole("button", { name: "预览答题卡" }));
+    expect(screen.getAllByTestId("choice-answer-group").every(group => group.dataset.direction === "vertical")).toBe(true);
+  });
+
+  it("prints one normalized question number and leaves decimal stems intact", () => {
+    const { container } = renderComposer({
+      initialSettings: { mode: "with-questions", choiceLayout: "concentrated" },
+      questions: [
+        { id: "a", type: "single", label: "1. .", stem: "<p>1. 已知集合</p>" },
+        { id: "b", type: "short", label: "2．", stem: "2.5 + 3 =" },
+      ],
+    });
+    expect(container.querySelector('[data-question-id="a"] .answer-sheet-question-number')).toHaveTextContent(/^1\.$/);
+    expect(container.querySelector('[data-question-id="a"] .answer-sheet-question-stem')).toHaveTextContent(/^已知集合$/);
+    expect(container.querySelector('[data-question-id="b"] .answer-sheet-question-stem')).toHaveTextContent("2.5 + 3 =");
+    expect(screen.getByTestId("choice-answer")).toHaveTextContent(/^1\.\[A\]/);
+  });
+
+  it("uses the reference four-bit encoding with odd parity for all ten legend digits", () => {
+    renderComposer();
+    const legend = screen.getByTestId("student-number-legend");
+    expect(legend.children).toHaveLength(10);
+    Array.from(legend.children).forEach((cell, value) => {
+      const bits = Array.from(cell.querySelectorAll("rect"), rect => rect.getAttribute("fill") === "#111");
+      expect(bits.reduce((number, bit) => number * 2 + Number(bit), 0)).toBe(value);
+      const parity = cell.querySelector("circle")?.getAttribute("fill") === "#111";
+      expect((bits.filter(Boolean).length + Number(parity)) % 2).toBe(1);
+    });
   });
 
   it("groups choices by five, wraps groups to the next row and retains the order in both directions", () => {
