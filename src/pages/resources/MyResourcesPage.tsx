@@ -1207,16 +1207,48 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     isTreeEnabled,
   ]);
 
+  const directoryKind = activeTab === "question" || activeTab === "basket" ? null
+    : activeTab === "answerSheet" ? (isTreeEnabled("chapter") ? "chapter" : null)
+    : isTreeEnabled(leftTab) ? leftTab : enabledTreeKinds[0] || null;
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [directoryRetry, setDirectoryRetry] = useState(0);
+  const directoryTeacherId = teacher?.id || schoolId;
+  const directorySubject = teacher?.subject;
   useEffect(() => {
-    const scope = teacher?.id || schoolId;
-    if (activeTab === "question" || activeTab === "basket") return;
-    if (isTreeEnabled("chapter")) void knowledgeService.getChapterTree(scope).then(setChapterTree);
-    if (activeTab !== "answerSheet") {
-      if (isTreeEnabled("knowledge")) void knowledgeService.getKnowledgeTree(scope).then(setKnowledgeTree);
-      if (isTreeEnabled("method")) void knowledgeService.getMethodTree(scope).then(setMethodTree);
-      if (isTreeEnabled("error")) void knowledgeService.getErrorReasonTree(scope).then(setErrorTree);
+    setChapterTree(null);
+    setKnowledgeTree(null);
+    setMethodTree(null);
+    setErrorTree(null);
+  }, [directoryTeacherId, schoolId, directorySubject]);
+
+  useEffect(() => {
+    if (!directoryKind || !directoryTeacherId) return;
+    setDirectoryError(null);
+    let cancelled = false;
+    const requests = {
+      chapter: [knowledgeService.getChapterTree, setChapterTree],
+      knowledge: [knowledgeService.getKnowledgeTree, setKnowledgeTree],
+      method: [knowledgeService.getMethodTree, setMethodTree],
+      error: [knowledgeService.getErrorReasonTree, setErrorTree],
+    } as const;
+    const [request, update] = requests[directoryKind];
+    const key = resourceCacheKey("question-directory", {
+      teacherId: directoryTeacherId, schoolId: schoolId || undefined, subject: directorySubject,
+    }, directoryKind);
+    const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
+    if (cached) {
+      update(cached);
+      return;
     }
-  }, [activeTab, schoolId, teacher?.id, teacher?.subject, isTreeEnabled]);
+    void request(directoryTeacherId, false).then((tree) => {
+      if (cancelled) return;
+      writeResourceCache(key, tree);
+      update(tree);
+    }).catch(() => {
+      if (!cancelled) setDirectoryError("目录加载失败");
+    });
+    return () => { cancelled = true; };
+  }, [directoryKind, directoryTeacherId, schoolId, directorySubject, directoryRetry]);
 
   useEffect(() => {
     if (!isTreeEnabled(leftTab)) setLeftTab(enabledTreeKinds[0] || "chapter");
@@ -3834,9 +3866,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             ) : (activeTab === "answerSheet" && !isTreeEnabled("chapter")) || enabledTreeKinds.length === 0 ? (
               <p className="py-6 text-center text-sm text-ink-500">当前未启用可用的目录筛选</p>
             ) : (
-              <div className="flex items-center justify-center py-10">
-                <Spinner size={20} />
-              </div>
+              directoryError ? (
+                <div role="alert" className="py-6 text-center text-sm text-ink-500">
+                  {directoryError}
+                  <button type="button" className="ml-2 underline" onClick={() => setDirectoryRetry((value) => value + 1)}>重试</button>
+                </div>
+              ) : (
+                <div role="status" className="flex items-center justify-center py-10">
+                  <Spinner size={20} />
+                  <span className="sr-only">正在加载目录</span>
+                </div>
+              )
             )}
           </Card>
         )}

@@ -19,7 +19,7 @@ import type {
 import { db } from "../runtime-db.js";
 import { delay, genId } from "../domain-shared.js";
 import type { AppState, TeacherRecord } from "../types.js";
-import { resourceSubject, selectedSubject } from "../lib/resource-subject.js";
+import { resourceSubject, selectedSubject, teacherById } from "../lib/resource-subject.js";
 import { annotateTreeWithQuestionCounts } from "./tree-counts.js";
 
 // 收集某节点及其所有子孙 ID
@@ -137,9 +137,7 @@ function defaultDirectoryRootName(type: TreeNodeType): string {
 }
 
 function directoryTeacher(teacherId: string): DirectoryTeacher {
-  const teacher = ((db.read("teachers") || []) as DirectoryTeacher[]).find(
-    (item) => item.id === teacherId,
-  );
+  const teacher = teacherById((db.read("teachers") || []) as TeacherRecord[], teacherId);
   if (!teacher) throw new Error("教师不存在");
   return teacher;
 }
@@ -412,13 +410,13 @@ function directoryRecords(
   initialize = true,
 ): DirectoryRecord[] {
   const collection = directoryCollection(type);
-  const teacher = ((db.read("teachers") || []) as DirectoryTeacher[]).find(
-    (item) => item.id === scopeId,
-  );
+  const teacher = teacherById((db.read("teachers") || []) as TeacherRecord[], scopeId);
   if (teacher) {
     if (initialize) ensurePersonalDirectory(scopeId, type);
+    const subject = currentDirectorySubject(scopeId);
+    const legacy = legacyDirectorySubject(scopeId);
     return ((db.read(collection) || []) as DirectoryRecord[]).filter(
-      (item) => item.teacherId === scopeId && belongsToCurrentSubject(item, scopeId),
+      (item) => item.teacherId === scopeId && (item.subject ?? legacy) === subject,
     );
   }
   return ((db.read(collection) || []) as DirectoryRecord[]).filter(
@@ -571,14 +569,35 @@ function activeDirectoryCatalog(teacherId: string, type: TreeNodeType): Director
   return scoped.find((item) => item.isActive) || scoped[0];
 }
 
+const directoryNameIndexes = new WeakMap<DirectoryRecord[], {
+  teachers: TeacherRecord[];
+  scopes: Map<string, Map<string, string>>;
+}>();
+
+function directoryNameIndex(teacherId: string, type: TreeNodeType): Map<string, string> {
+  const source = db.read(directoryCollection(type)) as DirectoryRecord[] | undefined;
+  const teachers = db.read("teachers") as TeacherRecord[];
+  const immutable = source && teachers && Object.isFrozen(source) && Object.isFrozen(teachers);
+  let entry = immutable ? directoryNameIndexes.get(source) : undefined;
+  if (entry?.teachers !== teachers) entry = undefined;
+  const cached = entry?.scopes.get(teacherId);
+  if (cached) return cached;
+  const names = new Map(directoryRecords(teacherId, type, false).map((record) => [record.id, record.name]));
+  if (immutable) {
+    if (!entry) directoryNameIndexes.set(source, entry = { teachers, scopes: new Map() });
+    if (entry.scopes.size >= 64) entry.scopes.delete(entry.scopes.keys().next().value!);
+    entry.scopes.set(teacherId, names);
+  }
+  return names;
+}
+
 /** Resolve labels needed by the current question page without fetching entire trees. */
 export function questionDirectoryNames(teacherId: string, questions: readonly Question[]): import("../../src/types/index.js").QuestionPageDirectoryNames {
   const names = (type: TreeNodeType, ids: Iterable<string>) => {
     const wanted = new Set(ids);
     if (!wanted.size) return {};
-    return Object.fromEntries(directoryRecords(teacherId, type, false)
-      .filter((record) => wanted.has(record.id))
-      .map((record) => [record.id, record.name]));
+    const index = directoryNameIndex(teacherId, type);
+    return Object.fromEntries([...wanted].filter((id) => index.has(id)).map((id) => [id, index.get(id)!]));
   };
   return {
     chapter: names("chapter", questions.flatMap((question) => question.chapterIds || [])),
@@ -990,45 +1009,27 @@ function updateDirectoryReferences(
 }
 
 // 将扁平章节列表构建为树形结构
-function buildChapterTree(
-  chapters: Chapter[],
-  parentId: string | null = null,
-): TreeNode[] {
-  return chapters
-    .filter((c) => c.parentId === parentId)
-    .sort((a, b) => a.order - b.order)
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      type: "chapter" as const,
-      count: 0,
-      order: c.order,
-      parentId: c.parentId,
-      level: c.level,
-      prerequisites: c.prerequisites,
-      children: buildChapterTree(chapters, c.id),
-    }));
-}
-
-function buildKnowledgeTree(
-  points: KnowledgePoint[],
-  parentId: string | null = null,
-  type: "knowledge" | "method" | "error" = "knowledge",
-): TreeNode[] {
-  return points
-    .filter((p) => p.parentId === parentId)
-    .sort((a, b) => a.order - b.order)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
+function buildDirectoryTree(records: DirectoryRecord[], type: TreeNodeType): TreeNode[] {
+  const groups = new Map<string | null, DirectoryRecord[]>();
+  for (const record of records) {
+    const bucket = groups.get(record.parentId);
+    if (bucket) bucket.push(record);
+    else groups.set(record.parentId, [record]);
+  }
+  for (const bucket of groups.values()) bucket.sort((a, b) => a.order - b.order);
+  const build = (parentId: string | null): TreeNode[] =>
+    (groups.get(parentId) || []).map((record) => ({
+      id: record.id,
+      name: record.name,
       type,
       count: 0,
-      order: p.order,
-      parentId: p.parentId,
-      level: p.level,
-      prerequisites: p.prerequisites,
-      children: buildKnowledgeTree(points, p.id, type),
+      order: record.order,
+      parentId: record.parentId,
+      level: record.level,
+      prerequisites: record.prerequisites,
+      children: build(record.id),
     }));
+  return build(null);
 }
 
 function remapPrerequisites(type: PrerequisiteNodeType, replacements: Map<string, string>): void {
@@ -1062,7 +1063,7 @@ function getAliasIds(knowledgePointId: string, scopeId: string): string[] {
 
 function directoryQuestions(scopeId: string): Question[] {
   const teachers = (db.read("teachers") || []) as TeacherRecord[];
-  const teacher = teachers.find((item) => item.id === scopeId);
+  const teacher = teacherById(teachers, scopeId);
   const questions = db.read("questions") as Question[];
   if (!teacher) return questions.filter((question) => question.schoolId === scopeId);
 
@@ -1072,6 +1073,52 @@ function directoryQuestions(scopeId: string): Question[] {
     question.teacherId === scopeId &&
     (!subject || resourceSubject(state, question as unknown as Record<string, unknown>) === subject),
   );
+}
+
+// Read-only RPC snapshots reuse frozen collection identities. Mutable transaction
+// state deliberately bypasses the cache so in-place changes cannot become stale.
+const directoryTreeCache = new WeakMap<DirectoryRecord[], Map<string, {
+  teachers: TeacherRecord[];
+  catalogs: DirectoryCatalog[];
+  questions: Question[] | undefined;
+  tree: TreeNode;
+}>>();
+
+function getDirectoryTree(scopeId: string, type: TreeNodeType, includeCounts: boolean): TreeNode {
+  const source = db.read(directoryCollection(type)) as DirectoryRecord[] | undefined;
+  const teachers = db.read("teachers") as TeacherRecord[];
+  const catalogs = db.read("directoryCatalogs") as DirectoryCatalog[];
+  const questions = includeCounts ? db.read("questions") as Question[] : undefined;
+  const immutable = Boolean(source && teachers && catalogs &&
+    Object.isFrozen(source) && Object.isFrozen(teachers) && Object.isFrozen(catalogs) &&
+    (!includeCounts || (questions && Object.isFrozen(questions))));
+  const key = JSON.stringify([scopeId, type, includeCounts]);
+  const cache = immutable && source ? directoryTreeCache.get(source) : undefined;
+  const hit = cache?.get(key);
+  if (hit && hit.teachers === teachers && hit.catalogs === catalogs && hit.questions === questions) {
+    return structuredClone(hit.tree);
+  }
+  const records = directoryRecords(scopeId, type, false);
+  const active = teacherById(teachers || [], scopeId) ? activeDirectoryCatalog(scopeId, type) : null;
+  let tree: TreeNode = {
+    id: "root",
+    name: active?.rootName?.trim() || defaultDirectoryRootName(type),
+    type,
+    count: 0,
+    children: buildDirectoryTree(records, type),
+  };
+  if (includeCounts) {
+    tree = annotateTreeWithQuestionCounts(tree, directoryQuestions(scopeId), type,
+      type === "knowledge" ? records as KnowledgePoint[] : undefined);
+  }
+  if (immutable && source) {
+    let entries = cache;
+    if (!entries) directoryTreeCache.set(source, entries = new Map());
+    if (entries.size >= 64 && !entries.has(key)) entries.delete(entries.keys().next().value!);
+    entries.set(key, { teachers, catalogs, questions, tree });
+    return structuredClone(tree);
+  }
+  return tree;
 }
 
 export const knowledgeService = {
@@ -1148,71 +1195,19 @@ export const knowledgeService = {
   },
 
   async getChapterTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const chapters = directoryRecords(scopeId, "chapter", false) as Chapter[];
-    const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
-      (item) => item.id === scopeId,
-    );
-    const active = teacherScope
-      ? activeDirectoryCatalog(scopeId, "chapter")
-      : null;
-    const tree: TreeNode = {
-      id: "root",
-      name: active?.rootName?.trim() || defaultDirectoryRootName("chapter"),
-      type: "chapter",
-      count: 0,
-      children: buildChapterTree(chapters, null),
-    };
-    return includeCounts ? annotateTreeWithQuestionCounts(tree, directoryQuestions(scopeId), "chapter") : tree;
+    return getDirectoryTree(scopeId, "chapter", includeCounts);
   },
 
   async getKnowledgeTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const points = directoryRecords(scopeId, "knowledge", false) as KnowledgePoint[];
-    const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
-      (item) => item.id === scopeId,
-    );
-    const active = teacherScope
-      ? activeDirectoryCatalog(scopeId, "knowledge")
-      : null;
-    const tree: TreeNode = {
-      id: "root",
-      name: active?.rootName?.trim() || defaultDirectoryRootName("knowledge"),
-      type: "knowledge",
-      count: 0,
-      children: buildKnowledgeTree(points, null),
-    };
-    return includeCounts ? annotateTreeWithQuestionCounts(tree, directoryQuestions(scopeId), "knowledge", points) : tree;
+    return getDirectoryTree(scopeId, "knowledge", includeCounts);
   },
 
   async getMethodTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const methods = directoryRecords(scopeId, "method", false) as ThoughtMethod[];
-    const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
-      (item) => item.id === scopeId,
-    );
-    const active = teacherScope ? activeDirectoryCatalog(scopeId, "method") : null;
-    const tree: TreeNode = {
-      id: "root",
-      name: active?.rootName?.trim() || defaultDirectoryRootName("method"),
-      type: "method",
-      count: 0,
-      children: buildKnowledgeTree(methods, null, "method"),
-    };
-    return includeCounts ? annotateTreeWithQuestionCounts(tree, directoryQuestions(scopeId), "method") : tree;
+    return getDirectoryTree(scopeId, "method", includeCounts);
   },
 
   async getErrorReasonTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
-    const reasons = directoryRecords(scopeId, "error", false) as ErrorReason[];
-    const teacherScope = ((db.read("teachers") || []) as DirectoryTeacher[]).some(
-      (item) => item.id === scopeId,
-    );
-    const active = teacherScope ? activeDirectoryCatalog(scopeId, "error") : null;
-    const tree: TreeNode = {
-      id: "root",
-      name: active?.rootName?.trim() || defaultDirectoryRootName("error"),
-      type: "error",
-      count: 0,
-      children: buildKnowledgeTree(reasons, null, "error"),
-    };
-    return includeCounts ? annotateTreeWithQuestionCounts(tree, directoryQuestions(scopeId), "error") : tree;
+    return getDirectoryTree(scopeId, "error", includeCounts);
   },
 
   async listDirectoryCatalogs(
