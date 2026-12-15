@@ -1,9 +1,22 @@
 import type { AppState, TeacherRecord } from "../types.js";
 
+const teacherIndexes = new WeakMap<readonly TeacherRecord[], Map<string, TeacherRecord>>();
+
+export function teacherById(teachers: readonly TeacherRecord[], id: unknown): TeacherRecord | undefined {
+  if (typeof id !== "string") return undefined;
+  if (!Object.isFrozen(teachers)) return teachers.find((teacher) => teacher.id === id);
+  let index = teacherIndexes.get(teachers);
+  if (!index) {
+    index = new Map(teachers.map((teacher) => [teacher.id, teacher]));
+    teacherIndexes.set(teachers, index);
+  }
+  return index.get(id);
+}
+
 /** Older resources did not persist their subject. Assign them to the first approved subject. */
 export function resourceSubject(state: AppState, resource: Record<string, unknown>): string {
   if (typeof resource.subject === "string" && resource.subject.trim()) return resource.subject.trim();
-  const owner = state.teachers.find((teacher) => teacher.id === resource.teacherId);
+  const owner = teacherById(state.teachers, resource.teacherId);
   if (!owner) return "";
   const affiliations = owner.affiliations || [];
   const affiliation = affiliations.find((item) => item.schoolId === resource.schoolId)

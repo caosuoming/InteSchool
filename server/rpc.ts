@@ -583,6 +583,18 @@ function authorize(
   }
   const params = (serviceParameters as Record<string, Record<string, readonly string[]>>)[service]?.[method] || [];
   const normalizedArgs = [...args];
+  // A document belongs to its teacher, not to the active affiliation. A
+  // review may have been opened under its original school. Resolve that
+  // particular owned source before normalizing the destination to the session.
+  if (call === "extract.confirmExtract" && allowedSchoolId && Array.isArray(args[12])) {
+    const collection = args[11] === "lecture" ? state.lectures
+      : args[11] === "examPaper" ? state.examPapers : undefined;
+    const source = (collection as Array<{ id: string; teacherId: string; schoolId: string }> | undefined)
+      ?.find((item) => item.id === args[8]);
+    if (source?.teacherId === teacher.id && args[1] === source.schoolId) {
+      normalizedArgs[1] = allowedSchoolId;
+    }
+  }
   const personalDirectoryScopeIndex = service === "knowledge"
     ? PERSONAL_DIRECTORY_SCOPE_ARG_INDEX[method]
     : undefined;

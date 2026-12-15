@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -50,7 +51,7 @@ import { MathHtml } from "@/components/ui/MathHtml";
 import { uploadFile } from "@/services/api";
 import { boardService } from "@/services/board";
 import { BoardCanvas } from "@/components/board/BoardCanvas";
-import { addFreeBoardNode } from "@/components/board/board-free-node";
+import { addFreeBoardNode, FREE_NODE_MAX_WIDTH, FREE_NODE_MAX_HEIGHT } from "@/components/board/board-free-node";
 import type { BoardDocument, BoardNode } from "@/types";
 import { HomeworkHistoryPanel } from "./HomeworkHistoryPanel";
 import { questionService } from "@/services/question";
@@ -124,6 +125,10 @@ interface WritableCanvasProps {
   onStrokesChange?: (strokes: DrawingStroke[]) => void;
   className?: string;
   ariaLabel?: string;
+  verticalOffset?: number;
+  horizontalOffset?: number;
+  coordinateWidth?: number;
+  coordinateHeight?: number;
 }
 
 interface DrawingPoint {
@@ -549,16 +554,18 @@ function drawRecordedStroke(
   stroke: DrawingStroke,
   canvasWidth: number,
   canvasHeight: number,
+  verticalOffset = 0,
+  horizontalOffset = 0,
 ) {
   if (stroke.points.length === 0) return;
   context.beginPath();
   const first = stroke.points[0];
-  context.moveTo(first.x * canvasWidth, first.y * canvasHeight);
+  context.moveTo((first.x - horizontalOffset) * canvasWidth, (first.y - verticalOffset) * canvasHeight);
   for (const point of stroke.points.slice(1)) {
-    context.lineTo(point.x * canvasWidth, point.y * canvasHeight);
+    context.lineTo((point.x - horizontalOffset) * canvasWidth, (point.y - verticalOffset) * canvasHeight);
   }
   if (stroke.points.length === 1) {
-    context.lineTo(first.x * canvasWidth + 0.01, first.y * canvasHeight);
+    context.lineTo((first.x - horizontalOffset) * canvasWidth + 0.01, (first.y - verticalOffset) * canvasHeight);
   }
 
   context.lineJoin = "round";
@@ -695,6 +702,10 @@ function WritableCanvas({
   onStrokesChange,
   className,
   ariaLabel,
+  verticalOffset = 0,
+  horizontalOffset = 0,
+  coordinateWidth,
+  coordinateHeight,
 }: WritableCanvasProps) {
   const highlighterCanvasRef = useRef<HTMLCanvasElement>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -744,15 +755,16 @@ function WritableCanvas({
         drawRecordedStroke(
           highlighterContext,
           stroke,
-          highlighterCanvas.width,
-          highlighterCanvas.height,
+          coordinateWidth || highlighterCanvas.width,
+          coordinateHeight || highlighterCanvas.height,
+          verticalOffset, horizontalOffset,
         );
       }
       if (stroke.kind === "pen" || stroke.kind === "eraser") {
-        drawRecordedStroke(inkContext, stroke, inkCanvas.width, inkCanvas.height);
+        drawRecordedStroke(inkContext, stroke, coordinateWidth || inkCanvas.width, coordinateHeight || inkCanvas.height, verticalOffset, horizontalOffset);
       }
     }
-  }, [getHighlighterContext, getInkContext]);
+  }, [getHighlighterContext, getInkContext, verticalOffset, horizontalOffset, coordinateWidth, coordinateHeight]);
 
   const drawStrokeFragment = useCallback((stroke: DrawingStroke, firstNewPointIndex: number) => {
     const firstPointIndex = Math.max(0, firstNewPointIndex - 1);
@@ -767,16 +779,16 @@ function WritableCanvas({
     if (stroke.kind === "highlighter" || stroke.kind === "eraser") {
       const context = getHighlighterContext();
       if (context && highlighterCanvas) {
-        drawRecordedStroke(context, fragment, highlighterCanvas.width, highlighterCanvas.height);
+        drawRecordedStroke(context, fragment, coordinateWidth || highlighterCanvas.width, coordinateHeight || highlighterCanvas.height, verticalOffset, horizontalOffset);
       }
     }
     if (stroke.kind === "pen" || stroke.kind === "eraser") {
       const context = getInkContext();
       if (context && inkCanvas) {
-        drawRecordedStroke(context, fragment, inkCanvas.width, inkCanvas.height);
+        drawRecordedStroke(context, fragment, coordinateWidth || inkCanvas.width, coordinateHeight || inkCanvas.height, verticalOffset, horizontalOffset);
       }
     }
-  }, [getHighlighterContext, getInkContext]);
+  }, [getHighlighterContext, getInkContext, verticalOffset, horizontalOffset, coordinateWidth, coordinateHeight]);
 
   const flushPendingStrokeDraw = useCallback(() => {
     if (drawFrameRef.current !== null) {
@@ -882,10 +894,10 @@ function WritableCanvas({
     const rect = drawingBoundsRef.current || canvas.getBoundingClientRect();
     drawingBoundsRef.current = rect;
     return {
-      x: rect.width > 0 ? clamp((clientX - rect.left) / rect.width, 0, 1) : 0,
-      y: rect.height > 0 ? clamp((clientY - rect.top) / rect.height, 0, 1) : 0,
+      x: horizontalOffset + (rect.width > 0 ? clamp((clientX - rect.left) / rect.width, 0, 1) * (coordinateWidth ? canvas.width / coordinateWidth : 1) : 0),
+      y: verticalOffset + (rect.height > 0 ? clamp((clientY - rect.top) / rect.height, 0, 1) * (coordinateHeight ? canvas.height / coordinateHeight : 1) : 0),
     };
-  }, []);
+  }, [verticalOffset, horizontalOffset, coordinateWidth, coordinateHeight]);
 
   const pointsFromMoveEvent = useCallback((event: PointerEvent): DrawingPoint[] => {
     const coalescedEvents = event.getCoalescedEvents?.() || [];
@@ -1094,7 +1106,13 @@ export function PresentationMode({
   const [boardsVisible, setBoardsVisible] = useState(false);
   const [linkedBoards, setLinkedBoards] = useState<BoardDocument[]>([]);
   const [linkedBoardIndex, setLinkedBoardIndex] = useState<number | null>(null);
-  const [defaultBoards, setDefaultBoards] = useState<Record<string, BoardDocument>>({});
+  const [defaultBoard, setDefaultBoard] = useState<BoardDocument>({
+    id: "classroom-board", kind: "structure",
+    teacherId: "", schoolId: "", subject: "", title: "空白结构板书",
+    rootNodeId: "", nodes: [], edges: [], createdAt: "", updatedAt: "",
+  });
+  const [structureViews, setStructureViews] = useState<Record<string, { pages: number; offset: number }>>({});
+  const structureViewportRef = useRef<HTMLDivElement>(null);
   const [freeNodeStrokes, setFreeNodeStrokes] = useState<Record<string, DrawingStroke[]>>({});
   const [linkedBoardLoading, setLinkedBoardLoading] = useState(false);
   const [savingBoardId, setSavingBoardId] = useState<string | null>(null);
@@ -1163,13 +1181,25 @@ export function PresentationMode({
   }, [classId, coursewareId, currentSlide?.id, currentSlide?.questionId, currentSlide?.type, recordQuestionProgress]);
   const boards = boardsBySlide[currentSlideStateKey] || [];
   const activeBoardId = activeBoardIdsBySlide[currentSlideStateKey] || null;
-  const defaultBoard: BoardDocument = defaultBoards[currentSlideStateKey] || {
-    id: `classroom-board:${currentSlideStateKey}`, kind: "structure",
-    teacherId: "", schoolId: "", subject: "", title: "空白结构板书",
-    rootNodeId: "", nodes: [], edges: [], createdAt: "", updatedAt: "",
-  };
   const availableStructureBoards = linkedBoards.length ? linkedBoards : [defaultBoard];
   const activeStructureBoard = linkedBoardIndex === null ? undefined : availableStructureBoards[linkedBoardIndex];
+  const structureBoardId = activeStructureBoard?.id;
+  const structureView = (structureBoardId && structureViews[structureBoardId]) || { pages: 2, offset: 0 };
+  useLayoutEffect(() => {
+    const viewport = structureViewportRef.current;
+    if (!structureBoardId || !viewport?.clientHeight) return;
+    const top = structureView.offset * viewport.clientHeight;
+    if (Math.abs(viewport.scrollTop - top) > 1) viewport.scrollTop = top;
+  }, [structureBoardId, structureView.offset, structureView.pages]);
+
+  const updateStructureView = (offset: number) => {
+    if (!structureBoardId) return;
+    setStructureViews((current) => {
+      const pages = Math.max(current[structureBoardId]?.pages || 2, Math.ceil(offset + 1.5));
+      if (current[structureBoardId]?.pages === pages && current[structureBoardId]?.offset === offset) return current;
+      return { ...current, [structureBoardId]: { pages, offset } };
+    });
+  };
   const annotationStateKey = activeStructureBoard ? `structure:${activeStructureBoard.id}` : currentSlideStateKey;
   const currentAnnotationStrokes = annotationStrokesBySlide[annotationStateKey] || [];
   const currentQuestionPanelStrokes = activeStructureBoard ? {} : questionPanelStrokesBySlide[currentSlideStateKey] || {};
@@ -1966,7 +1996,7 @@ export function PresentationMode({
     if (linkedBoards.length) {
       setLinkedBoards((current) => current.map((board) => board.id === next.id ? next : board));
     } else {
-      setDefaultBoards((current) => ({ ...current, [currentSlideStateKey]: next }));
+      setDefaultBoard(next);
     }
   };
   const openFreeQuestion = (node: BoardNode) => {
@@ -1979,8 +2009,8 @@ export function PresentationMode({
     setLinkedBoardIndex(null);
   };
 
-  const renderMainWriting = (className: string) => (
-    <WritableCanvas key={annotationStateKey} tool={tool} preset={selectedDrawingPreset}
+  const renderMainWriting = (className: string, verticalOffset = 0) => (
+    <WritableCanvas key={annotationStateKey} tool={tool} preset={selectedDrawingPreset} verticalOffset={verticalOffset}
       eraserWidth={eraserWidth} clearToken={mainClearToken} strokes={currentAnnotationStrokes}
       onStrokesChange={(strokes) => setAnnotationStrokesBySlide((current) => ({
         ...current, [annotationStateKey]: strokes,
@@ -2567,6 +2597,23 @@ export function PresentationMode({
         )}
         onPointerDown={(event) => event.stopPropagation()}
       >
+        <div className="relative mb-1 flex w-9 flex-col gap-1 rounded-lg border border-white/30 bg-paper/95 p-1 shadow-xl">
+          <button type="button" aria-label={`${side === "left" ? "左侧" : "右侧"}打开结构板书`}
+            aria-pressed={linkedBoardIndex !== null} disabled={linkedBoardLoading}
+            title={linkedBoardIndex !== null ? "隐藏结构板书" : "打开结构板书"}
+            onClick={() => void openLinkedBoards()}
+            className={cn("rounded-md px-2 py-1.5 text-sm font-bold",
+              linkedBoardIndex !== null ? "bg-amber-300 text-ink-900" : "text-ink-700 hover:bg-amber-50")}>
+            板
+          </button>
+          {linkedBoardIndex !== null && availableStructureBoards.length > 1 && (
+            <select aria-label={`${side === "left" ? "左侧" : "右侧"}选择结构板书`}
+              value={linkedBoardIndex} onChange={(event) => setLinkedBoardIndex(Number(event.target.value))}
+              className={cn("absolute top-0 max-w-28 rounded border bg-paper px-1 py-1 text-xs", side === "left" ? "left-full ml-1" : "right-full mr-1")}>
+              {availableStructureBoards.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
+            </select>
+          )}
+        </div>
         <div className="flex flex-col overflow-hidden rounded-xl border border-white/60 bg-paper/95 shadow-2xl backdrop-blur">
           {tabs.map(({ id, short, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -2838,42 +2885,49 @@ export function PresentationMode({
 
         {activeStructureBoard && (
           <div className="absolute inset-0 z-[15]" data-testid="linked-board-page">
-            <BoardCanvas key={activeStructureBoard.id} board={activeStructureBoard} classroom selectionMode={tool === "select"}
-              onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
-              renderBackgroundWriting={() => renderMainWriting("z-[15]")}
-              renderFreeWriting={(node) => {
-                const key = `${activeStructureBoard.id}:${node.id}`;
-                return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
-                  clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
-                  onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
-              }} />
-            <button type="button" onClick={() => changeLinkedBoard(addFreeBoardNode(activeStructureBoard))}
-              className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded border bg-paper px-3 py-2 text-sm">添加自由节点</button>
+            <div key={activeStructureBoard.id} ref={structureViewportRef}
+              className="absolute inset-0 overflow-y-auto overscroll-contain"
+              data-testid="structure-board-viewport"
+              onScroll={(event) => {
+                const viewport = event.currentTarget;
+                if (viewport.clientHeight) updateStructureView(viewport.scrollTop / viewport.clientHeight);
+              }}>
+              <div className="relative" style={{ height: `${structureView.pages * 100}%` }}>
+                <BoardCanvas board={activeStructureBoard} classroom selectionMode={tool === "select"}
+                  verticalPages={structureView.pages}
+                  onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
+                  renderBackgroundWriting={() => <div className="pointer-events-none absolute inset-x-0 z-[15]"
+                    style={{ top: `${structureView.offset / structureView.pages * 100}%`, height: `${100 / structureView.pages}%` }}>
+                    {renderMainWriting("z-[15]", structureView.offset)}
+                  </div>}
+                  renderFreeWriting={(node) => {
+                    const key = `${activeStructureBoard.id}:${node.id}`;
+                    return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
+                      clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
+                      coordinateWidth={FREE_NODE_MAX_WIDTH} coordinateHeight={FREE_NODE_MAX_HEIGHT}
+                      horizontalOffset={-(node.freeContentOffsetX || 0) / FREE_NODE_MAX_WIDTH}
+                      verticalOffset={-(node.freeContentOffsetY || 0) / FREE_NODE_MAX_HEIGHT}
+                      onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
+                  }} />
+              </div>
+            </div>
+            <div className="absolute bottom-[4.25rem] left-16 z-30 flex flex-wrap gap-1">
+              <button type="button" onClick={() => {
+                const next = addFreeBoardNode(activeStructureBoard);
+                const node = next.nodes.at(-1);
+                if (node) changeLinkedBoard({ ...next, nodes: next.nodes.map((item) => item.id === node.id
+                  ? { ...item, y: item.y + structureView.offset * 100 } : item) });
+              }} className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">添加自由节点</button>
+              <button type="button" onClick={() => updateStructureView(structureView.offset + 1)}
+                className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">向下延展</button>
+              {structureView.offset > 0 && <button type="button" onClick={() => updateStructureView(Math.max(0, structureView.offset - 1))}
+                className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">向上返回</button>}
+            </div>
           </div>
         )}
 
         {linkedBoardIndex === null && renderMainWriting("z-10")}
 
-        {(["left", "right"] as const).map((side) => (
-            <div key={side} className={cn("absolute bottom-[12rem] z-[95] flex flex-col gap-1 rounded-lg border border-white/30 bg-paper/95 p-1 shadow-xl",
-              side === "left" ? "left-4" : "right-4")} data-presentation-popup-root>
-              <button type="button" aria-label={`${side === "left" ? "左侧" : "右侧"}打开结构板书`}
-                aria-pressed={linkedBoardIndex !== null} disabled={linkedBoardLoading}
-                title={linkedBoardIndex !== null ? "隐藏结构板书" : "打开结构板书"}
-                onClick={() => void openLinkedBoards()}
-                className={cn("rounded-md px-2 py-1.5 text-sm font-bold",
-                  linkedBoardIndex !== null ? "bg-amber-300 text-ink-900" : "text-ink-700 hover:bg-amber-50")}>
-                板
-              </button>
-              {linkedBoardIndex !== null && availableStructureBoards.length > 1 && (
-                <select aria-label={`${side === "left" ? "左侧" : "右侧"}选择结构板书`}
-                  value={linkedBoardIndex} onChange={(event) => setLinkedBoardIndex(Number(event.target.value))}
-                  className="max-w-28 rounded border bg-paper px-1 py-1 text-xs">
-                  {availableStructureBoards.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
-                </select>
-              )}
-            </div>
-        ))}
         {renderSideRail("left")}
         {renderSideRail("right")}
         {renderPageNavigation("left")}

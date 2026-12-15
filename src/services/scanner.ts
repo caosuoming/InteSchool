@@ -63,7 +63,7 @@ async function bridgeRequest(path: string, init: RequestInit = {}): Promise<Resp
       signal: AbortSignal.timeout(path === "/scan" ? 300_000 : 20_000),
     });
   } catch {
-    throw new Error("无法连接本机扫描服务。请安装并启动扫描桥接程序，然后重试。");
+    throw new Error("无法连接本机扫描服务。请检查扫描桥接程序是否运行、网站是否已授权，以及浏览器是否允许本地网络访问，然后重试。");
   }
   if (!response.ok) {
     const detail = await response.text();

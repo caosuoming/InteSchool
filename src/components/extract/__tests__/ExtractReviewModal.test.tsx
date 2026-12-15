@@ -178,6 +178,53 @@ describe("ExtractReviewModal", () => {
     ]);
   });
 
+  it.each(["物理", "数学", "英语", "地理", "化学"])("inserts and deletes ordered regions for %s", async (subject) => {
+    const user = userEvent.setup();
+    mocks.authState.teacher.subject = subject;
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="测试讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[
+        { id: "block-knowledge", type: "knowledge", content: "保留知识", order: 0, status: "new" },
+        { id: "block-info", type: "documentInfo", content: "待删除", order: 1, status: "new" },
+      ]}
+    />);
+    await user.click(screen.getByRole("button", { name: "在第1块后添加空白区域" }));
+    expect(screen.getByLabelText("文档信息")).toHaveValue("");
+    await user.selectOptions(screen.getAllByLabelText("调整区域属性")[1], "knowledge");
+    await user.type(screen.getByLabelText("内容"), "新增知识");
+    await user.click(screen.getByRole("button", { name: "完成编辑" }));
+    await user.click(screen.getByRole("button", { name: "在开头添加空白区域" }));
+    await user.type(screen.getByLabelText("文档信息"), "新增开头");
+    await user.click(screen.getByRole("button", { name: "在第4块后添加空白区域" }));
+    await user.type(screen.getByLabelText("文档信息"), "新增末尾");
+    await user.click(screen.getAllByRole("button", { name: "删除" })[3]);
+    expect(screen.queryByText("待删除")).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText("调整区域属性")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "在第4块后添加空白区域" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    expect(mocks.confirmExtract.mock.calls[0][12].map((block: { content: string }) => block.content))
+      .toEqual(["新增开头", "保留知识", "新增知识", "新增末尾"]);
+    expect(mocks.confirmExtract.mock.calls[0][2].knowledgeBlocks).toHaveLength(2);
+  });
+
+  it("can add a region again after deleting every block", async () => {
+    const user = userEvent.setup();
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="测试讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[{ id: "block-info", type: "documentInfo", content: "原文", order: 0, status: "new" }]}
+    />);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(screen.getByText("暂无文档块")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "在开头添加空白区域" }));
+    expect(screen.getByLabelText("文档信息")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "在第1块后添加空白区域" })).toBeInTheDocument();
+  });
+
   it("extracts table underline answers when a region is manually set to knowledge", async () => {
     const user = userEvent.setup();
     mocks.authState.teacher.subject = "数学";
@@ -195,6 +242,44 @@ describe("ExtractReviewModal", () => {
     expect(saved.inlineAnswers).toEqual(["平行"]);
     expect(saved.content).toContain('data-answer-index="1"');
     expect(saved.content).not.toContain("<u>");
+  });
+
+  it("recovers previously extracted question answers in their original knowledge blank positions", async () => {
+    const user = userEvent.setup();
+    const source = '概念 <u>平行</u>，另留 ____，结论 <u>$x^2$</u>。';
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[{ id: "block-knowledge", type: "question", questionType: "short",
+        content: '概念 ______，另留 ____，结论 ____。', inlineAnswerSource: source,
+        answer: '平行；$x^2$', order: 0, status: "new" }]}
+    />);
+    await user.selectOptions(screen.getByLabelText("调整区域属性"), "knowledge");
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const saved = mocks.confirmExtract.mock.calls[0][2].knowledgeBlocks[0];
+    expect(saved.inlineAnswers).toEqual(["平行", "$x^2$"]);
+    expect(saved.content).toContain('概念 <span class="knowledge-answer-blank" data-answer-index="1">____</span>，另留 ____，结论 <span class="knowledge-answer-blank" data-answer-index="2">____</span>。');
+    expect(saved.content).not.toContain("【答案】");
+  });
+
+  it("recovers ordered answers for older fill-blank blocks without source metadata", async () => {
+    const user = userEvent.setup();
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="lecture-1" resourceType="lecture"
+      resourceTitle="讲义" chapterIds={[]} knowledgePointIds={[]}
+      grade="高一" schoolYear="2026-2027" semester="上学期"
+      initialBlocks={[{ id: "block-knowledge", type: "question", questionType: "short",
+        content: '概念 ____，结论 ____。', answer: '平行；垂直', order: 0, status: "new" }]}
+    />);
+    await user.selectOptions(screen.getByLabelText("调整区域属性"), "knowledge");
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const saved = mocks.confirmExtract.mock.calls[0][2].knowledgeBlocks[0];
+    expect(saved.inlineAnswers).toEqual(["平行", "垂直"]);
+    expect(saved.content).toContain('data-answer-index="2"');
+    expect(saved.content).not.toContain("【答案】");
   });
 
   it("extracts table underlines when a question is changed to short answer", async () => {

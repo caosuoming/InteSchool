@@ -337,13 +337,13 @@ export const useExtractConfigStore = create<ExtractConfigState>()(
     }),
     {
       name: "zhiti:extract-config",
-      version: 4,
+      version: 5,
       migrate: (persistedState) => {
         const state = persistedState as Partial<ExtractConfigState>;
         return {
           ...state,
           projectTypeKeywords: Array.isArray(state.projectTypeKeywords)
-            ? state.projectTypeKeywords
+            ? uniqueKeywords([...state.projectTypeKeywords, "命题点"])
             : defaultProjectTypeKeywords,
           questionKeywords: uniqueKeywords([
             ...(state.questionKeywords || defaultQuestionKeywords),
