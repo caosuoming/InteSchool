@@ -1717,6 +1717,26 @@ describe("document block parser", () => {
     ]);
   });
 
+  it.each(["(2021·全国乙卷)设", "2021年设", "（2021·全国乙卷）设"])(
+    "splits keyword-led independent questions before a numeric stem: %s", (stem) => {
+      const blocks = parseDocumentBlocks([
+        "典例 (1)设 a=1，选择正确答案（　） A. 甲 B. 乙 C. 丙 D. 丁",
+        "答案：C", "B",
+        "解析：第一题解析。",
+        `(2)${stem} b=2，选择正确答案（\u3000）`,
+        "A. 戊 B. 己 C. 庚 D. 辛",
+        "解析：第二题解析。",
+      ].join("\n"), { ...config, subject: "数学", questionKeywords: [...config.questionKeywords, "典例"] });
+      expect(blocks.map((block) => block.content)).toEqual([
+        "典例 (1)设 a=1，选择正确答案（　）",
+        `(2)${stem} b=2，选择正确答案（\u3000）`,
+      ]);
+      expect(blocks.map((block) => block.answer)).toEqual(["C", "B"]);
+      expect(blocks.map((block) => block.analysis)).toEqual(["第一题解析。", "第二题解析。"]);
+      expect(blocks.map((block) => block.options)).toEqual([["甲", "乙", "丙", "丁"], ["戊", "己", "庚", "辛"]]);
+    },
+  );
+
   it("keeps numbered answer continuations before the next independent sub-question", () => {
     const blocks = parseDocumentBlocks(
       [
