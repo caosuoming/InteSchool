@@ -69,7 +69,10 @@ export function scoreScanMark(
     if (/^(?:×|✕|✖|X|x|\\|❌)$/.test(normalized)) {
       return { suggestedScore: 0, reason: "人工转录的红笔叉号或反斜杠表示错误（待复核）" };
     }
-    return { suggestedScore: null, reason: "未发现明确的红笔错误标记，不能据此判断正确" };
+    if (/^(?:√|✓|✔|✅)$/.test(normalized)) {
+      return { suggestedScore: fullScore, reason: "人工转录的红笔勾号表示正确（待复核）" };
+    }
+    return { suggestedScore: null, reason: "未发现明确的红笔勾叉标记，不能据此判分" };
   }
   // Right-bottom score box overrides any +N / -N annotation.
   if (observedBox.trim()) {
