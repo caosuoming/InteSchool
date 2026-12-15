@@ -9,6 +9,7 @@ import type {
   QuestionFilter,
   QuestionPageCriteria,
   QuestionPageDirectoryNames,
+  QuestionDirectoryFacet,
   QuestionLink,
   QuestionType,
   QuestionRemark,
@@ -48,6 +49,7 @@ export interface QuestionPage {
   items: Question[];
   total: number;
   directoryNames?: QuestionPageDirectoryNames;
+  directoryFacets?: QuestionDirectoryFacet[];
 }
 
 export const questionService = {

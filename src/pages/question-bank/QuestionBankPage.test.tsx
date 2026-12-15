@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import QuestionBankPage from "@/pages/question-bank/QuestionBankPage";
-import { clearResourceCache } from "@/lib/resource-cache";
+import { clearResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { useAuthStore } from "@/stores/auth";
 import { questionService } from "@/services/question";
 import { knowledgeService } from "@/services/knowledge";
@@ -57,6 +57,7 @@ vi.mock("@/components/tree/SearchableTree", () => ({
     data,
     editable = false,
     onDataChange,
+    onCheck,
     cascadeCheck = true,
     includeDescendantCounts = true,
     showCount = true,
@@ -68,6 +69,7 @@ vi.mock("@/components/tree/SearchableTree", () => ({
     data: TreeNode;
     editable?: boolean;
     onDataChange?: (data: TreeNode) => void;
+    onCheck?: (ids: string[]) => void;
     cascadeCheck?: boolean;
     includeDescendantCounts?: boolean;
     showCount?: boolean;
@@ -89,6 +91,7 @@ vi.mock("@/components/tree/SearchableTree", () => ({
       data-show-basket={String(showBasketCount)}
     >
       目录
+      {onCheck && <button type="button" onClick={() => onCheck(["base"])}>勾选测试目录</button>}
       {headerActions}
     </div>
   ),
@@ -376,6 +379,16 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
   });
 
+  it("reuses a fresh shared directory cache without a network request", async () => {
+    writeResourceCache(resourceCacheKey("question-directory", {
+      teacherId: "teacher-1", schoolId: "school-2",
+    }, "chapter"), chapterTree);
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId("searchable-tree-chapter"))
+      .toHaveAttribute("data-tree-id", "chapter-root"));
+    expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
+  });
+
   it("keeps visible directory content when an unrelated metadata request fails", async () => {
     vi.mocked(classService.listMyStudents).mockRejectedValue(new Error("roster unavailable"));
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
@@ -540,6 +553,41 @@ describe("QuestionBankPage personal resource scope", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "包含" }));
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-cascade-check", "false");
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-include-descendant-counts", "false");
+  });
+
+  it("folds related directories, intersects selections and allows manual sorting", async () => {
+    const directoryFacets = Array.from({ length: 6 }, (_, i) => ({ id: String(i), count: 6 - i }));
+    vi.mocked(questionService.listQuestionPage).mockImplementation(async (_filter, _page, _size, _sort, criteria) => ({
+      items: [], total: 10,
+      directoryFacets: criteria?.directory ? directoryFacets.filter((item) => !criteria.directory?.requiredIds.includes(item.id)) : undefined,
+      directoryNames: { chapter: Object.fromEntries(directoryFacets.map((item) => [item.id, "关联" + item.id])), knowledge: {}, method: {} },
+    }));
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "勾选测试目录" }));
+    expect(await screen.findByRole("button", { name: "关联0（6）" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "关联5（1）" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "更多（1）" }));
+    expect(screen.getByRole("button", { name: "关联5（1）" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "关联0（6）" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chapterIds: ["base"] }), 1, 20, "newest",
+      { directory: { kind: "chapter", requiredIds: ["0"], preferFewer: true } },
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: "关联1（5）" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chapterIds: ["base"] }), 1, 20, "newest",
+      { directory: { kind: "chapter", requiredIds: ["0", "1"], preferFewer: true } },
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "推荐程度" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.anything(), 1, 20, "recommendation",
+      { directory: { kind: "chapter", requiredIds: ["0", "1"], preferFewer: false } },
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "关联0 ×" }));
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.anything(), 1, 20, "recommendation",
+      { directory: { kind: "chapter", requiredIds: ["1"], preferFewer: false } },
+    ));
   });
 
   it("only submits typed keywords on search click or Enter", async () => {

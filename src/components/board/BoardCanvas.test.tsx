@@ -78,7 +78,7 @@ describe("board canvas focus view", () => {
     expect(within(wrapper as HTMLElement).getByText("书写层")).toBeInTheDocument();
     expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /移动自由节点/ })).toHaveLength(2);
     expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /缩放自由节点/ })).toHaveLength(2);
-    expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /调整自由节点显示区域/ })).toHaveLength(3);
+    expect(within(wrapper as HTMLElement).getAllByRole("button", { name: /调整自由节点显示区域/ })).toHaveLength(4);
     fireEvent.doubleClick(wrapper);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: node.id }));
     expect(freeNodeGeometry(99, 99, 2, 1000, 600)).toMatchObject({ freeScale: 2, x: 75.2, y: 72 });
@@ -87,7 +87,10 @@ describe("board canvas focus view", () => {
   it("resizes the viewport independently and scales towards the dragged right corner", () => {
     const node = { id: "free", label: "自由节点", parentId: null, x: 50, y: 50, freeScale: 1 };
     expect(adjustFreeNode(node, "right", 60, 0, 1000, 600)).toMatchObject({ freeWidth: 300, freeHeight: 160, x: 53, y: 50 });
-    expect(adjustFreeNode(node, "top", 0, -60, 1000, 600)).toMatchObject({ freeWidth: 240, freeHeight: 220, x: 50, y: 45 });
+    expect(adjustFreeNode(node, "top", 0, -60, 1000, 600)).toMatchObject({ freeWidth: 240, freeHeight: 220, x: 50, y: 45, freeContentOffsetY: 60 });
+    expect(adjustFreeNode(node, "left", -60, 0, 1000, 600)).toMatchObject({ freeWidth: 300, freeHeight: 160, x: 47, y: 50, freeContentOffsetX: 60 });
+    const expanded = { ...node, ...adjustFreeNode(node, "left", -60, 0, 1000, 600) };
+    expect(adjustFreeNode(expanded, "left", 60, 0, 1000, 600)).toMatchObject({ freeWidth: 240, x: 50, freeContentOffsetX: 0 });
     expect(adjustFreeNode(node, "bottom", 0, 60, 1000, 600)).toMatchObject({ freeWidth: 240, freeHeight: 220, x: 50 });
     expect(adjustFreeNode(node, "bottom", 0, 60, 1000, 600).y).toBeCloseTo(55);
     expect(adjustFreeNode(node, "top-right", 120, -80, 1000, 600)).toMatchObject({ freeScale: 1.5 });

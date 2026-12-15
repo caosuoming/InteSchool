@@ -1717,6 +1717,26 @@ describe("document block parser", () => {
     ]);
   });
 
+  it.each(["(2021·全国乙卷)设", "2021年设", "（2021·全国乙卷）设"])(
+    "splits keyword-led independent questions before a numeric stem: %s", (stem) => {
+      const blocks = parseDocumentBlocks([
+        "典例 (1)设 a=1，选择正确答案（　） A. 甲 B. 乙 C. 丙 D. 丁",
+        "答案：C", "B",
+        "解析：第一题解析。",
+        `(2)${stem} b=2，选择正确答案（\u3000）`,
+        "A. 戊 B. 己 C. 庚 D. 辛",
+        "解析：第二题解析。",
+      ].join("\n"), { ...config, subject: "数学", questionKeywords: [...config.questionKeywords, "典例"] });
+      expect(blocks.map((block) => block.content)).toEqual([
+        "典例 (1)设 a=1，选择正确答案（　）",
+        `(2)${stem} b=2，选择正确答案（\u3000）`,
+      ]);
+      expect(blocks.map((block) => block.answer)).toEqual(["C", "B"]);
+      expect(blocks.map((block) => block.analysis)).toEqual(["第一题解析。", "第二题解析。"]);
+      expect(blocks.map((block) => block.options)).toEqual([["甲", "乙", "丙", "丁"], ["戊", "己", "庚", "辛"]]);
+    },
+  );
+
   it("keeps numbered answer continuations before the next independent sub-question", () => {
     const blocks = parseDocumentBlocks(
       [
@@ -2293,6 +2313,16 @@ describe("document block parser", () => {
   });
 
   it.each([
+    "命题点",
+    "命题点1 函数的零点",
+    "命题点２：函数的零点",
+    "命题点一函数的零点",
+    "命题点（3）函数的零点",
+    "【命题点1】函数的零点",
+    "【命题点】函数的零点",
+    "高频命题点一 函数的零点",
+    "命题点突破：函数的零点",
+    "命题点：函数的零点",
     "视角1 根据零点个数分类讨论",
     "视角２：利用图像判断参数范围",
     "目标3 根据零点情况确定参数",
@@ -2318,6 +2348,18 @@ describe("document block parser", () => {
       ["question", "例2 已知另一个函数，求其零点。"],
     ]);
     expect(blocks[0].analysis).toBe("由函数的单调性可得。");
+  });
+
+  it("keeps mentions of 命题点 in question content and analysis", () => {
+    const blocks = parseDocumentBlocks([
+      "例1 已知函数 f(x)，求其零点。",
+      "解析：本题的命题点是函数的零点。",
+      "命题点是本题需要掌握的知识。",
+      "例2 求函数的最值。",
+    ].join("\n"), { ...config, subject: "数学" });
+
+    expect(blocks.map((block) => block.type)).toEqual(["question", "question"]);
+    expect(blocks[0].analysis).toContain("命题点是本题需要掌握的知识。");
   });
 
   it("recognizes an image-based project marker followed by a title", () => {
@@ -2771,6 +2813,7 @@ describe("inline answers in mathematics documents", () => {
     const blocks = parseDocumentBlocks("二、填空题\n2. 解为 <u>2</u>，根的个数是 <u>两个</u>。", config);
     const question = blocks.find((block) => block.type === "question")!;
     expect(question).toMatchObject({ questionType: "short", answer: "2；两个" });
+    expect(question.inlineAnswerSource).toBe("2. 解为 <u>2</u>，根的个数是 <u>两个</u>。");
     expect(question.content).not.toContain("<u>");
     expect(question.content.match(/_{4,}/g)).toHaveLength(2);
   });
@@ -3524,5 +3567,25 @@ describe("issue 1619: math answers and explanations in the same paragraph", () =
     ]);
     expect(blocks[1].summary).toBe("考查函数性质。");
     expect(blocks[2].summary).toBe("注意边界。");
+  });
+});
+
+describe("issue 1707: answers embedded in mathematics stems", () => {
+  it("extracts choice and numeric fill answers even when only analysis follows", () => {
+    const source = String.raw`一、单项选择题
+5. 若 $3\sin(\pi-\alpha)-4\cos\alpha=0$，则 $1-\cos2\alpha=$（ <i class="math-variable">D</i> ）
+A. 7 B. 18 C. 27 D. 32
+解析：由已知条件计算。
+6. 则 $\tan\theta=\left(\quad\mathrm{A}\quad\right)$
+A. 1 B. 2 C. 3 D. 4
+解析：化简可得。
+二、填空题
+13. 计算：$\frac{1}{1}=$____ 1 ____。
+解析：原式等于 1。`;
+    const questions = parseDocumentBlocks(source, { ...config, subject: "数学" }).filter((block) => block.type === "question");
+    expect(questions.map((block) => block.answer)).toEqual(["D", "A", "1"]);
+    expect(questions[0].content).not.toContain('>D<');
+    expect(questions[1].content).not.toContain('mathrm{A}');
+    expect(questions[2].content).toContain("____。");
   });
 });

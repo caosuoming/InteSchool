@@ -13,6 +13,9 @@ describe("scanner grading suggestions (never automatic final grades)", () => {
     for (const mark of ["×", "✕", "X", "\\"]) {
       expect(scoreScanMark("fill", mark, "", 5).suggestedScore).toBe(0);
     }
+    for (const mark of ["√", "✓", "✔"]) {
+      expect(scoreScanMark("fill", mark, "", 5).suggestedScore).toBe(5);
+    }
     expect(scoreScanMark("fill", "", "", 5).suggestedScore).toBeNull();
     expect(scoreScanMark("fill", "+1", "", 5).suggestedScore).toBeNull();
   });

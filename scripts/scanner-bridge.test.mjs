@@ -97,6 +97,29 @@ describe("scanner driver enumeration", () => {
     assert.match(result.diagnostics.join(" "), /NAPS2.*TWAIN/);
   });
 
+  it("enumerates TWAIN independently of slow or broken WIA and excludes cameras", async () => {
+    let finishWia;
+    let twainStarted = false;
+    const backend = createScannerDevices({ platform: "win32", naps2: "naps2.exe", execute: async (command, _args, timeout) => {
+      assert.ok(timeout < 20_000);
+      if (command === "powershell.exe") return new Promise((resolve) => { finishWia = resolve; });
+      twainStarted = true;
+      return "Integrated Camera\r\n阅卷仪640\r\n阅卷仪640\r\n";
+    } });
+    const listing = backend.listDevices();
+    assert.equal(twainStarted, true);
+    finishWia("[]");
+    const result = await listing;
+    assert.deepEqual(result.devices.map(({ id }) => id), ["twain:阅卷仪640"]);
+    assert.deepEqual(result.diagnostics, []);
+  });
+  it("reports both empty Windows scanner channels", async () => {
+    const backend = createScannerDevices({ platform: "win32", execute: async (command) => command === "powershell.exe" ? "[]" : "Integrated Camera\r\n" });
+    const result = await backend.listDevices();
+    assert.deepEqual(result.devices, []);
+    assert.match(result.diagnostics.join(" "), /WIA:.*TWAIN:/);
+  });
+
   it("discovers Linux SANE devices and reports absent drivers clearly", async () => {
     const sane = createScannerDevices({ platform: "linux", execute: async () => 'avision:libusb:001\tAvision AV640\n' });
     assert.deepEqual((await sane.listDevices()).devices[0].id, "sane:avision:libusb:001");

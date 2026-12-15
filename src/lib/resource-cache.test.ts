@@ -55,6 +55,16 @@ describe("resource cache", () => {
     expect(readResourceCache(hugeKey)).toBeNull();
   });
 
+  it("keeps directory entries independent of list eviction and reports oversized writes", () => {
+    const tree = resourceCacheKey("question-directory", scope, "knowledge");
+    expect(writeResourceCache(tree, "t".repeat(500_000))).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      expect(writeResourceCache(resourceCacheKey("lecture", scope, i), "x".repeat(400_000))).toBe(true);
+    }
+    expect(readResourceCache(tree)).toBe("t".repeat(500_000));
+    expect(writeResourceCache(resourceCacheKey("lecture", scope, "huge"), "x".repeat(1_100_000))).toBe(false);
+  });
+
   it("invalidates only the specified resource and supports clearing on logout", () => {
     const question = resourceCacheKey("question", scope, {});
     const paper = resourceCacheKey("examPaper", scope, {});
