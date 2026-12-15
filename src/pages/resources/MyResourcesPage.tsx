@@ -3746,7 +3746,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             )}>
               {isTreeEnabled("chapter") && <button
                 onClick={() => setLeftTab("chapter")}
-                aria-label="章节课"
+                aria-label="章节" title="章节课"
                 className={cn(
                   "flex-1 px-3 py-1.5 rounded text-sm font-medium transition-colors flex items-center justify-center gap-1.5",
                   leftTab === "chapter" ? "bg-paper text-gold-600 shadow-sm" : "text-ink-500 hover:text-ink-700",
@@ -3763,11 +3763,11 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     </span>
                   )}
                 </span>
-                章节课
+                章节
               </button>}
               {isTreeEnabled("knowledge") && activeTab !== "answerSheet" && <button
                 onClick={() => setLeftTab("knowledge")}
-                aria-label="知识点"
+                aria-label="知识" title="知识点"
                 className={cn(
                   "flex-1 px-3 py-1.5 rounded text-sm font-medium transition-colors flex items-center justify-center gap-1.5",
                   leftTab === "knowledge" ? "bg-paper text-gold-600 shadow-sm" : "text-ink-500 hover:text-ink-700",
@@ -3784,18 +3784,18 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     </span>
                   )}
                 </span>
-                知识点
+                知识
               </button>}
               {isTreeEnabled("method") && activeTab !== "answerSheet" && <button
                 onClick={() => setLeftTab("method")}
-                aria-label="思想方法"
+                aria-label="思想" title="思想方法"
                 className={cn(
                   "flex-1 px-2 py-1.5 rounded text-sm font-medium transition-colors flex items-center justify-center gap-1.5",
                   leftTab === "method" ? "bg-paper text-gold-600 shadow-sm" : "text-ink-500 hover:text-ink-700",
                 )}
               >
                 <Lightbulb className="w-3.5 h-3.5" />
-                思想方法
+                思想
               </button>}
               {isTreeEnabled("error") && activeTab !== "answerSheet" && <button
                 onClick={() => setLeftTab("error")}

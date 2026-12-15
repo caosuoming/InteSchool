@@ -467,7 +467,7 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [], total: 0 });
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "思想方法" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "思想" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "错因库" })).not.toBeInTheDocument();
     expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
@@ -519,9 +519,9 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [], total: 0 });
     const view = render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     expect(analyticsService.annotateTreeWithStudentProgress).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "思想方法" }));
+    fireEvent.click(screen.getByRole("button", { name: "思想" }));
     await waitFor(() => expect(knowledgeService.getMethodTree).toHaveBeenCalled());
-    fireEvent.click(screen.getByLabelText("显示"));
+    fireEvent.click(screen.getByLabelText("显"));
     await waitFor(() => expect(analyticsService.annotateTreeWithStudentProgress).toHaveBeenCalled());
     const previousCalls = vi.mocked(analyticsService.annotateTreeWithStudentProgress).mock.calls.length;
     view.rerender(<MemoryRouter><QuestionBankPage refreshToken={1} /></MemoryRouter>);
@@ -540,17 +540,17 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(chapterDirectory).toHaveAttribute("data-editable", "false");
     expect(chapterDirectory).toHaveAttribute("data-has-data-change", "false");
     expect(chapterDirectory).toHaveAttribute("data-cascade-check", "true");
-    expect(screen.getByRole("button", { name: "章节课" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "包含" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "章节" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "含" })).toBeChecked();
 
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
 
     const knowledgeDirectory = await screen.findByTestId("searchable-tree-knowledge");
     expect(knowledgeDirectory).toHaveAttribute("data-editable", "false");
     expect(knowledgeDirectory).toHaveAttribute("data-has-data-change", "false");
     expect(knowledgeDirectory).toHaveAttribute("data-cascade-check", "true");
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "包含" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "含" }));
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-cascade-check", "false");
     expect(screen.getByTestId("searchable-tree-knowledge")).toHaveAttribute("data-include-descendant-counts", "false");
   });
@@ -654,12 +654,12 @@ describe("QuestionBankPage personal resource scope", () => {
   it("does not compute directory counts until one of the display options is enabled", async () => {
     render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
     await waitFor(() => expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1", false));
-    expect(screen.getByRole("checkbox", { name: "显示" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "显" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "篮中题" })).not.toBeChecked();
     expect(screen.getByTestId("searchable-tree-chapter")).toHaveAttribute("data-show-count", "false");
     expect(analyticsService.annotateTreeWithStudentProgress).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "显示" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "显" }));
     await waitFor(() => expect(analyticsService.annotateTreeWithStudentProgress).toHaveBeenCalled());
     expect(screen.getByTestId("searchable-tree-chapter")).toHaveAttribute("data-show-count", "true");
     expect(vi.mocked(analyticsService.annotateTreeWithStudentProgress).mock.lastCall?.[4]).toMatchObject({
@@ -667,7 +667,7 @@ describe("QuestionBankPage personal resource scope", () => {
       includePending: false,
     });
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "显示" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "显" }));
     expect(screen.getByTestId("searchable-tree-chapter")).toHaveAttribute("data-show-count", "false");
   });
 
@@ -1033,7 +1033,7 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(await within(row).findByText("已关联知识点（名称暂不可用）")).toBeInTheDocument();
     expect(within(row).queryByText("未关联知识点")).not.toBeInTheDocument();
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("知识点加载失败"));
     expect(screen.getByTestId("searchable-tree-knowledge")).toBeInTheDocument();
   });
