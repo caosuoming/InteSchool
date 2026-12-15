@@ -1,3 +1,4 @@
+import ScannerBatchPanel from "./ScannerBatchPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Download, FileText, RefreshCw, ScanLine, School as SchoolIcon } from "lucide-react";
@@ -46,6 +47,7 @@ export default function ScannerPage() {
   const [selected, setSelected] = useState<PublishedScannerSheet | null>(null);
   const [scans, setScans] = useState<ScannedImage[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [gradeFilter, setGradeFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -333,9 +335,9 @@ export default function ScannerPage() {
           </Button>
           {selectedSchool && !changingSchool && (
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => void scanThirdParty()} loading={scanning} disabled={uploading || !deviceId}>扫描第三方卡</Button>
-              <Button size="sm" variant="outline" onClick={() => thirdPartyImportRef.current?.click()} disabled={scanning || uploading || !canUpload}>导入第三方卡图片</Button>
-              <Button variant="outline" size="sm" disabled={scanning || uploading} onClick={() => { setSelection(schoolId); setChangingSchool(true); }}>
+              <Button size="sm" onClick={() => void scanThirdParty()} loading={scanning} disabled={batchBusy || uploading || !deviceId}>扫描第三方卡</Button>
+              <Button size="sm" variant="outline" onClick={() => thirdPartyImportRef.current?.click()} disabled={batchBusy || scanning || uploading || !canUpload}>导入第三方卡图片</Button>
+              <Button variant="outline" size="sm" disabled={batchBusy || scanning || uploading} onClick={() => { setSelection(schoolId); setChangingSchool(true); }}>
                 切换学校
               </Button>
             </div>
@@ -400,6 +402,9 @@ export default function ScannerPage() {
               <label className="flex items-center gap-2 text-sm text-ink-700"><input type="checkbox" checked={duplex} disabled={!selectedDevice?.duplex} onChange={(event) => setDuplex(event.target.checked)} />双面自动进纸（需要设备支持）</label>
               {selectedDevice && !selectedDevice.duplex && <p className="text-sm text-amber-700">所选 WIA 通道仅支持单面扫描；双面采集请安装 TWAIN 驱动和 NAPS2 并选择相应设备。</p>}
             </section>
+            <ScannerBatchPanel key={schoolId} schoolId={schoolId} sheets={sheets} deviceId={deviceId} duplex={duplex}
+              canUpload={canUpload} disabled={scanning || uploading || loadingSheets} onBusy={setBatchBusy}
+              onSaved={(record) => setSavedPages((current) => current ? [record, ...current] : current)} />
             {!canUpload && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">当前未以本校教师身份登录。可在本机扫描并下载，但上传与后续异常卷处理需要先<Link to="/login" className="underline">登录本校教师账号</Link>。</p>}
             {thirdPartyImage && (
               <section className="space-y-3 rounded-xl border border-gold-400 bg-paper p-5">
@@ -443,9 +448,9 @@ export default function ScannerPage() {
                             </div>;
                           })()}
                           <div className="mt-3 flex flex-wrap gap-2">
-                            <button type="button" disabled={scanning || uploading || !deviceId} onClick={() => void scanSheet(sheet)}
+                            <button type="button" disabled={batchBusy || scanning || uploading || !deviceId} onClick={() => void scanSheet(sheet)}
                               aria-label={`使用扫描仪采集${sheet.title}`} className="text-sm text-gold-700 hover:underline disabled:opacity-50">{scanning && selected?.id === sheet.id && selected.type === sheet.type ? "正在处理…" : "使用扫描仪"}</button>
-                            <button type="button" disabled={scanning || uploading} onClick={() => chooseAnswerImages(sheet)}
+                            <button type="button" disabled={batchBusy || scanning || uploading} onClick={() => chooseAnswerImages(sheet)}
                               aria-label={`导入${sheet.title}的扫描图片`} className="text-sm text-teal-700 hover:underline disabled:opacity-50">导入图片</button>
                           </div>
                         </div>
@@ -476,7 +481,7 @@ export default function ScannerPage() {
             )}
             {canUpload && savedPagesError && <p role="alert" className="text-sm text-amber-700">扫描统计暂不可用，请刷新页面后重试；扫描上传仍可继续。</p>}
             {selected && <section className="space-y-4 rounded-xl border border-ink-100 bg-paper p-5 sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-semibold text-ink-900">{selected.title}</h2><p className="mt-1 text-xs text-ink-500">已采集 {scans.length} 页 · 已上传 {scans.filter((scan) => scan.uploaded).length} 页</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void scanSheet(selected)} loading={scanning} disabled={uploading || !deviceId}><RefreshCw className="h-4 w-4" />继续扫描</Button><Button variant="outline" onClick={() => chooseAnswerImages(selected)} disabled={scanning || uploading}>继续导入图片</Button><Button onClick={() => void uploadPending()} disabled={!canUpload || !pendingCount || scanning} loading={uploading}>确认试卷并上传 {pendingCount} 页</Button></div></div>
+              <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-semibold text-ink-900">{selected.title}</h2><p className="mt-1 text-xs text-ink-500">已采集 {scans.length} 页 · 已上传 {scans.filter((scan) => scan.uploaded).length} 页</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void scanSheet(selected)} loading={scanning} disabled={batchBusy || uploading || !deviceId}><RefreshCw className="h-4 w-4" />继续扫描</Button><Button variant="outline" onClick={() => chooseAnswerImages(selected)} disabled={batchBusy || scanning || uploading}>继续导入图片</Button><Button onClick={() => void uploadPending()} disabled={batchBusy || !canUpload || !pendingCount || scanning} loading={uploading}>确认试卷并上传 {pendingCount} 页</Button></div></div>
               {selectedStats && <p className="text-sm text-ink-700">历史记录：有效 {selectedStats.valid} 张，共 {selectedStats.total} 张，异常 {selectedStats.exceptions} 张。{selectedStats.classes.map((entry) => `${entry.name} ${entry.count} 份`).join("、")}</p>}
               <p className="text-xs text-ink-500">逐页核对二维码与试卷名称。无法识别二维码的页面会保存为待处理异常卷；二维码指向其他试卷的页面禁止上传到当前试卷。</p>
               {scans.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{scans.map((scan, index) => (
