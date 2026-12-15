@@ -21,7 +21,7 @@ export function freeNodeGeometry(x: number, y: number, scale: number, width: num
 
 export const FREE_NODE_MAX_WIDTH = 960;
 export const FREE_NODE_MAX_HEIGHT = 640;
-export type FreeNodeHandle = "move" | "right" | "top" | "bottom" | "top-right" | "bottom-right";
+export type FreeNodeHandle = "move" | "left" | "right" | "top" | "bottom" | "top-right" | "bottom-right";
 
 export function adjustFreeNode(node: BoardNode, handle: FreeNodeHandle, dx: number, dy: number, width: number, height: number) {
   const w = node.freeWidth || FREE_NODE_WIDTH;
@@ -32,11 +32,16 @@ export function adjustFreeNode(node: BoardNode, handle: FreeNodeHandle, dx: numb
   const left = node.x / 100 * width - w * scale / 2;
   const top = node.y / 100 * height - h * scale / 2;
   const bottom = top + h * scale;
-  if (handle === "right" || handle === "top" || handle === "bottom") {
-    const freeWidth = handle === "right" ? Math.max(80, Math.min(FREE_NODE_MAX_WIDTH, (width - left) / scale, w + dx / scale)) : w;
+  const right = left + w * scale;
+  if (handle === "left" || handle === "right" || handle === "top" || handle === "bottom") {
+    const freeWidth = handle === "left" ? Math.max(80, Math.min(FREE_NODE_MAX_WIDTH, right / scale, w - dx / scale))
+      : handle === "right" ? Math.max(80, Math.min(FREE_NODE_MAX_WIDTH, (width - left) / scale, w + dx / scale)) : w;
     const freeHeight = handle === "top" ? Math.max(60, Math.min(FREE_NODE_MAX_HEIGHT, bottom / scale, h - dy / scale))
       : handle === "bottom" ? Math.max(60, Math.min(FREE_NODE_MAX_HEIGHT, (height - top) / scale, h + dy / scale)) : h;
-    return { freeWidth, freeHeight, x: (left + freeWidth * scale / 2) / width * 100,
+    return { freeWidth, freeHeight,
+      freeContentOffsetX: (node.freeContentOffsetX || 0) + (handle === "left" ? freeWidth - w : 0),
+      freeContentOffsetY: (node.freeContentOffsetY || 0) + (handle === "top" ? freeHeight - h : 0),
+      x: (handle === "left" ? right - freeWidth * scale / 2 : left + freeWidth * scale / 2) / width * 100,
       y: (handle === "top" ? bottom - freeHeight * scale / 2 : top + freeHeight * scale / 2) / height * 100 };
   }
 

@@ -106,7 +106,7 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:", "https://www.geogebra.org"],
         fontSrc: ["'self'", "data:", "https://www.geogebra.org"],
-        connectSrc: ["'self'", "https://www.geogebra.org"],
+        connectSrc: ["'self'", "https://www.geogebra.org", "http://127.0.0.1:17380"],
         workerSrc: ["'self'", "blob:", "https://www.geogebra.org"],
         frameSrc: ["'self'", "https://view.officeapps.live.com"],
         objectSrc: ["'none'"],
@@ -166,7 +166,9 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
     const input = rpcSchema.parse(request.body);
     const session = await getSession(request, store);
     if (session && !isPublicRpcCall(input.service, input.method)) requireCsrf(request, session);
+    const started = performance.now();
     const result = await invokeRpc(store, session, input.service, input.method, input.args);
+    reply.header("Server-Timing", `rpc;dur=${(performance.now() - started).toFixed(2)}`);
     const classroomDeviceToken = classroomDeviceTokenFromRpc(input);
     if (classroomDeviceToken) {
       reply.setCookie(CLASSROOM_DEVICE_COOKIE, classroomDeviceToken, {

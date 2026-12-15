@@ -275,6 +275,8 @@ describe("production backend", () => {
 
   it("serves health checks and maps invalid input to 400", async () => {
     const health = await built.app.inject({ method: "GET", url: "/api/health" });
+    const connectSrc = String(health.headers["content-security-policy"]).split(";").find((directive) => directive.trim().startsWith("connect-src "));
+    expect(connectSrc?.trim().split(/\s+/)).toContain("http://127.0.0.1:17380");
     expect(health.statusCode).toBe(200);
     expect(health.json()).toEqual({ status: "ok" });
 

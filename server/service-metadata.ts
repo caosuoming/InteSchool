@@ -441,6 +441,7 @@ export const serviceParameters = {
       "range",
       "teacher"
     ],
+    "getSchoolTutoringWeakness": ["anchorClassId", "wholeGrade", "schoolId", "teacher"],
     "getSameGradeTypeAverage": [
       "classId",
       "schoolId",

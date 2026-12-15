@@ -23,6 +23,8 @@ export interface DocumentBlock {
   type: DocumentBlockType;
   content: string;
   fillBlankOriginalContent?: string;
+  /** Original underlined stem, retained for reclassifying a question as knowledge. */
+  inlineAnswerSource?: string;
   order: number;
   questionType?: QuestionType;
   categories?: string[];
@@ -435,6 +437,9 @@ function isCompactImageHeading(text: string): boolean {
 }
 
 
+// Numbered labels and bracketed markers may be attached directly to the title.
+const mathPropositionPointHeadingPattern = /^(?:[【［[]\s*)?(?:(?:高频|核心|重点|常考|高考|典型|易错)\s*)?命题点(?:(?:\s*(?:第\s*)?[（(]?\s*(?:[\d０-９]{1,3}|[零〇一二三四五六七八九十百两]{1,4})[）)]?)[^。！？；;]*|(?:突破|梳理|归纳|精讲|分析|解读|训练|总结|探究|回顾|扫描|预测)?(?:$|[】］\]][^。！？；;]*$|(?:\s+|\s*[:：、.．]\s*)[^。！？；;]+$))$/;
+
 function isProjectHeading(text: string, config: DocumentParseConfig): boolean {
   const categorizedKeywords = categorizedQuestionFieldKeywords(config);
   const structuredFieldPattern = keywordPattern([
@@ -458,6 +463,8 @@ function isProjectHeading(text: string, config: DocumentParseConfig): boolean {
     .map((keyword) => normalizeStructuralText(keyword).trim())
     .filter(Boolean);
   if (keywords.includes(normalized)) return true;
+  if (keywords.includes("命题点") && config.subject?.trim() === "数学"
+    && mathPropositionPointHeadingPattern.test(normalized)) return true;
   const descriptiveLabels = keywords.filter((keyword) => descriptiveProjectHeadingLabels.includes(keyword));
   if (descriptiveLabels.length && new RegExp(
     "^(?:" + descriptiveLabels.map(flexibleLiteralSource).join("|") + ")(?:\\s*[:：、]\\s*|\\s+)(?![。！？；;])[^。！？；;]{1,60}$",
@@ -937,9 +944,23 @@ function inferSharedStemSubQuestionType(
   return uniqueTypes.length === 1 ? uniqueTypes[0] : "comprehensive";
 }
 
-function startsIndependentSubQuestionGroup(text: string, config: DocumentParseConfig): boolean {
+function independentSubQuestionGroupStart(text: string, config: DocumentParseConfig): NestedSubQuestionMarker | undefined {
   const remainder = topLevelQuestionRemainder(text, config);
-  return Boolean(remainder && leadingNestedSubQuestionIndex(remainder.text) === 1);
+  if (remainder && leadingNestedSubQuestionIndex(remainder.text) === 1) {
+    return scanNestedSubQuestionMarkers(text).find((marker) => marker.start >= remainder.start && marker.index === 1);
+  }
+
+  // A keyword can introduce the first child directly (e.g. 典例 (1)),
+  // rather than introducing a separately numbered parent (e.g. 例1 (1)).
+  const prefixes = questionKeywordPrefixes(config).map(escapeRegex);
+  if (!prefixes.length) return undefined;
+  const prefix = new RegExp(String.raw`^(?:[【［[]\s*)?(?:${prefixes.join("|")})\s*(?:题\s*)?`).exec(text);
+  if (!prefix) return undefined;
+  return scanNestedSubQuestionMarkers(text).find((marker) => marker.start === prefix[0].length && marker.index === 1);
+}
+
+function startsIndependentSubQuestionGroup(text: string, config: DocumentParseConfig): boolean {
+  return independentSubQuestionGroupStart(text, config) !== undefined;
 }
 
 function splitSequentialNestedSubQuestions(
@@ -1003,21 +1024,14 @@ function expandIndependentSubQuestionLines(content: string, config: DocumentPars
       expectedIndex = undefined;
       expectedStyle = undefined;
       inSolution = false;
-      const remainder = topLevelQuestionRemainder(line, config);
-      if (!remainder || leadingNestedSubQuestionIndex(remainder.text) !== 1) {
+      const firstMarker = independentSubQuestionGroupStart(line, config);
+      if (!firstMarker) {
         lines.push(originalLine);
         continue;
       }
 
-      const firstMarker = scanNestedSubQuestionMarkers(line)
-        .find((marker) => marker.start >= remainder.start && marker.index === 1);
-      expectedStyle = leadingNestedSubQuestionStyle(remainder.text);
-      const split = splitSequentialNestedSubQuestions(
-        line,
-        2,
-        firstMarker?.end ?? remainder.start,
-        expectedStyle,
-      );
+      expectedStyle = firstMarker.style;
+      const split = splitSequentialNestedSubQuestions(line, 2, firstMarker.end, expectedStyle);
       lines.push(...split.parts);
       expectedIndex = split.nextExpectedIndex;
       continue;
@@ -2038,10 +2052,9 @@ function parseDocumentBlocksCore(content: string, config: DocumentParseConfig): 
       line, currentBlock, currentQuestionField, config,
     )) {
       submitCurrent();
-      independentSubQuestionNextIndex = startsIndependentSubQuestionGroup(line, config) ? 2 : undefined;
-      independentSubQuestionStyle = independentSubQuestionNextIndex !== undefined
-        ? leadingNestedSubQuestionStyle(topLevelQuestionRemainder(line, config)?.text || "")
-        : undefined;
+      const firstSubQuestionMarker = independentSubQuestionGroupStart(line, config);
+      independentSubQuestionNextIndex = firstSubQuestionMarker ? 2 : undefined;
+      independentSubQuestionStyle = firstSubQuestionMarker?.style;
       const inline = splitQuestionAndInlineOptions(
         line,
         sectionQuestionType === "single" || sectionQuestionType === "multiple",
@@ -2380,6 +2393,7 @@ function normalizeInlineDocumentAnswers(blocks: DocumentBlock[]): DocumentBlock[
       if (extracted.answer && !block.answer?.trim()) block.answer = extracted.answer;
     } else if (block.questionType === "short") {
       const extracted = extractUnderlinedAnswers(block.content);
+      if (extracted.answers.length) block.inlineAnswerSource = block.content;
       block.content = extracted.content;
       if (extracted.answers.length && !block.answer?.trim()) {
         block.answer = extracted.answers.join("；");

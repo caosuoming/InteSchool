@@ -14,10 +14,10 @@ import { basketService } from "@/services/basket";
 import { gradeService } from "@/services/grade";
 import type { ExamPaper, Lecture, PersonalClass, Teacher } from "@/types";
 
-vi.mock("@/services/class", () => ({ classService: { listPersonalClasses: vi.fn(), listStudentsByClass: vi.fn(), savePersonalClassChapterSelection: vi.fn() } }));
+vi.mock("@/services/class", () => ({ classService: { listPersonalClasses: vi.fn(), listSchoolClasses: vi.fn(), listStudentsByClass: vi.fn(), savePersonalClassChapterSelection: vi.fn() } }));
 vi.mock("@/services/knowledge", () => ({ knowledgeService: { getChapterTree: vi.fn(), listKnowledgePoints: vi.fn() } }));
 vi.mock("@/services/question", () => ({ questionService: { listQuestions: vi.fn() } }));
-vi.mock("@/services/analytics", () => ({ analyticsService: { getKnowledgeMastery: vi.fn(), getStudentAnswerDetails: vi.fn() } }));
+vi.mock("@/services/analytics", () => ({ analyticsService: { getKnowledgeMastery: vi.fn(), getSchoolTutoringWeakness: vi.fn(), getStudentAnswerDetails: vi.fn() } }));
 vi.mock("@/services/lecture", () => ({ lectureService: { listLectures: vi.fn(), createLecture: vi.fn() } }));
 vi.mock("@/services/examPaper", () => ({ examPaperService: { listPapers: vi.fn() } }));
 vi.mock("@/services/lessonCourseware", () => ({ lessonCoursewareService: { listCoursewares: vi.fn(), createFromLecture: vi.fn(), createFromExamPaper: vi.fn(), updateCourseware: vi.fn(), completeCourseware: vi.fn(), deleteCourseware: vi.fn(), restoreCourseware: vi.fn() } }));
@@ -59,9 +59,17 @@ function renderPage(section: string, query = "") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   useAuthStore.setState({ teacher: { id: "t-1", schoolId: "sch-1" } as Teacher,
     getCurrentAffiliation: () => null });
   vi.mocked(classService.listPersonalClasses).mockResolvedValue([personalClass]);
+  vi.mocked(classService.listSchoolClasses).mockResolvedValue([
+    { id: "sc-1", type: "school", schoolId: "sch-1", grade: "高一", gradeId: "g1", name: "一班" },
+    { id: "sc-2", type: "school", schoolId: "sch-1", grade: "高一", gradeId: "g1", name: "二班" },
+  ] as never);
+  vi.mocked(analyticsService.getSchoolTutoringWeakness).mockResolvedValue([
+    { knowledgePointId: "kp", gradeRate: 0.75, targetRate: 0.5, weakness: 0.25, weakStudentCount: 2, trainedStudentCount: 3 },
+  ]);
   vi.mocked(classService.listStudentsByClass).mockResolvedValue([{ id: "st-1", name: "小王", grade: "高一" } as never]);
   vi.mocked(knowledgeService.getChapterTree).mockResolvedValue({
     id: "root", name: "全部章节课", type: "chapter", count: 0, children: [
@@ -91,6 +99,28 @@ beforeEach(() => {
 });
 
 describe("IndividualTutoringPage", () => {
+  it("supports school classes without a personal class, preserves separate scopes, and shows scored weaknesses", async () => {
+    vi.mocked(classService.listPersonalClasses).mockResolvedValue([]);
+    renderPage("prepare");
+    fireEvent.click(await screen.findByRole("button", { name: "学校班级" }));
+    const selector = await screen.findByLabelText("学校班级");
+    expect(selector).toHaveValue("sc-1");
+    fireEvent.click(await screen.findByRole("button", { name: "勾选数列" }));
+    expect(await screen.findByRole("button", { name: /等差数列 · 薄弱 25.0 个百分点 · 2\/3 名已评分学生薄弱/ })).toBeInTheDocument();
+    expect(screen.queryByText(/未训练知识点/)).not.toBeInTheDocument();
+    fireEvent.change(selector, { target: { value: "sc-2" } });
+    expect(await screen.findByRole("button", { name: "勾选数列" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "勾选几何" }));
+    fireEvent.change(selector, { target: { value: "" } });
+    await waitFor(() => expect(analyticsService.getSchoolTutoringWeakness).toHaveBeenLastCalledWith("sc-1", true, "sch-1"));
+    expect(screen.getByRole("button", { name: "勾选几何" })).toBeInTheDocument();
+    fireEvent.change(selector, { target: { value: "sc-1" } });
+    expect(screen.getByRole("button", { name: "取消勾选数列" })).toBeInTheDocument();
+    fireEvent.change(selector, { target: { value: "sc-2" } });
+    expect(screen.getByRole("button", { name: "取消勾选几何" })).toBeInTheDocument();
+    expect(classService.savePersonalClassChapterSelection).not.toHaveBeenCalled();
+  });
+
   it("requires an existing personal teaching class", async () => {
     vi.mocked(classService.listPersonalClasses).mockResolvedValue([]);
     renderPage("classes");

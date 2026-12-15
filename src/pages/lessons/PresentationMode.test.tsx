@@ -170,11 +170,12 @@ describe("PresentationMode", () => {
     }
   });
 
-  it("provides a separate blank structure board on each slide without a linked board", () => {
+  it("shares the blank structure board across slides and extends it without moving existing nodes", () => {
     render(<PresentationMode slides={slides} initialIndex={0} students={[]}
       relatedQuestionsById={{}} onExit={vi.fn()} />);
     const left = screen.getByRole("button", { name: "左侧打开结构板书" });
     const right = screen.getByRole("button", { name: "右侧打开结构板书" });
+    expect(left.compareDocumentPosition(screen.getByRole("button", { name: "左侧作业记录" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(left);
     expect(screen.getByRole("group", { name: "空白结构板书" })).toBeInTheDocument();
     expect(screen.queryByLabelText("自由节点书写 自由节点")).not.toBeInTheDocument();
@@ -184,9 +185,28 @@ describe("PresentationMode", () => {
     expect(screen.queryByTestId("linked-board-page")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "右侧下一页" }));
     fireEvent.click(left);
-    expect(screen.queryByLabelText("自由节点书写 自由节点")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
     expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+    const viewport = screen.getByTestId("structure-board-viewport");
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 600 });
+    const firstNode = screen.getByLabelText("自由节点书写 自由节点").closest<HTMLElement>("[data-board-node-id]")!;
+    expect(firstNode.style.top).toBe("22.5%");
+    fireEvent.click(screen.getByRole("button", { name: "红色画笔" }));
+    const mainCanvas = screen.getByLabelText("课件批注画布");
+    fireEvent.pointerDown(mainCanvas, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(mainCanvas, { pointerId: 1, clientX: 150, clientY: 150 });
+    expect(mainCanvas).toHaveAttribute("data-recorded-stroke-count", "1");
+    fireEvent.click(screen.getByRole("button", { name: "向下延展" }));
+    expect(viewport.scrollTop).toBe(600);
+    expect(firstNode.style.top).toBe("15%");
+    expect(mainCanvas).toHaveAttribute("data-recorded-stroke-count", "1");
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    expect(screen.getAllByLabelText("自由节点书写 自由节点")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
+    expect(screen.getAllByLabelText("自由节点书写 自由节点")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "向上返回" })).toBeInTheDocument();
+    expect(mainCanvas).toHaveAttribute("data-recorded-stroke-count", "1");
+    fireEvent.click(screen.getByRole("button", { name: "向上返回" }));
+    expect(viewport.scrollTop).toBe(0);
   });
 
   it("opens the latest linked structure board from either side without removing writing tools", async () => {
@@ -203,6 +223,10 @@ describe("PresentationMode", () => {
     await waitFor(() => expect(screen.getByTestId("linked-board-page")).toBeInTheDocument());
     expect(screen.getByLabelText("书写工具")).toBeInTheDocument();
     expect(serviceMocks.getLessonBoards).toHaveBeenCalledWith("course-1");
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    fireEvent.click(screen.getByRole("button", { name: "右侧下一页" }));
+    expect(screen.getByLabelText("自由节点书写 自由节点")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "函数结构板书" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "右侧打开结构板书" }));
     expect(screen.queryByTestId("linked-board-page")).not.toBeInTheDocument();
   });
