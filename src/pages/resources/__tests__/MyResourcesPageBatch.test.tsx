@@ -1250,12 +1250,12 @@ describe("MyResourcesPage batch actions", () => {
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
     expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
     await screen.findByTestId("searchable-tree-知识点目录");
     expect(knowledgeService.getKnowledgeTree).toHaveBeenCalledWith("teacher-1", false);
     fireEvent.click(screen.getByRole("button", { name: "课件库" }));
     await screen.findByTestId("searchable-tree-知识点目录");
-    fireEvent.click(screen.getByRole("button", { name: "章节课" }));
+    fireEvent.click(screen.getByRole("button", { name: "章节" }));
     await screen.findByTestId("searchable-tree-章节课目录");
     expect(knowledgeService.getChapterTree).toHaveBeenCalledOnce();
     expect(knowledgeService.getKnowledgeTree).toHaveBeenCalledOnce();
