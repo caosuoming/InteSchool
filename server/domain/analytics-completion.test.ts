@@ -4,7 +4,9 @@ import type {
   Chapter,
   KnowledgePoint,
   Question,
+  SchoolClass,
   Student,
+  Teacher,
 } from "../../src/types/index.js";
 import type { AppState, TeacherRecord } from "../types.js";
 import { runWithState } from "../runtime-db.js";
@@ -304,6 +306,40 @@ describe("neutral completed answer records", () => {
       expect(mastery.find((item) => item.knowledgePointId === "point-child")).toMatchObject({
         knowledgePointPath: ["集合的概念", "子集"],
       });
+    });
+  });
+});
+
+describe("school tutoring weaknesses", () => {
+  it("compares scored students with their grade, includes partial and exact scores, and ignores unscored or inactive students", async () => {
+    const appState = state();
+    const cls = { id: "class-1", type: "school", schoolId: "school-1", grade: "高一", gradeId: "g1", status: "active", name: "一班" } as SchoolClass;
+    appState.schoolClasses = [cls, { ...cls, id: "class-2", name: "二班" }, { ...cls, id: "class-3", gradeId: "g2" }];
+    const student = appState.students[0];
+    appState.students = [student, { ...student, id: "student-2", classId: "class-2" },
+      { ...student, id: "student-3", classId: "class-1" },
+      { ...student, id: "student-4", classId: "class-1", status: "suspended" },
+      { ...student, id: "student-5", classId: "class-3" }];
+    const answer = appState.answerRecords[0];
+    appState.answerRecords = [
+      { ...answer, score: "partial", isCorrect: false, earnedScore: 2, maxScore: 5 },
+      { ...answer, id: "a2", studentId: "student-2", score: "correct" },
+      { ...answer, id: "a3", studentId: "student-3", score: "done", isCorrect: false },
+      { ...answer, id: "a4", studentId: "student-4", score: "wrong", isCorrect: false },
+      { ...answer, id: "a5", studentId: "student-5", score: "wrong", isCorrect: false },
+    ];
+    await runWithState(appState, async () => {
+      const teacher = { id: "teacher-1", schoolId: "school-1" } as Teacher;
+      const result = await analyticsService.getSchoolTutoringWeakness("class-1", false, "school-1", teacher);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ knowledgePointId: "point-1", weakStudentCount: 1, trainedStudentCount: 1, targetRate: 0.4 });
+      expect(result[0].gradeRate).toBeCloseTo(0.7);
+      expect(result[0].weakness).toBeCloseTo(0.3);
+      expect(await analyticsService.getSchoolTutoringWeakness("class-2", false, "school-1", teacher)).toEqual([]);
+      const grade = await analyticsService.getSchoolTutoringWeakness("class-1", true, "school-1", teacher);
+      expect(grade[0]).toMatchObject({ weakStudentCount: 1, trainedStudentCount: 2 });
+      expect(grade[0].weakness).toBeCloseTo(0.3);
+      await expect(analyticsService.getSchoolTutoringWeakness("class-1", false, "school-2", teacher)).rejects.toThrow("无权");
     });
   });
 });

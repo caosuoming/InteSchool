@@ -856,6 +856,74 @@ export const analyticsService = {
     });
   },
 
+  /** Aggregate only: no individual students' answer records are returned. */
+  async getSchoolTutoringWeakness(anchorClassId: string, wholeGrade: boolean, schoolId: string, teacher: Teacher) {
+    if (!teacher?.schoolId || teacher.schoolId !== schoolId) throw new Error("无权访问该学校的学情");
+    const classes = db.read("schoolClasses").filter((cls) => cls.schoolId === schoolId && (!cls.status || cls.status === "active"));
+    const anchor = classes.find((cls) => cls.id === anchorClassId);
+    if (!anchor) throw new Error("班级不存在");
+    const gradeKey = (cls: SchoolClass) => cls.gradeId || (cls.gradeYear ? String(cls.gradeYear) : cls.grade);
+    const gradeClassIds = new Set(classes.filter((cls) => gradeKey(cls) === gradeKey(anchor)).map((cls) => cls.id));
+    const roster = db.read("students").filter((student) => student.schoolId === schoolId
+      && gradeClassIds.has(student.classId) && student.status === "active" && student.includeInStatistics !== false);
+    const gradeStudents = new Set(roster.map((student) => student.id));
+    const targetStudents = new Set(roster.filter((student) => wholeGrade || student.classId === anchor.id).map((student) => student.id));
+    const directory = await this.getKnowledgeMastery([], schoolId, undefined, teacher);
+    const pointIds = new Set(directory.map((point) => point.knowledgePointId));
+    const parentById = new Map((db.read("knowledgePoints") as KnowledgePoint[]).filter((point) => pointIds.has(point.id)).map((point) => [point.id, point.parentId] as const));
+    const questions = new Map((db.read("questions") as Question[]).filter((q) => q.schoolId === schoolId).map((q) => [q.id, q] as const));
+    const stats = new Map<string, Map<string, { earned: number; count: number }>>();
+    const accumulate = (studentId: string, ids: string[], rate: number) => {
+      const expanded = new Set<string>();
+      for (const id of ids) {
+        let current: string | null | undefined = id;
+        while (current && pointIds.has(current) && !expanded.has(current)) {
+          expanded.add(current);
+          current = parentById.get(current);
+        }
+      }
+      for (const id of expanded) {
+        let students = stats.get(id);
+        if (!students) stats.set(id, students = new Map());
+        const stat = students.get(studentId) || { earned: 0, count: 0 };
+        stat.earned += rate;
+        stat.count++;
+        students.set(studentId, stat);
+      }
+    };
+    for (const record of db.read("answerRecords")) {
+      if (!gradeStudents.has(record.studentId)) continue;
+      const question = questions.get(record.questionId);
+      if (!question) continue;
+      const score = inferScore(record);
+      if (score === "done") continue;
+      const rate = typeof record.earnedScore === "number" && typeof record.maxScore === "number" && record.maxScore > 0
+        ? Math.max(0, Math.min(1, record.earnedScore / record.maxScore))
+        : score === "correct" ? 1 : score === "partial" ? 0.5 : 0;
+      accumulate(record.studentId, question.knowledgePointIds || [], rate);
+    }
+    for (const record of (db.read("homeworkKnowledgeRecords") || []) as HomeworkKnowledgeRecord[]) {
+      if (record.teacherId !== teacher.id || !gradeStudents.has(record.studentId) || record.status === "done") continue;
+      accumulate(record.studentId, [record.knowledgePointId], record.status === "correct" ? 1 : record.status === "partial" ? 0.5 : 0);
+    }
+    return [...stats].flatMap(([knowledgePointId, students]) => {
+      const rates = [...students].map(([id, stat]) => ({ id, rate: stat.earned / stat.count }));
+      const gradeRate = rates.reduce((sum, item) => sum + item.rate, 0) / rates.length;
+      const target = rates.filter((item) => targetStudents.has(item.id));
+      if (!target.length) return [];
+      const weak = target.filter((item) => item.rate < gradeRate - 1e-10);
+      if (!weak.length) return [];
+      const targetRate = target.reduce((sum, item) => sum + item.rate, 0) / target.length;
+      // Whole-grade analysis uses the mean deficit of below-average students;
+      // comparing the grade average against itself would always yield zero.
+      const weakness = wholeGrade
+        ? weak.reduce((sum, item) => sum + gradeRate - item.rate, 0) / weak.length
+        : gradeRate - targetRate;
+      if (weakness <= 1e-10) return [];
+      return [{ knowledgePointId, gradeRate, targetRate, weakness, weakStudentCount: weak.length, trainedStudentCount: target.length }];
+    }).sort((a, b) => b.weakness - a.weakness || b.weakStudentCount - a.weakStudentCount || a.knowledgePointId.localeCompare(b.knowledgePointId));
+  },
+
   /**
    * 获取同年级同班型所有班级的知识点平均正确率
    * 用于整班模式下的横向对比
