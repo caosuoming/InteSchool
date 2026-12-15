@@ -23,6 +23,10 @@ export const resourceFolderService = {
     return rpcCall("resourceFolder", "updateFolder", [id, patch]) as any;
   },
 
+  async swapFolders(folderId: string, otherFolderId: string): Promise<void> {
+    return rpcCall("resourceFolder", "swapFolders", [folderId, otherFolderId]) as any;
+  },
+
   async deleteFolder(id: string): Promise<void> {
     return rpcCall("resourceFolder", "deleteFolder", [id]) as any;
   },

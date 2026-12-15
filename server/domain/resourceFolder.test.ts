@@ -41,7 +41,26 @@ describe("resource folder persistence", () => {
     });
   });
 
-  it("pins folders first and deleting a folder keeps documents independent", async () => {
+  it("sorts default documents by creation time and preserves explicit ordering", async () => {
+    const appState = state();
+    Object.assign(appState, { examPapers: [
+      { id: "older", createdAt: "2026-01-01" },
+      { id: "newer", createdAt: "2026-02-01" },
+      { id: "latest", createdAt: "2026-03-01" },
+    ] });
+    await runWithState(appState, async () => {
+      const folder = await resourceFolderService.createFolder("teacher-1", "school-1", "examPaper", "试卷", ["older", "newer"]);
+      expect(folder.resourceIds).toEqual(["newer", "older"]);
+      await resourceFolderService.moveResources(folder.id, ["latest", "latest"]);
+      expect((await resourceFolderService.listFolders("teacher-1", "examPaper"))[0].resourceIds)
+        .toEqual(["latest", "newer", "older"]);
+      await resourceFolderService.reorderResources(folder.id, ["older", "newer", "latest"]);
+      expect((await resourceFolderService.listFolders("teacher-1", "examPaper"))[0].resourceIds)
+        .toEqual(["older", "newer", "latest"]);
+    });
+  });
+
+  it("creates newest folders first, swaps them and deletes independently", async () => {
     const appState = state();
 
     await runWithState(appState, async () => {
@@ -60,10 +79,17 @@ describe("resource folder persistence", () => {
         ["lecture-2"],
       );
 
-      await resourceFolderService.updateFolder(second.id, { pinned: true, name: "重点章节" });
+      await resourceFolderService.updateFolder(second.id, { name: "重点章节" });
       expect((await resourceFolderService.listFolders("teacher-1", "lecture")).map((folder) => folder.id))
         .toEqual([second.id, first.id]);
 
+      await resourceFolderService.swapFolders(second.id, first.id);
+      expect((await resourceFolderService.listFolders("teacher-1", "lecture")).map((folder) => folder.id))
+        .toEqual([first.id, second.id]);
+      const third = await resourceFolderService.createFolder("teacher-1", "school-1", "lecture", "第三章", []);
+      expect((await resourceFolderService.listFolders("teacher-1", "lecture")).map((folder) => folder.id))
+        .toEqual([third.id, first.id, second.id]);
+      await resourceFolderService.deleteFolder(third.id);
       await resourceFolderService.deleteFolder(second.id);
       expect(await resourceFolderService.listFolders("teacher-1", "lecture"))
         .toEqual([expect.objectContaining({ id: first.id, resourceIds: ["lecture-1"] })]);
