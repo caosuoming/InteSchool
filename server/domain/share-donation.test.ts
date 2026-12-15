@@ -684,6 +684,8 @@ describe("platform resource donations", () => {
         alreadySaved: false,
       });
       expect(first.resourceIds).toHaveLength(2);
+      expect(((appState.resourceFolders || []) as ResourceFolder[]).find((folder) => folder.id === first.folderId)?.resourceIds)
+        .toEqual(first.resourceIds);
       expect(((appState.resourceFolders || []) as ResourceFolder[]).find((folder) => folder.id === first.folderId)).toMatchObject({
         teacherId: "teacher-c",
         schoolId: "school-c",

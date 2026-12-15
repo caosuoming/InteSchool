@@ -340,7 +340,7 @@ describe("StudentLearningPage", () => {
     render(<StudentLearningPage />);
     fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));
     fireEvent.click(await screen.findByRole("button", { name: "查看章节课目录 苏教必修第一册" }));
-    const panel = screen.getByRole("region", { name: "学情追踪详情" });
+    const panel = await screen.findByRole("region", { name: "学情追踪详情" });
     expect(within(panel).getByRole("button", { name: "中心节点 苏教必修第一册" })).toHaveTextContent("50%");
     fireEvent.change(within(panel).getByRole("slider", { name: "历史时间轴" }), { target: { value: "0" } });
     expect(within(panel).getByRole("button", { name: "中心节点 苏教必修第一册" })).toHaveTextContent("0%");
