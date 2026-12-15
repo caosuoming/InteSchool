@@ -6,9 +6,10 @@ import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 describe("directory tree snapshots", () => {
   it("builds 5000 nodes, reuses the frozen snapshot, and isolates mutations", async () => {
     let reads = 0;
+    let parentReads = 0;
     const points = Object.freeze(Array.from({ length: 5000 }, (_, i) => Object.freeze({
       id: `p${i}`, teacherId: "teacher", schoolId: "school", subject: "数学",
-      parentId: i < 100 ? null : `p${i % 100}`,
+      get parentId() { parentReads++; return i < 100 ? null : `p${i % 100}`; },
       order: i, level: i < 100 ? 0 : 1,
       get name() { reads++; return `node ${i}`; },
     })));
@@ -19,16 +20,18 @@ describe("directory tree snapshots", () => {
       knowledgePoints: points,
     } as unknown as AppState;
     await runWithState(state, async () => {
-      const start = performance.now();
       const first = await knowledgeService.getKnowledgeTree("teacher", false);
-      const cold = performance.now() - start;
       expect(first.children).toHaveLength(100);
       expect(first.children[0].children).toHaveLength(49);
-      expect(cold).toBeLessThan(50);
+      // Bound structural work instead of timing a shared, instrumented CI runner.
+      // Repeated full scans for every parent would exceed this linear bound.
+      expect(parentReads).toBeLessThanOrEqual(points.length * 4);
       first.children[0].name = "changed by caller";
       const before = reads;
+      const beforeParents = parentReads;
       const second = await knowledgeService.getKnowledgeTree("teacher", false);
       expect(reads).toBe(before);
+      expect(parentReads).toBe(beforeParents);
       expect(second.children[0].name).toBe("node 0");
       const counted = await knowledgeService.getKnowledgeTree("teacher", true);
       expect(counted.count).toBe(0);
