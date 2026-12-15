@@ -2055,6 +2055,8 @@ export interface ResourceFolder {
   name: string;
   resourceIds: string[];
   pinned: boolean;
+  sortOrder?: number;
+  manualResourceOrder?: boolean;
   /** 从平台专辑创建副本时记录平台专辑 ID，用于阻止重复创建。 */
   platformSourceAlbumId?: string;
   /** 平台专辑所属学科；与 album ID 一起唯一标识平台专辑。 */

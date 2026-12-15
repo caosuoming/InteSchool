@@ -6,6 +6,22 @@ function uniqueIds(ids: string[]): string[] {
   return Array.from(new Set(ids.filter(Boolean)));
 }
 
+function compareFolders(a: ResourceFolder, b: ResourceFolder): number {
+  return (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+}
+
+function resourceCreationDates(type: ResourceFolderType): Map<string, string> {
+  const collection = type === "examPaper" ? "examPapers" : type === "lecture" ? "lectures" : "coursewares";
+  return new Map<string, string>((db.read(collection) || []).map(
+    (item: { id: string; createdAt: string }) => [item.id, item.createdAt],
+  ));
+}
+
+function newestResources(type: ResourceFolderType, ids: string[], dates = resourceCreationDates(type)): string[] {
+  return [...ids].sort((a, b) => (dates.get(b) || "").localeCompare(dates.get(a) || ""));
+}
+
 function removeFromSiblingFolders(
   folders: ResourceFolder[],
   target: Pick<ResourceFolder, "id" | "teacherId" | "resourceType">,
@@ -28,12 +44,13 @@ function removeFromSiblingFolders(
 export const resourceFolderService = {
   async listFolders(teacherId: string, resourceType: ResourceFolderType): Promise<ResourceFolder[]> {
     await delay(80);
+    const dates = resourceCreationDates(resourceType);
     return db
       .read("resourceFolders")
       .filter((folder) => folder.teacherId === teacherId && folder.resourceType === resourceType)
-      .sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      .sort(compareFolders)
+      .map((folder) => folder.manualResourceOrder ? folder : {
+        ...folder, resourceIds: newestResources(folder.resourceType, folder.resourceIds, dates),
       });
   },
 
@@ -55,7 +72,10 @@ export const resourceFolderService = {
       schoolId,
       resourceType,
       name: trimmedName,
-      resourceIds: uniqueIds(resourceIds),
+      resourceIds: newestResources(resourceType, uniqueIds(resourceIds)),
+      sortOrder: Math.min(0, ...(db.read("resourceFolders") as ResourceFolder[])
+        .filter((item) => item.teacherId === teacherId && item.resourceType === resourceType)
+        .map((item) => item.sortOrder ?? 0)) - 1,
       pinned: false,
       createdAt: now,
       updatedAt: now,
@@ -89,6 +109,25 @@ export const resourceFolderService = {
     return updated;
   },
 
+  async swapFolders(folderId: string, otherFolderId: string): Promise<void> {
+    await delay(80);
+    db.update("resourceFolders", (list: ResourceFolder[]) => {
+      const target = list.find((folder) => folder.id === folderId);
+      const other = list.find((folder) => folder.id === otherFolderId);
+      if (!target || !other || target.teacherId !== other.teacherId || target.resourceType !== other.resourceType) {
+        throw new Error("专辑不存在或不属于同一资源库");
+      }
+      const ordered = list.filter((folder) => folder.teacherId === target.teacherId
+        && folder.resourceType === target.resourceType).sort(compareFolders);
+      const from = ordered.findIndex((folder) => folder.id === folderId);
+      const to = ordered.findIndex((folder) => folder.id === otherFolderId);
+      [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
+      const positions = new Map(ordered.map((folder, index) => [folder.id, index]));
+      return list.map((folder) => positions.has(folder.id)
+        ? { ...folder, sortOrder: positions.get(folder.id) } : folder);
+    });
+  },
+
   async deleteFolder(id: string): Promise<void> {
     await delay(80);
     db.update("resourceFolders", (list) => list.filter((folder) => folder.id !== id));
@@ -107,7 +146,9 @@ export const resourceFolderService = {
         if (folder.id !== folderId) return folder;
         target = {
           ...folder,
-          resourceIds: uniqueIds([...folder.resourceIds, ...additions]),
+          resourceIds: folder.manualResourceOrder
+            ? [...newestResources(folder.resourceType, additions.filter((id) => !folder.resourceIds.includes(id))), ...folder.resourceIds]
+            : newestResources(folder.resourceType, uniqueIds([...folder.resourceIds, ...additions])),
           updatedAt: now,
         };
         return target;
@@ -143,7 +184,7 @@ export const resourceFolderService = {
         nextIds.length !== folder.resourceIds.length
         || nextIds.some((id) => !folder.resourceIds.includes(id))
       ) throw new Error("排序列表与专辑内容不一致");
-      updated = { ...folder, resourceIds: nextIds, updatedAt: new Date().toISOString() };
+      updated = { ...folder, resourceIds: nextIds, manualResourceOrder: true, updatedAt: new Date().toISOString() };
       return updated;
     }));
     if (!updated) throw new Error("专辑不存在");
