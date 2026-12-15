@@ -1106,6 +1106,7 @@ export default function QuestionBankPage({
                 <div className="flex flex-1 min-w-0">
                   {isTreeEnabled("chapter") && <button
                     onClick={() => { setLeftTab("chapter"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
+                    title="章节课"
                     className={cn(
                       "flex-1 px-4 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "chapter"
@@ -1115,11 +1116,12 @@ export default function QuestionBankPage({
                   >
                     <span className="flex items-center justify-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5" />
-                      章节课
+                      章节
                     </span>
                   </button>}
                   {isTreeEnabled("knowledge") && <button
                     onClick={() => { setLeftTab("knowledge"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
+                    title="知识点"
                     className={cn(
                       "flex-1 px-4 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "knowledge"
@@ -1129,11 +1131,12 @@ export default function QuestionBankPage({
                   >
                     <span className="flex items-center justify-center gap-1.5">
                       <Lightbulb className="w-3.5 h-3.5" />
-                      知识点
+                      知识
                     </span>
                   </button>}
                   {isTreeEnabled("method") && <button
                     onClick={() => { setLeftTab("method"); setRefinement(null); setFacetsExpanded(false); setCurrentPage(1); }}
+                    title="思想方法"
                     className={cn(
                       "flex-1 px-2 py-2.5 text-sm font-medium transition-colors",
                       leftTab === "method"
@@ -1143,7 +1146,7 @@ export default function QuestionBankPage({
                   >
                     <span className="flex items-center justify-center gap-1.5">
                       <Lightbulb className="w-3.5 h-3.5" />
-                      思想方法
+                      思想
                     </span>
                   </button>}
                   {isTreeEnabled("error") && <button
@@ -1220,7 +1223,7 @@ export default function QuestionBankPage({
                         checked={showDirectoryCounts}
                         onChange={(event) => setShowDirectoryCounts(event.target.checked)}
                       />
-                      显示
+                      显
                     </label>
                     <label
                       className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-ink-600"
@@ -1231,7 +1234,7 @@ export default function QuestionBankPage({
                         checked={includeDescendants}
                         onChange={(event) => handleIncludeDescendantsChange(event.target.checked)}
                       />
-                      包含
+                      含
                     </label>
                     </>
                   )}

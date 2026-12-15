@@ -593,9 +593,9 @@ describe("MyResourcesPage batch actions", () => {
       knowledgeTreeEnabled: { chapter: false, knowledge: false, method: true, error: false },
     } });
     renderPage("material");
-    expect(await screen.findByRole("button", { name: "思想方法" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "章节课" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "知识点" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "思想" })).toHaveTextContent(/^思想$/);
+    expect(screen.queryByRole("button", { name: "章节" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "知识" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "错因库" })).not.toBeInTheDocument();
     expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
@@ -1239,7 +1239,7 @@ describe("MyResourcesPage batch actions", () => {
 
     expect(await screen.findByTestId("searchable-tree-章节课目录")).toHaveAttribute("data-editable", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
     expect(await screen.findByTestId("searchable-tree-知识点目录")).toHaveAttribute("data-editable", "false");
   });
 
@@ -1250,12 +1250,12 @@ describe("MyResourcesPage batch actions", () => {
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
     expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
     await screen.findByTestId("searchable-tree-知识点目录");
     expect(knowledgeService.getKnowledgeTree).toHaveBeenCalledWith("teacher-1", false);
     fireEvent.click(screen.getByRole("button", { name: "课件库" }));
     await screen.findByTestId("searchable-tree-知识点目录");
-    fireEvent.click(screen.getByRole("button", { name: "章节课" }));
+    fireEvent.click(screen.getByRole("button", { name: "章节" }));
     await screen.findByTestId("searchable-tree-章节课目录");
     expect(knowledgeService.getChapterTree).toHaveBeenCalledOnce();
     expect(knowledgeService.getKnowledgeTree).toHaveBeenCalledOnce();
@@ -1264,14 +1264,14 @@ describe("MyResourcesPage batch actions", () => {
   it("marks selected directory tabs and resets both directory selections together", async () => {
     renderPage();
 
-    expect(await screen.findByRole("button", { name: "章节课" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "知识点" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "章节" })).toHaveTextContent(/^章节$/);
+    expect(screen.getByRole("button", { name: "知识" })).toHaveTextContent(/^知识$/);
     expect(screen.queryByText("章节课目录")).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: "勾选章节课目录" }));
     expect(screen.getByLabelText("章节课目录已有勾选")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "知识点" }));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
     expect(screen.queryByText("知识点目录")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "勾选知识点目录" }));
     expect(screen.getByLabelText("章节课目录已有勾选")).toBeInTheDocument();
