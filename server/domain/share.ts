@@ -1471,7 +1471,7 @@ export const shareService = {
     return {
       albumKey: key,
       folderId: folder.id,
-      resourceIds,
+      resourceIds: [...savedFolder.resourceIds],
       alreadySaved: false,
     };
   },
