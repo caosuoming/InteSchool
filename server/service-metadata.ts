@@ -535,6 +535,7 @@ export const serviceParameters = {
       "id",
       "patch"
     ],
+    "swapFolders": ["folderId", "otherFolderId"],
     "deleteFolder": [
       "id"
     ],

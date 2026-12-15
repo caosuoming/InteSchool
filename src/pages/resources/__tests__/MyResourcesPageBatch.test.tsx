@@ -221,6 +221,7 @@ vi.mock("@/services/resourceFolder", () => ({
     listFolders: vi.fn(),
     createFolder: vi.fn(),
     updateFolder: vi.fn(),
+    swapFolders: vi.fn(),
     deleteFolder: vi.fn(),
     moveResources: vi.fn(),
     removeResource: vi.fn(),
@@ -1002,6 +1003,54 @@ describe("MyResourcesPage batch actions", () => {
     expect(screen.queryByRole("region", { name: "批量操作" })).not.toBeInTheDocument();
   });
 
+  it("adds selected documents to an existing album using only its name", async () => {
+    const folder = {
+      id: "existing",
+      teacherId: "teacher-1",
+      schoolId: "school-1",
+      resourceType: "examPaper" as const,
+      name: "已有专辑",
+      resourceIds: [],
+      pinned: false,
+      createdAt: "2026-08-10T00:00:00.000Z",
+      updatedAt: "2026-08-10T00:00:00.000Z",
+    };
+    vi.mocked(examPaperService.listPapers).mockResolvedValue([examPaper, examPaperTwo]);
+    vi.mocked(resourceFolderService.listFolders).mockResolvedValue([folder]);
+    vi.mocked(resourceFolderService.moveResources).mockResolvedValue(folder);
+    renderPage("examPaper");
+    fireEvent.click(await screen.findByRole("button", { name: `选择资源：${examPaper.title}` }));
+    fireEvent.click(screen.getByRole("button", { name: `选择资源：${examPaperTwo.title}` }));
+    fireEvent.change(screen.getByRole("combobox", { name: "选择批量操作" }), { target: { value: "folderAdd" } });
+    expect(screen.getByRole("option", { name: "已有专辑" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    await waitFor(() => expect(resourceFolderService.moveResources).toHaveBeenCalledWith("existing", [examPaper.id, examPaperTwo.id]));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "批量操作" })).not.toBeInTheDocument());
+  });
+
+  it("moves albums using the adjacent album id", async () => {
+    const folder = {
+      id: "first",
+      teacherId: "teacher-1",
+      schoolId: "school-1",
+      resourceType: "examPaper" as const,
+      name: "第一专辑",
+      resourceIds: [examPaper.id],
+      pinned: false,
+      createdAt: "2026-08-10T00:00:00.000Z",
+      updatedAt: "2026-08-10T00:00:00.000Z",
+    };
+    vi.mocked(examPaperService.listPapers).mockResolvedValue([examPaper, examPaperTwo]);
+    vi.mocked(resourceFolderService.listFolders).mockResolvedValue([folder, {
+      ...folder, id: "second", name: "第二专辑", resourceIds: [examPaperTwo.id],
+    }]);
+    renderPage("examPaper");
+    const album = await screen.findByRole("group", { name: "专辑：第一专辑" });
+    expect(within(album).getByTitle("上移专辑")).toBeDisabled();
+    fireEvent.click(within(album).getByTitle("下移专辑"));
+    await waitFor(() => expect(resourceFolderService.swapFolders).toHaveBeenCalledWith("first", "second"));
+  });
+
   it("groups album documents and collapses them from the album name", async () => {
     vi.mocked(examPaperService.listPapers).mockResolvedValue([examPaper, examPaperTwo]);
     vi.mocked(resourceFolderService.listFolders).mockResolvedValue([{
@@ -1028,7 +1077,7 @@ describe("MyResourcesPage batch actions", () => {
     expect(screen.getByText(examPaperTwo.title)).toBeInTheDocument();
   });
 
-  it("sorts an unpinned album with standalone documents instead of forcing it first", async () => {
+  it("keeps albums ahead of standalone documents", async () => {
     const standalone: ExamPaper = {
       ...examPaper,
       id: "paper-standalone",
@@ -1053,10 +1102,10 @@ describe("MyResourcesPage batch actions", () => {
 
     const standaloneTitle = await screen.findByText(standalone.title);
     const album = screen.getByRole("group", { name: "专辑：函数资料" });
-    expect(standaloneTitle.compareDocumentPosition(album) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(album.compareDocumentPosition(standaloneTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("keeps a pinned album ahead of standalone documents", async () => {
+  it("removes the legacy pin indicator from albums", async () => {
     const standalone: ExamPaper = {
       ...examPaper,
       id: "paper-standalone",
@@ -1082,7 +1131,7 @@ describe("MyResourcesPage batch actions", () => {
     const album = await screen.findByRole("group", { name: "专辑：函数资料" });
     const standaloneTitle = screen.getByText(standalone.title);
     expect(album.compareDocumentPosition(standaloneTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByLabelText("已置顶")).toBeInTheDocument();
+    expect(screen.queryByLabelText("已置顶")).not.toBeInTheDocument();
   });
 
   it("donates every album document with the album id", async () => {

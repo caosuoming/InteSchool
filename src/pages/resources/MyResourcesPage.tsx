@@ -12,7 +12,7 @@ import {
   ShoppingCart, CheckSquare, Square, Plus, X,
   Layout, Network, LayoutGrid, List,
   Gift, Users, Pencil, Check,
-  Folder, FolderPlus, FolderMinus, Pin, PinOff, ArrowUp, ArrowDown, Download,
+  Folder, FolderPlus, FolderMinus, ArrowUp, ArrowDown, Download,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "@/stores/ui";
@@ -159,44 +159,10 @@ interface AnswerSheetLibraryItem {
 
 type ResourceListItem = Question | ExamPaper | Lecture | Courseware | Material | AnswerSheetLibraryItem;
 
-type ResourceListUnit =
-  | { kind: "folder"; folder: ResourceFolder; items: ResourceListItem[] }
-  | { kind: "resource"; item: ResourceListItem };
-
 function chapterNamesFor(chapterIds: string[], names: Map<string, string>): string[] {
   return chapterIds
     .map((id) => names.get(id))
     .filter((name): name is string => Boolean(name));
-}
-
-function resourceListTitle(item: ResourceListItem): string {
-  return "title" in item ? item.title : item.stem;
-}
-
-function compareResourceListUnits(left: ResourceListUnit, right: ResourceListUnit, sortKey: SortKey): number {
-  const leftPinned = left.kind === "folder" && left.folder.pinned;
-  const rightPinned = right.kind === "folder" && right.folder.pinned;
-  if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
-
-  const leftTitle = left.kind === "folder" ? left.folder.name : resourceListTitle(left.item);
-  const rightTitle = right.kind === "folder" ? right.folder.name : resourceListTitle(right.item);
-  const leftCreatedAt = left.kind === "folder" ? left.folder.createdAt : left.item.createdAt;
-  const rightCreatedAt = right.kind === "folder" ? right.folder.createdAt : right.item.createdAt;
-  const leftUpdatedAt = left.kind === "folder" ? left.folder.updatedAt : left.item.updatedAt;
-  const rightUpdatedAt = right.kind === "folder" ? right.folder.updatedAt : right.item.updatedAt;
-
-  if (sortKey === "updated") {
-    const result = rightUpdatedAt.localeCompare(leftUpdatedAt);
-    if (result !== 0) return result;
-  } else if (sortKey === "created") {
-    const result = rightCreatedAt.localeCompare(leftCreatedAt);
-    if (result !== 0) return result;
-  } else {
-    const result = leftTitle.localeCompare(rightTitle, "zh-CN");
-    if (result !== 0) return result;
-  }
-
-  return leftTitle.localeCompare(rightTitle, "zh-CN");
 }
 
 function isResourceFolderType(value: MyResourceTab): value is ResourceFolderType {
@@ -370,7 +336,10 @@ interface ResourceFolderHeaderProps {
   visibleCount: number;
   onToggle: () => void;
   onRename: (name: string) => Promise<void>;
-  onTogglePin: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   onShare: () => void;
   onDonate: () => void;
   onDelete: () => void;
@@ -382,7 +351,10 @@ function ResourceFolderHeader({
   visibleCount,
   onToggle,
   onRename,
-  onTogglePin,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp,
+  canMoveDown,
   onShare,
   onDonate,
   onDelete,
@@ -460,7 +432,6 @@ function ResourceFolderHeader({
             ? `${folder.resourceIds.length} 个文档`
             : `${visibleCount}/${folder.resourceIds.length} 个文档`}
         </span>
-        {folder.pinned && <Pin className="h-3.5 w-3.5 flex-none text-amber-700" aria-label="已置顶" />}
       </div>
 
       {renaming ? (
@@ -495,11 +466,21 @@ function ResourceFolderHeader({
       )}
       <button
         type="button"
-        className="rounded p-1.5 text-ink-500 hover:bg-paper hover:text-amber-700"
-        onClick={onTogglePin}
-        title={folder.pinned ? "取消置顶" : "置顶"}
+        className="rounded p-1.5 text-ink-500 hover:bg-paper disabled:opacity-30"
+        onClick={onMoveUp}
+        disabled={!canMoveUp}
+        title="上移专辑"
       >
-        {folder.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+        <ArrowUp className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        className="rounded p-1.5 text-ink-500 hover:bg-paper disabled:opacity-30"
+        onClick={onMoveDown}
+        disabled={!canMoveDown}
+        title="下移专辑"
+      >
+        <ArrowDown className="h-4 w-4" />
       </button>
       <button
         type="button"
@@ -591,8 +572,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [folderName, setFolderName] = useState("");
   const [folderMoveTarget, setFolderMoveTarget] = useState<{
     resourceType: ResourceFolderType;
-    resourceId: string;
+    resourceIds: string[];
     resourceTitle: string;
+    batch?: boolean;
   } | null>(null);
   const [folderMoveId, setFolderMoveId] = useState("");
   const [knowledgeVideoTarget, setKnowledgeVideoTarget] = useState<Material | null>(null);
@@ -2147,28 +2129,23 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
 
     const resourceMap = new Map(baseResourceListData.map((item) => [item.id, item]));
     const used = new Set<string>();
-    const units: ResourceListUnit[] = [];
+    const items: ResourceListItem[] = [];
 
     for (const folder of resourceFolders) {
       const visibleItems = folder.resourceIds
         .map((id) => resourceMap.get(id))
         .filter(Boolean) as ResourceListItem[];
       if (visibleItems.length === 0) continue;
-      units.push({
-        kind: "folder",
-        folder,
-        items: collapsedFolderIds.has(folder.id) ? visibleItems.slice(0, 1) : visibleItems,
-      });
+      items.push(...(collapsedFolderIds.has(folder.id) ? visibleItems.slice(0, 1) : visibleItems));
       visibleItems.forEach((item) => used.add(item.id));
     }
 
     baseResourceListData.forEach((item) => {
-      if (!used.has(item.id)) units.push({ kind: "resource", item });
+      if (!used.has(item.id)) items.push(item);
     });
 
-    units.sort((left, right) => compareResourceListUnits(left, right, sortKey));
-    return units.flatMap((unit) => unit.kind === "folder" ? unit.items : [unit.item]);
-  }, [activeTab, baseResourceListData, collapsedFolderIds, resourceFolders, sortKey]);
+    return items;
+  }, [activeTab, baseResourceListData, collapsedFolderIds, resourceFolders]);
 
   const visibleFolderFirstResourceIds = useMemo(() => {
     const map = new Map<string, string>();
@@ -2726,6 +2703,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       case "folder":
         openCreateFolderFromSelection();
         break;
+      case "folderAdd":
+        openBatchFolderMove();
+        break;
     }
   };
 
@@ -2972,12 +2952,20 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     }
   };
 
-  const handleToggleFolderPin = async (folder: ResourceFolder) => {
+  const visibleFolders = resourceFolders.filter((folder) => visibleFolderFirstResourceIds.has(folder.id));
+
+  const handleMoveFolder = async (folder: ResourceFolder, direction: number) => {
+    const index = visibleFolders.findIndex((item) => item.id === folder.id);
+    const other = visibleFolders[index + direction];
+    if (!other || folderWorking) return;
+    setFolderWorking(true);
     try {
-      await resourceFolderService.updateFolder(folder.id, { pinned: !folder.pinned });
+      await resourceFolderService.swapFolders(folder.id, other.id);
       await loadResourceFolders();
     } catch (error) {
-      toast.error("更新置顶状态失败", error instanceof Error ? error.message : undefined);
+      toast.error("调整专辑顺序失败", error instanceof Error ? error.message : undefined);
+    } finally {
+      setFolderWorking(false);
     }
   };
 
@@ -3004,8 +2992,23 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   ) => {
     const normalizedId = normalizeFolderResourceId(resourceType, resourceId);
     const currentFolder = folderForResource(resourceType, normalizedId);
-    setFolderMoveTarget({ resourceType, resourceId: normalizedId, resourceTitle });
+    setFolderMoveTarget({ resourceType, resourceIds: [normalizedId], resourceTitle });
     setFolderMoveId(currentFolder?.id || resourceFolders[0]?.id || "");
+  };
+
+  const openBatchFolderMove = () => {
+    const refs = selectedResourceRefs();
+    if (!isResourceFolderType(activeTab) || !refs.length || refs.some((ref) => ref.resourceType !== activeTab)) {
+      toast.warning("请选择同一资源库中的文档");
+      return;
+    }
+    if (!resourceFolders.length) {
+      toast.warning("请先创建专辑");
+      return;
+    }
+    const resourceIds = Array.from(new Set(refs.map((ref) => normalizeFolderResourceId(activeTab, ref.resourceId))));
+    setFolderMoveTarget({ resourceType: activeTab, resourceIds, resourceTitle: `将选中的 ${resourceIds.length} 个文档加入专辑`, batch: true });
+    setFolderMoveId(resourceFolders[0].id);
   };
 
   const handleApplyFolderMove = async () => {
@@ -3015,7 +3018,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     }
     setFolderWorking(true);
     try {
-      await resourceFolderService.moveResources(folderMoveId, [folderMoveTarget.resourceId]);
+      await resourceFolderService.moveResources(folderMoveId, folderMoveTarget.resourceIds);
+      if (folderMoveTarget.batch) setResourceSelections(new Set());
       await loadResourceFolders();
       setFolderMoveTarget(null);
       setFolderMoveId("");
@@ -3160,7 +3164,10 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
               return next;
             })}
             onRename={(name) => handleRenameFolder(folder, name)}
-            onTogglePin={() => void handleToggleFolderPin(folder)}
+            onMoveUp={() => void handleMoveFolder(folder, -1)}
+            onMoveDown={() => void handleMoveFolder(folder, 1)}
+            canMoveUp={!folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) > 0}
+            canMoveDown={!folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) < visibleFolders.length - 1}
             onShare={() => void handleBatchShare(folderRefs(folder))}
             onDonate={() => void handlePrepareDonation(donationFolderRefs(folder), folder.id)}
             onDelete={() => void handleDeleteFolder(folder)}
@@ -4765,6 +4772,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             <option value="delete">批量删除</option>
             <option value="donate">捐赠到平台</option>
             {resourceSelections.size >= 2 && <option value="folder">创建专辑</option>}
+            {isResourceFolderType(activeTab) && resourceFolders.length > 0 && selectedResourceRefs().every((ref) => ref.resourceType === activeTab) && (
+              <option value="folderAdd">添加到专辑</option>
+            )}
             {isTreeEnabled("chapter") && <option value="chapter">统一修改章节课</option>}
             {isTreeEnabled("knowledge") && <option value="knowledge">新增统一知识点</option>}
             {isTreeEnabled("method") && <option value="method">新增统一的思想方法</option>}
@@ -4995,10 +5005,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
           setFolderMoveTarget(null);
           setFolderMoveId("");
         }}
-        title={folderMoveTarget && folderForResource(
-          folderMoveTarget.resourceType,
-          folderMoveTarget.resourceId,
-        ) ? "移动到专辑" : "加入专辑"}
+        title="添加到专辑"
         description={folderMoveTarget?.resourceTitle}
         size="sm"
         footer={
