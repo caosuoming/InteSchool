@@ -134,7 +134,7 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
       : status >= 500
         ? "服务器内部错误"
         : error.message;
-    const code = (error as Error & { code?: unknown }).code;
+    const code = status < 500 ? (error as Error & { code?: unknown }).code : undefined;
     reply.code(status).send({
       error: message,
       ...(typeof code === "string" ? { code } : {}),
