@@ -1,6 +1,7 @@
+import ScannerBatchPanel from "./ScannerBatchPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, Download, FileText, RefreshCw, ScanLine, School as SchoolIcon } from "lucide-react";
+import { ArrowLeft, Download, RefreshCw, ScanLine, School as SchoolIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useAuthStore } from "@/stores/auth";
 import { Select } from "@/components/ui/Input";
@@ -10,8 +11,9 @@ import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
 import { buildAnswerSheetQrPayload } from "@/lib/answer-sheet";
 import { schoolService } from "@/services/school";
 import { SCANNER_DEVICE_KEY, SCANNER_SCHOOL_KEY, scannerService, type PublishedScannerSheet, type ScannerDevice } from "@/services/scanner";
-import type { School } from "@/types";
+import type { School, Student } from "@/types";
 import { scannerSheetStatistics } from "@/lib/scanner-statistics";
+import { classService } from "@/services/class";
 import type { ScannerPageRecord } from "@/services/scanner";
 
 interface ScannedImage {
@@ -32,6 +34,7 @@ export default function ScannerPage() {
   const [loadingSchools, setLoadingSchools] = useState(true);
   const [loadingSheets, setLoadingSheets] = useState(false);
   const [sheets, setSheets] = useState<PublishedScannerSheet[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [savedPages, setSavedPages] = useState<ScannerPageRecord[] | null>(null);
   const [savedPagesError, setSavedPagesError] = useState(false);
   const [devices, setDevices] = useState<ScannerDevice[]>([]);
@@ -46,6 +49,7 @@ export default function ScannerPage() {
   const [selected, setSelected] = useState<PublishedScannerSheet | null>(null);
   const [scans, setScans] = useState<ScannedImage[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [gradeFilter, setGradeFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -129,6 +133,14 @@ export default function ScannerPage() {
   const selectedSchool = schools.find((school) => school.id === schoolId);
   const selectedDevice = devices.find((device) => device.id === deviceId);
   const canUpload = Boolean(teacher?.schoolId && teacher.schoolId === schoolId);
+  useEffect(() => {
+    if (!schoolId || !canUpload) { setStudents([]); return; }
+    let active = true;
+    classService.listStudentsBySchool(schoolId)
+      .then((items) => { if (active) setStudents(items); })
+      .catch(() => { if (active) setStudents([]); });
+    return () => { active = false; };
+  }, [schoolId, canUpload]);
   useEffect(() => {
     if (!canUpload) {
       setSavedPages(null);
@@ -386,7 +398,6 @@ export default function ScannerPage() {
                     {pairingHint && <p role="status">{pairingHint}</p>}
                   </div>
                   <p className="text-xs text-ink-600">双击托盘图标打开扫描页面，右键还可查看运行状态和诊断日志。只对可信学校网址授权。扫描仪还需安装厂商驱动；TWAIN 设备可能需要 NAPS2。若已安装仍无法连接，请在浏览器网站权限中允许“本机设备/本地网络访问”。</p>
-                  <p className="text-xs text-ink-600">无法安装桥接时，也可以用系统扫描软件先保存为 PNG/JPEG 图片，然后使用下方答题卡的“导入图片”功能，无须安装研题台客户端。</p>
                 </div>
               )}
               <Select label="扫描仪" value={deviceId} onChange={(event) => {
@@ -400,90 +411,14 @@ export default function ScannerPage() {
               <label className="flex items-center gap-2 text-sm text-ink-700"><input type="checkbox" checked={duplex} disabled={!selectedDevice?.duplex} onChange={(event) => setDuplex(event.target.checked)} />双面自动进纸（需要设备支持）</label>
               {selectedDevice && !selectedDevice.duplex && <p className="text-sm text-amber-700">所选 WIA 通道仅支持单面扫描；双面采集请安装 TWAIN 驱动和 NAPS2 并选择相应设备。</p>}
             </section>
-            {!canUpload && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">当前未以本校教师身份登录。可在本机扫描并下载，但上传与后续异常卷处理需要先<Link to="/login" className="underline">登录本校教师账号</Link>。</p>}
-            {thirdPartyImage && (
-              <section className="space-y-3 rounded-xl border border-gold-400 bg-paper p-5">
-                <h3 className="font-semibold text-ink-900">第三方答题卡扫描结果</h3>
-                <img src={thirdPartyImage.url} alt="第三方答题卡预览" className="max-h-80 w-full object-contain bg-mist" />
-                <label className="block text-sm font-medium text-ink-700">文件名
-                  <input aria-label="第三方卡文件名" value={thirdPartyName} maxLength={160} onChange={(event) => setThirdPartyName(event.target.value)} className="mt-1 w-full rounded-md border border-ink-200 px-3 py-2" />
-                </label>
-                <div className="flex gap-2">
-                  <Button onClick={() => void saveThirdParty()} loading={savingThirdParty} disabled={!thirdPartyName.trim()}>保存到作业管理</Button>
-                  <Button variant="outline" onClick={() => setThirdPartyImage(null)} disabled={savingThirdParty}>取消</Button>
-                </div>
-              </section>
-            )}
+            <ScannerBatchPanel key={schoolId} schoolId={schoolId} sheets={sheets} students={students}
+              deviceId={deviceId} duplex={duplex} canUpload={canUpload}
+              disabled={scanning || uploading || loadingSheets || loadingDevices} onBusy={setBatchBusy}
+              onSaved={(record) => setSavedPages((current) => current ? [record, ...current] : current)} />
+            {!canUpload && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">当前未以本校教师身份登录。请先<Link to="/login" className="underline">登录本校教师账号</Link>后使用扫描上传。</p>}
             {savedName && <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm">已保存「{savedName}」。<Link className="ml-2 text-teal-700 underline" to="/homework-exams/homework">前往作业管理编辑标注</Link></div>}
-            {loadingSheets ? (
-              <div className="flex justify-center py-14"><Spinner size={30} /></div>
-            ) : (
-              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_15rem]">
-                <div>
-                  {filteredSheets.length === 0 ? (
-                    <div className="rounded-xl border border-ink-100 bg-paper px-6 py-16 text-center text-ink-500">{sheets.length ? "没有符合筛选条件的答题卡" : "本校暂无已发布的答题卡"}</div>
-                  ) : (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {filteredSheets.map((sheet) => (
-                        <div key={`${sheet.type}:${sheet.id}`} className="rounded-xl border border-ink-100 bg-paper p-5 shadow-sm">
-                          <div className="flex items-start justify-between gap-2">
-                            <FileText className="h-5 w-5 text-gold-600" />
-                            <span className="text-xs text-ink-500">{sheet.type === "paper" ? "试卷" : "讲义"}</span>
-                          </div>
-                          <h3 className="mt-3 line-clamp-2 font-semibold text-ink-900">{sheet.title}</h3>
-                          <p className="mt-2 text-xs text-ink-500">{sheet.grade} · {sheet.schoolYear} · {sheet.subject}</p>
-                          {!!sheet.classes?.length && <p className="mt-1 text-xs text-ink-500">{sheet.classes.map((item) => item.name).join("、")}</p>}
-                          {canUpload && savedPages && (() => {
-                            const stats = scannerSheetStatistics(savedPages, sheet);
-                            return <div className="mt-2 space-y-1 text-xs text-ink-600" aria-label={`扫描统计 ${sheet.title}`}>
-                              <p>有效答题卡 {stats.valid} 张 · 共扫描 {stats.total} 张 · 异常 {stats.exceptions} 张</p>
-                              {!!stats.classes.length && <p>班级：{stats.classes.map((entry) => `${entry.name} ${entry.count} 份`).join("、")}</p>}
-                              {stats.unknownClass > 0 && <p>未识别班级 {stats.unknownClass} 份</p>}
-                              {stats.exceptions > 0 && <Link className="text-amber-700 underline" to="/homework-exams/exams">处理异常扫描记录</Link>}
-                            </div>;
-                          })()}
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <button type="button" disabled={scanning || uploading || !deviceId} onClick={() => void scanSheet(sheet)}
-                              aria-label={`使用扫描仪采集${sheet.title}`} className="text-sm text-gold-700 hover:underline disabled:opacity-50">{scanning && selected?.id === sheet.id && selected.type === sheet.type ? "正在处理…" : "使用扫描仪"}</button>
-                            <button type="button" disabled={scanning || uploading} onClick={() => chooseAnswerImages(sheet)}
-                              aria-label={`导入${sheet.title}的扫描图片`} className="text-sm text-teal-700 hover:underline disabled:opacity-50">导入图片</button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <aside className="h-fit space-y-4 rounded-xl border border-ink-100 bg-paper p-4" aria-label="答题卡筛选">
-                  <h3 className="font-semibold text-ink-900">答题卡筛选</h3>
-                  <label className="block text-sm">年级
-                    <select aria-label="筛选年级" value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)} className="mt-1 w-full rounded-md border border-ink-200 p-2">
-                      <option value="">全部年级</option>{filterOptions.grades.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-                    </select>
-                  </label>
-                  <label className="block text-sm">学科
-                    <select aria-label="筛选学科" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} className="mt-1 w-full rounded-md border border-ink-200 p-2">
-                      <option value="">全部学科</option>{filterOptions.subjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
-                    </select>
-                  </label>
-                  <label className="block text-sm">班级
-                    <select aria-label="筛选班级" value={classFilter} onChange={(event) => setClassFilter(event.target.value)} className="mt-1 w-full rounded-md border border-ink-200 p-2">
-                      <option value="">全部班级</option>{filterOptions.classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select>
-                  </label>
-                  <p className="text-xs text-ink-500">显示 {filteredSheets.length} / {sheets.length} 份</p>
-                </aside>
-              </div>
-            )}
             {canUpload && savedPagesError && <p role="alert" className="text-sm text-amber-700">扫描统计暂不可用，请刷新页面后重试；扫描上传仍可继续。</p>}
-            {selected && <section className="space-y-4 rounded-xl border border-ink-100 bg-paper p-5 sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-semibold text-ink-900">{selected.title}</h2><p className="mt-1 text-xs text-ink-500">已采集 {scans.length} 页 · 已上传 {scans.filter((scan) => scan.uploaded).length} 页</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void scanSheet(selected)} loading={scanning} disabled={uploading || !deviceId}><RefreshCw className="h-4 w-4" />继续扫描</Button><Button variant="outline" onClick={() => chooseAnswerImages(selected)} disabled={scanning || uploading}>继续导入图片</Button><Button onClick={() => void uploadPending()} disabled={!canUpload || !pendingCount || scanning} loading={uploading}>确认试卷并上传 {pendingCount} 页</Button></div></div>
-              {selectedStats && <p className="text-sm text-ink-700">历史记录：有效 {selectedStats.valid} 张，共 {selectedStats.total} 张，异常 {selectedStats.exceptions} 张。{selectedStats.classes.map((entry) => `${entry.name} ${entry.count} 份`).join("、")}</p>}
-              <p className="text-xs text-ink-500">逐页核对二维码与试卷名称。无法识别二维码的页面会保存为待处理异常卷；二维码指向其他试卷的页面禁止上传到当前试卷。</p>
-              {scans.length > 0 && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{scans.map((scan, index) => (
-                <div key={scan.url} className="overflow-hidden rounded-lg border border-ink-100"><img src={scan.url} alt={`扫描结果第 ${index + 1} 张`} className="w-full max-h-72 object-contain bg-mist" /><div className="p-3 space-y-2"><p className="text-sm font-medium">第 {index + 1} 页 · {scan.uploaded ? "已上传" : scan.uploading ? "正在上传" : scan.qrPayload === expectedQr ? "二维码已匹配" : scan.qrPayload ? "二维码与选定试卷不符" : "二维码未识别（异常卷）"}</p><a href={scan.url} download={scan.name} className="flex items-center justify-center gap-2 text-sm text-gold-700 hover:underline"><Download className="h-4 w-4" />下载第 {index + 1} 张</a></div></div>
-              ))}</div>}
-            </section>}
-            <p className="text-xs leading-5 text-ink-500">页面关闭后未上传的图像会丢失。已上传的扫描件可在「作业考试 → 考试管理 → 扫描件处理」中人工关联学生。不会未经审核自动生成成绩或签名。</p>
+            <p className="text-xs leading-5 text-ink-500">扫描与上传按二维码自动归属到对应试卷，并按学号自动匹配学生；未匹配到试卷或学生的图片保留在上方待处理列表，可人工指定或重试。重复图片会先提示跳过或继续上传。不会未经审核自动生成成绩或签名。</p>
           </>
         )}
       </div>
