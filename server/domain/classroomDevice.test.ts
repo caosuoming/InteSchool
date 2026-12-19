@@ -130,8 +130,10 @@ describe("classroomDeviceService", () => {
     await runWithState(state, async () => {
       await bindClassOne();
       const snapshot = await classroomDeviceService.getClassroomSnapshot(TOKEN_1);
-      expect(snapshot.homeworkAnswers.map((item) => item.id)).toEqual([`paper-class-1:${localDateValue()}`]);
-      expect(snapshot.homeworkAnswers[0].questions).toEqual([{ id: "q1", number: 1, answer: "C" }]);
+      expect(snapshot).not.toHaveProperty("homeworkAnswers");
+      const answers = await classroomDeviceService.getHomeworkAnswers(TOKEN_1);
+      expect(answers.map((item) => item.id)).toEqual([`paper-class-1:${localDateValue()}`]);
+      expect(answers[0].questions).toEqual([{ id: "q1", number: 1, answer: "C" }]);
     });
   });
 
@@ -435,6 +437,21 @@ describe("classroomDeviceService", () => {
     });
   });
 
+  it("does not persist legacy base64 screenshots from heartbeat input", async () => {
+    const state = makeState();
+    await runWithState(state, async () => {
+      await bindClassOne();
+      const heartbeat = await classroomDeviceService.reportHeartbeat(TOKEN_1, {
+        path: "/classroom-device",
+        title: "数学课件：函数",
+        screenshot: "data:image/jpeg;base64,abc",
+      } as Parameters<typeof classroomDeviceService.reportHeartbeat>[1]);
+      expect(heartbeat.currentPage).toMatchObject({ path: "/classroom-device", title: "数学课件：函数" });
+      expect(heartbeat.currentPage).not.toHaveProperty("screenshot");
+      expect(JSON.stringify(state.classroomDevices)).not.toContain("data:image");
+    });
+  });
+
   it("lets school administrators configure schedules and unbind their school's device", async () => {
     const state = makeState();
     await runWithState(state, async () => {
@@ -457,9 +474,9 @@ describe("classroomDeviceService", () => {
       const heartbeat = await classroomDeviceService.reportHeartbeat(TOKEN_1, {
         path: "/classroom-device",
         title: "数学课件：函数",
-        screenshot: "data:image/jpeg;base64,abc",
       });
       expect(heartbeat.currentPage).toMatchObject({ path: "/classroom-device", title: "数学课件：函数" });
+      expect(heartbeat.currentPage).not.toHaveProperty("screenshot");
       expect(heartbeat.lastSeenAt).toBeTruthy();
 
       await classroomDeviceService.unbindDevice(bound.id, pick(state, "admin"));

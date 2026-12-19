@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Minus, Plus, RotateCcw } from "lucide-react";
 import type { ClassroomHomeworkAnswer } from "@/types";
 import { cn } from "@/lib/utils";
+import { MathHtml } from "@/components/ui/MathHtml";
 
 const DEFAULT_ANSWER_SIZE = 18;
 const MIN_ANSWER_SIZE = 14;
@@ -105,9 +106,9 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
                   {item.questions.map((question) => (
                     <li key={question.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-5" style={{ fontSize: `${fontSize}px` }}>
                       <span className="shrink-0 text-neutral-400 sm:min-w-[5.5em]">第 {question.number} 题</span>
-                      <span className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-100", !question.answer && "text-neutral-500")}>
-                        {question.answer || "暂无答案"}
-                      </span>
+                      <div className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-100", !question.answer && "text-neutral-500")}>
+                        {question.answer ? <MathHtml>{question.answer}</MathHtml> : "暂无答案"}
+                      </div>
                     </li>
                   ))}
                 </ol>

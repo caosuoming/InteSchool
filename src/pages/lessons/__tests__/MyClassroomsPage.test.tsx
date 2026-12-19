@@ -109,7 +109,7 @@ describe("MyClassroomsPage", () => {
     expect(await screen.findByText("今日作业")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /解锁/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /锁定/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /关闭页面/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /结束本机课堂/ })).not.toBeInTheDocument();
     expect(screen.queryByText("绑定与解绑记录")).not.toBeInTheDocument();
     const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(classroomDeviceService.unbindDevice).mockResolvedValue(undefined);
@@ -137,10 +137,17 @@ describe("MyClassroomsPage", () => {
 
     expect(await screen.findByRole("button", { name: /锁定本校全部/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^锁定$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /关闭页面/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /结束本机课堂/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /使用时段/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /黑白名单/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /解绑/ })).toBeInTheDocument();
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(classroomDeviceService.lockDevice).mockResolvedValue(managed);
+    await user.click(screen.getByRole("button", { name: /^锁定$/ }));
+    await waitFor(() => expect(classroomDeviceService.lockDevice).toHaveBeenCalledWith("device-1"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("确认锁定"));
+    confirm.mockRestore();
 
     await user.click(screen.getByRole("button", { name: /黑白名单/ }));
     await user.click(screen.getByRole("button", { name: "添加白名单项目" }));
@@ -193,6 +200,6 @@ describe("MyClassroomsPage", () => {
     expect(screen.getByRole("button", { name: /解锁/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /解绑/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^锁定$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /关闭页面/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /结束本机课堂/ })).not.toBeInTheDocument();
   });
 });

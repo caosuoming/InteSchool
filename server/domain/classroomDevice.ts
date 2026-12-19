@@ -10,6 +10,7 @@ import type {
   ClassroomDevicePermissions,
   ClassroomDeviceSnapshot,
   ClassroomDeviceTimeRange,
+  ClassroomHomeworkAnswer,
   ClassroomHomework,
   ExamPaper,
   HomeworkClassOverviewRecord,
@@ -56,14 +57,11 @@ export interface ClassroomDeviceBindInput {
 export interface ClassroomDeviceHeartbeatInput {
   path?: string;
   title?: string;
-  screenshot?: string;
   coursewareId?: string;
   classId?: string;
 }
 
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const SCREENSHOT_PATTERN = /^data:image\/(?:png|jpe?g|webp);base64,/i;
-const MAX_SCREENSHOT_LENGTH = 350_000;
 const PUBLIC_CLASSROOM_ID = "__public_classroom__";
 const MAX_ACCESS_RULES = 100;
 const MAX_ACCESS_TARGET_LENGTH = 500;
@@ -150,9 +148,10 @@ function normalizeInstallationId(value: unknown): string {
   return installationId;
 }
 
-function deviceBindingNotFoundError(): Error & { statusCode: number } {
-  const error = new Error("教室一体机尚未绑定或已解绑") as Error & { statusCode: number };
+function deviceBindingNotFoundError(): Error & { statusCode: number; code: string } {
+  const error = new Error("教室一体机尚未绑定或已解绑") as Error & { statusCode: number; code: string };
   error.statusCode = 404;
+  error.code = "device_unbound";
   return error;
 }
 
@@ -350,7 +349,7 @@ function requireDevicePermission(
 function currentClassroomContent(
   device: StoredClassroomDevice,
   classId: string,
-): Omit<ClassroomDeviceSnapshot, "device" | "classroom" | "availableClassrooms"> {
+): Omit<ClassroomDeviceSnapshot, "device" | "classroom" | "availableClassrooms" | "homeworkAnswers"> {
   const now = new Date();
   const nowMs = now.getTime();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -410,7 +409,7 @@ function currentClassroomContent(
     highlightFollowedHomeworkStudents: (db.read("teachers") as Teacher[]).find((item) => item.id === teacherId)
       ?.highlightFollowedHomeworkStudents !== false,
   }]));
-  return { lessons, homeworks, homeworkHistory, homeworkRecords, homeworkAnswers: classroomHomeworkAnswers(device.schoolId, classId), notices, students, studentAttentionByTeacherId };
+  return { lessons, homeworks, homeworkHistory, homeworkRecords, notices, students, studentAttentionByTeacherId };
 }
 
 function availableClassroomsForDevice(device: StoredClassroomDevice): SchoolClass[] {
@@ -557,6 +556,12 @@ export const classroomDeviceService = {
     };
   },
 
+  async getHomeworkAnswers(deviceToken: string, requestedClassId?: string): Promise<ClassroomHomeworkAnswer[]> {
+    const device = findStoredByToken(deviceToken);
+    const classroom = classroomForDevice(device, requestedClassId);
+    return classroomHomeworkAnswers(device.schoolId, classroom.id);
+  },
+
   /** 设备令牌只可读取所在班级已发布课件明确关联的结构板书。 */
   async getLinkedBoards(deviceToken: string, classId: string, coursewareId: string): Promise<BoardDocument[]> {
     const device = findStoredByToken(deviceToken);
@@ -582,15 +587,9 @@ export const classroomDeviceService = {
     const activeCoursewareSession = nextCoursewareSession(device, input, nowDate);
     const path = String(input.path || device.currentPage?.path || "/classroom").slice(0, 500);
     const title = String(input.title || device.currentPage?.title || "教室首页").slice(0, 200);
-    const screenshot = typeof input.screenshot === "string"
-      && input.screenshot.length <= MAX_SCREENSHOT_LENGTH
-      && SCREENSHOT_PATTERN.test(input.screenshot)
-      ? input.screenshot
-      : device.currentPage?.screenshot;
     const currentPage: ClassroomDeviceCurrentPage = {
       path,
       title,
-      ...(screenshot ? { screenshot } : {}),
       updatedAt: now,
     };
     db.update("classroomDevices", (items: StoredClassroomDevice[]) => items.map((item) => (

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import html2canvas from "html2canvas";
 import { useLocation, useNavigate, useParams } from "react-router";
 import {
   ArrowDown,
@@ -225,28 +224,6 @@ function HomeworkRow({
   );
 }
 
-async function captureClassroomPreview(): Promise<string | undefined> {
-  try {
-    const rendered = await html2canvas(document.body, {
-      logging: false,
-      useCORS: true,
-      scale: 0.45,
-    });
-    const maxWidth = 640;
-    const ratio = Math.min(1, maxWidth / rendered.width);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(rendered.width * ratio));
-    canvas.height = Math.max(1, Math.round(rendered.height * ratio));
-    const context = canvas.getContext("2d");
-    if (!context) return undefined;
-    context.drawImage(rendered, 0, 0, canvas.width, canvas.height);
-    const screenshot = canvas.toDataURL("image/jpeg", 0.5);
-    return screenshot.length <= 340_000 ? screenshot : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function lessonSubject(lesson: LessonCourseware): string {
   return lesson.subject?.trim() || "其他";
 }
@@ -310,6 +287,7 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [deviceSnapshot, setDeviceSnapshot] = useState<ClassroomDeviceSnapshot | null>(null);
   const [deviceClassId, setDeviceClassId] = useState("");
+  const heartbeatInfoRef = useRef({ path: "", title: "今日作业", coursewareId: "", classId: "" });
 
   const selectedClassId = deviceMode
     ? deviceSnapshot?.classroom.id || ""
@@ -361,7 +339,6 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
         setStudents(snapshot.students);
         setHomeworks(snapshot.homeworks);
         setClassHomeworkRecords(snapshot.homeworkRecords || []);
-        setHomeworkAnswers(snapshot.homeworkAnswers || []);
         setNotices(snapshot.notices);
         return;
       }
@@ -407,7 +384,9 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
       setIgnoredStudentIds(new Set(ignoredIds));
     } catch (error) {
       if (deviceMode) {
-        if (error instanceof ApiError && error.status === 404) {
+        const unbound = error instanceof ApiError && error.status === 404
+          && (error.code === "device_unbound" || error.message.includes("尚未绑定或已解绑"));
+        if (unbound) {
           localStorage.removeItem(CLASSROOM_DEVICE_TOKEN_KEY);
           navigate("/classroom-login", { replace: true });
         } else if (!silent) {
@@ -431,6 +410,18 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
     return () => window.clearInterval(timer);
   }, [deviceMode, loadClassroomContent]);
 
+  const deviceTitle = presenting
+    ? `课件：${presenting.title}`
+    : blankPresentationActive
+      ? "空白页上课"
+      : tab === "homework" ? "今日作业" : "上课课件";
+  heartbeatInfoRef.current = {
+    path: location.pathname,
+    title: deviceTitle,
+    coursewareId: presenting?.id || "",
+    classId: selectedClassId,
+  };
+
   useEffect(() => {
     if (!deviceMode) return;
     let active = true;
@@ -441,17 +432,11 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
       if (!token) return;
       sending = true;
       try {
-        const screenshot = await captureClassroomPreview();
-        const title = presenting
-          ? `课件：${presenting.title}`
-          : blankPresentationActive
-            ? "空白页上课"
-          : tab === "homework" ? "今日作业" : "上课课件";
+        const info = heartbeatInfoRef.current;
         const device = await classroomDeviceService.reportHeartbeat(token, {
-          path: location.pathname,
-          title,
-          ...(presenting ? { coursewareId: presenting.id, classId: selectedClassId } : {}),
-          ...(screenshot ? { screenshot } : {}),
+          path: info.path,
+          title: info.title,
+          ...(info.coursewareId ? { coursewareId: info.coursewareId, classId: info.classId } : {}),
         });
         if (active) setDeviceSnapshot((current) => current ? { ...current, device } : current);
       } catch {
@@ -461,18 +446,42 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
       }
     };
     void heartbeat();
-    const timer = window.setInterval(() => void heartbeat(), 15_000);
+    const timer = window.setInterval(() => void heartbeat(), 30_000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [blankPresentationActive, deviceMode, location.pathname, presenting, selectedClassId, tab]);
+  }, [deviceMode]);
 
   useEffect(() => {
     const handleFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
+
+  useEffect(() => {
+    if (!deviceMode) return;
+    let active = true;
+    let sentinel: WakeLockSentinel | null = null;
+    const requestWakeLock = async () => {
+      if (!active || document.visibilityState !== "visible" || !navigator.wakeLock?.request) return;
+      try {
+        sentinel = await navigator.wakeLock.request("screen");
+      } catch {
+        // Wake Lock is optional; unsupported or denied browsers keep working normally.
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void requestWakeLock();
+    };
+    void requestWakeLock();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      void sentinel?.release().catch(() => undefined);
+    };
+  }, [deviceMode]);
 
   const homeworkGroups = useMemo<HomeworkGroup[]>(() => {
     const grouped = new Map<string, ClassroomHomework[]>();
@@ -614,7 +623,17 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
   const openHomeworkAnswers = async () => {
     setAnswersOpen(true);
     if (deviceMode) {
-      setHomeworkAnswers(deviceSnapshot?.homeworkAnswers || []);
+      const token = localStorage.getItem(CLASSROOM_DEVICE_TOKEN_KEY);
+      if (!token || !selectedClassId) return;
+      setAnswersLoading(true);
+      try {
+        const answers = await classroomDeviceService.getHomeworkAnswers(token, selectedClassId);
+        setHomeworkAnswers(answers);
+      } catch (error) {
+        toast.error("作业答案加载失败", error instanceof Error ? error.message : undefined);
+      } finally {
+        setAnswersLoading(false);
+      }
       return;
     }
     if (!teacher?.schoolId || !selectedClassId) return;

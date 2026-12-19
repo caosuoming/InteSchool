@@ -94,6 +94,10 @@ export const serviceParameters = {
       "deviceToken",
       "requestedClassId"
     ],
+    "getHomeworkAnswers": [
+      "deviceToken",
+      "requestedClassId"
+    ],
     "getLinkedBoards": ["deviceToken", "classId", "coursewareId"],
     "reportHeartbeat": [
       "deviceToken",

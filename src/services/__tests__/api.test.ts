@@ -115,6 +115,13 @@ describe("api service", () => {
       .rejects.toMatchObject({ status: 502, message: "请求失败（502）" });
   });
 
+  it("preserves optional server error codes on ApiError", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "教室一体机尚未绑定或已解绑", code: "device_unbound" }, 404));
+
+    await expect(apiRequest("/api/device"))
+      .rejects.toMatchObject({ status: 404, message: "教室一体机尚未绑定或已解绑", code: "device_unbound" });
+  });
+
   it("serializes RPC calls with and without an authenticated session", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ result: { ok: true } }));
     await expect(rpcCall<{ ok: boolean }>("school", "listSchools", ["南京"]))

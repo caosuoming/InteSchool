@@ -134,7 +134,11 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
       : status >= 500
         ? "服务器内部错误"
         : error.message;
-    reply.code(status).send({ error: message });
+    const code = (error as Error & { code?: unknown }).code;
+    reply.code(status).send({
+      error: message,
+      ...(typeof code === "string" ? { code } : {}),
+    });
   });
 
   app.get("/api/health", async () => ({ status: "ok" }));

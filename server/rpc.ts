@@ -28,6 +28,7 @@ const PUBLIC_CALLS = new Set([
   "classroomDevice.bindDevice",
   "classroomDevice.getDeviceSession",
   "classroomDevice.getClassroomSnapshot",
+  "classroomDevice.getHomeworkAnswers",
   "classroomDevice.getLinkedBoards",
   "classroomDevice.reportHeartbeat",
   "classroomDevice.recordClassroomQuestionProgress",
