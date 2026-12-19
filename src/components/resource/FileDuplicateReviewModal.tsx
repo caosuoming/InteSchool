@@ -1,9 +1,14 @@
-import { useState } from "react";
-import { Eye, Upload, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { ChevronDown, ChevronUp, Eye, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import type { FileNameDuplicateMatch } from "@/lib/file-name-duplicate";
+import {
+  fileNameDifferenceParts,
+  fileSizeSimilarity,
+  sortFileDuplicateMatches,
+  type FileNameDuplicateMatch,
+} from "@/lib/file-name-duplicate";
 
 export interface UploadFileDuplicateConflict {
   id: string;
@@ -20,6 +25,8 @@ interface FileDuplicateReviewModalProps {
   onConfirm: (decisions: Record<string, UploadDuplicateDecision>) => void;
 }
 
+const COLLAPSED_MATCH_COUNT = 2;
+
 function formatFileSize(bytes?: number): string {
   if (bytes === undefined) return "未知";
   if (bytes < 1024) return `${bytes} B`;
@@ -33,12 +40,74 @@ function previewLocalFile(file: File) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+function candidateFileName(match: FileNameDuplicateMatch): string {
+  return match.candidate.fileName || match.candidate.title;
+}
+
+function sortedMatches(conflict: UploadFileDuplicateConflict): FileNameDuplicateMatch[] {
+  return sortFileDuplicateMatches(conflict.matches);
+}
+
+function Highlight({ children }: { children: ReactNode }) {
+  return (
+    <mark className="rounded bg-amber-200/80 px-0.5 text-inherit">
+      {children}
+    </mark>
+  );
+}
+
+function DifferingFileName({ value, peer }: { value: string; peer?: string }) {
+  if (!peer || value === peer) {
+    return <span className="break-all">{value}</span>;
+  }
+  const parts = fileNameDifferenceParts(value, peer);
+  return (
+    <span className="break-all">
+      {parts.prefix}
+      {parts.changed ? (
+        <Highlight>{parts.changed}</Highlight>
+      ) : (
+        <Highlight>此处缺失</Highlight>
+      )}
+      {parts.suffix}
+    </span>
+  );
+}
+
+function DifferingFileSize({ bytes, peerBytes }: { bytes?: number; peerBytes?: number }) {
+  const text = formatFileSize(bytes);
+  const similarity = fileSizeSimilarity(bytes, peerBytes);
+  if (similarity === undefined || similarity === 1) {
+    return <span>{text}</span>;
+  }
+  return <Highlight>{text}</Highlight>;
+}
+
+function similarityLabel(
+  nameSimilarity: number,
+  sizeSimilarity: number | undefined,
+  similarity: number,
+): { text: string; variant: "red" | "gold" } {
+  const percent = Math.round(similarity * 100);
+  if (nameSimilarity === 1 && sizeSimilarity === 1) {
+    return { text: "同名同大小", variant: "red" };
+  }
+  if (nameSimilarity === 1 && sizeSimilarity === undefined) {
+    return { text: "同名", variant: "red" };
+  }
+  if (nameSimilarity === 1) {
+    return { text: `同名 · ${percent}%`, variant: "gold" };
+  }
+  return { text: `相似 ${percent}%`, variant: "gold" };
+}
+
 export function FileDuplicateReviewModal({
   conflicts,
   onClose,
   onConfirm,
 }: FileDuplicateReviewModalProps) {
   const [decisions, setDecisions] = useState<Record<string, UploadDuplicateDecision>>({});
+  const [expandedConflicts, setExpandedConflicts] = useState<Record<string, boolean>>({});
   const allResolved = conflicts.every((conflict) => Boolean(decisions[conflict.id]));
 
   return (
@@ -68,101 +137,141 @@ export function FileDuplicateReviewModal({
       )}
     >
       <div className="space-y-5">
-        {conflicts.map((conflict, index) => (
-          <section key={conflict.id} className="overflow-hidden rounded-xl border border-ink-200 bg-paper">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 bg-mist/40 px-4 py-3">
-              <div>
-                <div className="text-sm font-semibold text-ink-900">待上传文件 {index + 1}</div>
-                <div className="mt-0.5 text-xs text-ink-500">{conflict.file.name}</div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDecisions((current) => ({ ...current, [conflict.id]: "skip" }))}
-                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                    decisions[conflict.id] === "skip"
-                      ? "border-red-300 bg-red-50 text-red-700"
-                      : "border-ink-200 bg-paper text-ink-700 hover:border-red-200 hover:bg-red-50/60"
-                  }`}
-                >
-                  <X className="h-4 w-4" />
-                  放弃该文件
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDecisions((current) => ({ ...current, [conflict.id]: "upload" }))}
-                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                    decisions[conflict.id] === "upload"
-                      ? "border-gold-400 bg-gold-50 text-ink-900"
-                      : "border-ink-200 bg-paper text-ink-700 hover:border-gold-300 hover:bg-gold-50/60"
-                  }`}
-                >
-                  <Upload className="h-4 w-4" />
-                  继续上传
-                </button>
-              </div>
-            </div>
-
-            <div className="grid gap-0 lg:grid-cols-2">
-              <div className="border-b border-ink-100 p-4 lg:border-b-0 lg:border-r">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-ink-800">本次上传</div>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => previewLocalFile(conflict.file)}>
-                    <Eye className="h-3.5 w-3.5" />
-                    预览本次文件
-                  </Button>
+        {conflicts.map((conflict, index) => {
+          const matches = sortedMatches(conflict);
+          const expanded = Boolean(expandedConflicts[conflict.id]);
+          const visibleMatches = expanded ? matches : matches.slice(0, COLLAPSED_MATCH_COUNT);
+          const topMatch = matches[0];
+          return (
+            <section key={conflict.id} className="overflow-hidden rounded-xl border border-ink-200 bg-paper">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 bg-mist/40 px-4 py-3">
+                <div>
+                  <div className="text-sm font-semibold text-ink-900">待上传文件 {index + 1}</div>
+                  <div className="mt-0.5 text-xs text-ink-500">{conflict.file.name}</div>
                 </div>
-                <dl className="space-y-2 text-sm">
-                  <div><dt className="text-xs text-ink-400">文件名</dt><dd className="break-all text-ink-800">{conflict.file.name}</dd></div>
-                  <div><dt className="text-xs text-ink-400">资源标题</dt><dd className="break-all text-ink-800">{conflict.title}</dd></div>
-                  <div><dt className="text-xs text-ink-400">文件大小</dt><dd className="text-ink-800">{formatFileSize(conflict.file.size)}</dd></div>
-                </dl>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDecisions((current) => ({ ...current, [conflict.id]: "skip" }))}
+                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      decisions[conflict.id] === "skip"
+                        ? "border-red-300 bg-red-50 text-red-700"
+                        : "border-ink-200 bg-paper text-ink-700 hover:border-red-200 hover:bg-red-50/60"
+                    }`}
+                  >
+                    <X className="h-4 w-4" />
+                    放弃该文件
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDecisions((current) => ({ ...current, [conflict.id]: "upload" }))}
+                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      decisions[conflict.id] === "upload"
+                        ? "border-gold-400 bg-gold-50 text-ink-900"
+                        : "border-ink-200 bg-paper text-ink-700 hover:border-gold-300 hover:bg-gold-50/60"
+                    }`}
+                  >
+                    <Upload className="h-4 w-4" />
+                    继续上传
+                  </button>
+                </div>
               </div>
 
-              <div className="p-4">
-                <div className="mb-3 text-sm font-semibold text-ink-800">资源库中的相似文件</div>
-                <div className="space-y-3">
-                  {conflict.matches.map(({ candidate, similarity }) => (
-                    <div key={candidate.id} className="rounded-lg border border-ink-100 bg-mist/20 p-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="break-all text-sm font-medium text-ink-900">
-                            {candidate.fileName || candidate.title}
+              <div className="grid gap-0 lg:grid-cols-2">
+                <div className="border-b border-ink-100 p-4 lg:border-b-0 lg:border-r">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-ink-800">本次上传</div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => previewLocalFile(conflict.file)}>
+                      <Eye className="h-3.5 w-3.5" />
+                      预览本次文件
+                    </Button>
+                  </div>
+                  <dl className="space-y-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-ink-400">文件名</dt>
+                      <dd className="text-ink-800">
+                        <DifferingFileName
+                          value={conflict.file.name}
+                          peer={topMatch ? candidateFileName(topMatch) : undefined}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-ink-400">资源标题</dt>
+                      <dd className="break-all text-ink-800">{conflict.title}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-ink-400">文件大小</dt>
+                      <dd className="text-ink-800">
+                        <DifferingFileSize bytes={conflict.file.size} peerBytes={topMatch?.candidate.fileSize} />
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="p-4">
+                  <div className="mb-3 text-sm font-semibold text-ink-800">资源库中的相似文件</div>
+                  <div className="space-y-3">
+                    {visibleMatches.map((match) => {
+                      const { candidate, similarity, nameSimilarity, sizeSimilarity } = match;
+                      const badge = similarityLabel(nameSimilarity, sizeSimilarity, similarity);
+                      return (
+                        <div key={candidate.id} className="rounded-lg border border-ink-100 bg-mist/20 p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-ink-900">
+                                <DifferingFileName value={candidateFileName(match)} peer={conflict.file.name} />
+                              </div>
+                              {candidate.fileName && candidate.title !== candidate.fileName && (
+                                <div className="mt-0.5 break-all text-xs text-ink-500">标题：{candidate.title}</div>
+                              )}
+                            </div>
+                            <Badge variant={badge.variant}>{badge.text}</Badge>
                           </div>
-                          {candidate.fileName && candidate.title !== candidate.fileName && (
-                            <div className="mt-0.5 break-all text-xs text-ink-500">标题：{candidate.title}</div>
+                          <div className="mt-2 text-xs text-ink-500">
+                            文件大小：
+                            <DifferingFileSize bytes={candidate.fileSize} peerBytes={conflict.file.size} />
+                          </div>
+                          {candidate.description && (
+                            <div className="mt-2 whitespace-pre-wrap break-words text-xs text-ink-600">
+                              {candidate.description}
+                            </div>
+                          )}
+                          {candidate.fileUrl && (
+                            <a
+                              href={candidate.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-gold-700 hover:text-gold-800"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              预览库中文件
+                            </a>
                           )}
                         </div>
-                        <Badge variant={similarity === 1 ? "red" : "gold"}>
-                          {similarity === 1 ? "同名" : `相似 ${(similarity * 100).toFixed(0)}%`}
-                        </Badge>
-                      </div>
-                      <div className="mt-2 text-xs text-ink-500">
-                        文件大小：{formatFileSize(candidate.fileSize)}
-                      </div>
-                      {candidate.description && (
-                        <div className="mt-2 whitespace-pre-wrap break-words text-xs text-ink-600">
-                          {candidate.description}
-                        </div>
-                      )}
-                      {candidate.fileUrl && (
-                        <a
-                          href={candidate.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-gold-700 hover:text-gold-800"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          预览库中文件
-                        </a>
-                      )}
-                    </div>
-                  ))}
+                      );
+                    })}
+                  </div>
+                  {matches.length > COLLAPSED_MATCH_COUNT && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedConflicts((current) => ({
+                        ...current,
+                        [conflict.id]: !expanded,
+                      }))}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-ink-600 hover:text-ink-900"
+                    >
+                      {expanded
+                        ? <ChevronUp className="h-3.5 w-3.5" />
+                        : <ChevronDown className="h-3.5 w-3.5" />}
+                      {expanded ? "收起其余相似文件" : `展开其余 ${matches.length - COLLAPSED_MATCH_COUNT} 个相似文件`}
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
-          </section>
-        ))}
+            </section>
+          );
+        })}
       </div>
     </Modal>
   );
