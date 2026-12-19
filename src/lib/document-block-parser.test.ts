@@ -3589,3 +3589,42 @@ A. 1 B. 2 C. 3 D. 4
     expect(questions[2].content).toContain("____。");
   });
 });
+
+describe("issue 1726: math choice questions with numbered statements", () => {
+  const mathConfig = { ...config, subject: "数学" };
+
+  it.each([
+    [
+      "① 甲成立② 乙不成立③ 丙成立④ 丁不成立".replace(/②/g, "\n②").replace(/③/g, "\n③").replace(/④/g, "\n④"),
+      "single", "B",
+    ],
+    [
+      "① 甲成立\n② 乙不成立\n③ 丙成立\n④ 丁不成立",
+      "multiple", "BC",
+    ],
+    [
+      "（1）甲成立\n（2）乙不成立\n（3）丙成立\n（4）丁不成立",
+      "single", "A",
+    ],
+  ] as const)("keeps numbered statements as a %s choice question: %s", (statements, answerType, answer) => {
+    const blocks = parseDocumentBlocks([
+      "二、选择题",
+      "13. 设集合 $M_m(n)$。下列说法正确的是（ ）",
+      statements,
+      "A. ①②③ B. ①②④ C. ①③④ D. ②③④",
+      `答案：${answer}`,
+    ].join("\n"), mathConfig);
+    const question = blocks.find((block) => block.type === "question")!;
+    expect(question.questionType).toBe(answerType);
+    expect(question.options).toHaveLength(4);
+    expect(question.answer).toBe(answer);
+  });
+
+  it("keeps an inline option math choice single choice", () => {
+    const blocks = parseDocumentBlocks(
+      "13. 设集合 $M_m(n)$。下列说法正确的是（ ）\nA. 甲 B. 乙 C. 丙 D. 丁",
+      mathConfig,
+    );
+    expect(blocks.find((block) => block.type === "question")).toMatchObject({ questionType: "single" });
+  });
+});

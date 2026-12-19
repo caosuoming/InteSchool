@@ -338,6 +338,12 @@ function inferAtomicQuestionType(
     const answerType = mathChoiceAnswerType(block.answer || "");
     if (answerType) return answerType;
   }
+  if (config.subject?.trim() === "数学" && options.length >= 2) {
+    if (sectionType === "single" || sectionType === "multiple") return sectionType;
+    if (config.multipleChoiceKeywords.some((keyword) => keyword && text.includes(keyword))) return "multiple";
+    if (config.singleChoiceKeywords.some((keyword) => keyword && text.includes(keyword))) return "single";
+    return "single";
+  }
   if (config.multipleChoiceKeywords.some((keyword) => keyword && text.includes(keyword))) return "multiple";
   if (config.singleChoiceKeywords.some((keyword) => keyword && text.includes(keyword))) return "single";
   if (/判断题|判断正误|正确还是错误/.test(text)) return "judge";
@@ -910,6 +916,9 @@ function inferSharedStemSubQuestionType(
   if (markers.length === 0) return undefined;
 
   const answers = splitGroupedSubQuestionValues(block.answer || "", markers.length);
+  // A math question with explicit choices is a single choice question even
+  // when its statements use circled markers like ①②③④.
+  if (config.subject?.trim() === "数学" && (block.options?.length || 0) >= 2 && !answers) return undefined;
   const childTypes = markers.map((marker, index) => {
     const segment = content.slice(marker.start, markers[index + 1]?.start ?? content.length).trim();
     const explicitType = detectSectionQuestionType(segment);
