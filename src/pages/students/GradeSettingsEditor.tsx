@@ -711,6 +711,60 @@ function AssignmentSettings({
   );
 }
 
+function ExamSubjectCountInput({
+  label,
+  value,
+  fallback,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number | undefined;
+  fallback: number;
+  max: number;
+  onChange: (value: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value === undefined ? String(fallback) : String(value));
+  useEffect(() => {
+    setDraft(value === undefined ? String(fallback) : String(value));
+  }, [fallback, value]);
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setDraft(String(fallback));
+      onChange(undefined);
+      return;
+    }
+    const parsed = Math.round(Number(trimmed));
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(fallback));
+      onChange(undefined);
+      return;
+    }
+    const next = Math.max(1, Math.min(Math.max(1, max), parsed));
+    setDraft(String(next));
+    onChange(next === fallback ? undefined : next);
+  };
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-ink-600">
+      <input
+        type="number"
+        min={1}
+        max={max}
+        value={draft}
+        aria-label={label}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={(event) => commit(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit((event.target as HTMLInputElement).value);
+        }}
+        className="w-16 rounded border border-ink-200 bg-paper px-2 py-1.5 text-center text-ink-800"
+      />
+      门
+    </label>
+  );
+}
+
 function ClassSubjectSettings({
   settings,
   subjects,
@@ -728,7 +782,7 @@ function ClassSubjectSettings({
         <div>
           <div className="font-medium text-ink-900">配置3、各班统一排名与单独排名科目</div>
           <div className="mt-0.5 text-xs text-ink-500">
-            默认根据学生选科将对应科目纳入全校统一排名；可手动取消科目排名或设为单独排名。单独排名仅影响排名范围，同学科赋分仍采用全校统一标准。
+            默认根据学生选科将对应科目纳入全校统一排名；可手动取消科目排名或设为单独排名。单独排名仅影响排名范围，同学科赋分仍采用全校统一标准。考试门数默认等于纳入统一排名与单独排名科目数之和，缺考按该门数和学生选科判断。
           </div>
         </div>
       </div>
@@ -737,6 +791,7 @@ function ClassSubjectSettings({
           <thead className="bg-ink-50 text-ink-500">
             <tr>
               <th className="w-64 px-4 py-2.5 text-left font-medium">班级</th>
+              <th className="px-4 py-2.5 text-left font-medium">考试门数</th>
               <th className="px-4 py-2.5 text-left font-medium">纳入统一排名</th>
               <th className="px-4 py-2.5 text-left font-medium">单独排名科目</th>
             </tr>
@@ -751,6 +806,10 @@ function ClassSubjectSettings({
                 statisticSubjects: inferredSubjects,
                 separateRankSubjects: [],
               };
+              const defaultExamSubjectCount = new Set([
+                ...current.statisticSubjects,
+                ...(current.separateRankSubjects || []),
+              ]).size;
               const replace = (patch: Partial<typeof current>) => {
                 const next = { ...current, ...patch };
                 onChange({
@@ -782,14 +841,30 @@ function ClassSubjectSettings({
                     <button
                       type="button"
                       className="mt-1.5 text-[11px] text-teal-700 underline-offset-2 hover:underline"
-                      onClick={() => replace({
-                        examSubjects: inferredSubjects,
-                        statisticSubjects: inferredSubjects,
-                        separateRankSubjects: [],
-                      })}
+                      onClick={() => {
+                        const { examSubjectCount: _removed, ...rest } = current;
+                        replace({
+                          ...rest,
+                          examSubjects: inferredSubjects,
+                          statisticSubjects: inferredSubjects,
+                          separateRankSubjects: [],
+                        });
+                      }}
                     >
                       按选科恢复默认排名
                     </button>
+                  </td>
+                  <td className="px-4 py-3">
+                    <ExamSubjectCountInput
+                      label={`${classItem.name}考试门数`}
+                      value={current.examSubjectCount}
+                      fallback={defaultExamSubjectCount}
+                      max={subjects.length}
+                      onChange={(value) => replace(value === undefined
+                        ? (({ examSubjectCount: _removed, ...rest }) => rest)(current)
+                        : { examSubjectCount: value })}
+                    />
+                    <div className="mt-1 text-[11px] text-ink-400">默认 {defaultExamSubjectCount}</div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex max-w-2xl flex-wrap gap-1.5">

@@ -1069,6 +1069,8 @@ export interface GradeClassSubjectSetting {
   statisticSubjects: string[];
   /** 该班参与单独排名组的科目；选择同一科目的班级合并排名。 */
   separateRankSubjects?: string[];
+  /** 考试门数；有成绩的科目数达到该值即视为未缺考，缺省时取统一排名与单独排名科目数之和。 */
+  examSubjectCount?: number;
 }
 
 export type GradeSubjectRankScope = "cohort" | "class" | "separate";

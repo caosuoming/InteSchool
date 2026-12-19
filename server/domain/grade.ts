@@ -872,6 +872,7 @@ export const gradeService = {
         examSubjects: [...(sourceSetting?.examSubjects || source.subjects)],
         statisticSubjects: [...(sourceSetting?.statisticSubjects || source.subjects)],
         separateRankSubjects: [...(sourceSetting?.separateRankSubjects || [])],
+        ...(sourceSetting?.examSubjectCount ? { examSubjectCount: sourceSetting.examSubjectCount } : {}),
       };
     });
     const targetClassSubjectTeacherIds = Object.fromEntries(
