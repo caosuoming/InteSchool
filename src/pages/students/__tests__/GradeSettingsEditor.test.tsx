@@ -120,6 +120,25 @@ describe("GradeSettingsEditor", () => {
     expect(classSetting.statisticSubjects).toContain("化学");
   });
 
+  it("shows the default exam subject count per class and saves a per-class override", async () => {
+    const user = userEvent.setup();
+    const subjects = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理"];
+    const settings = buildDefaultGradeSettings(subjects, classes.map((item) => item.id));
+    const onChange = vi.fn();
+    render(<GradeSettingsEditor settings={settings} subjects={subjects} context={context}
+      onChange={onChange} section="settings" />);
+    const input = screen.getByRole("spinbutton", { name: "高三(2)班考试门数" });
+    expect(input).toHaveValue(8);
+    await user.clear(input);
+    await user.type(input, "5");
+    await user.tab();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      classSubjects: expect.arrayContaining([
+        expect.objectContaining({ classId: "class-2", examSubjectCount: 5 }),
+      ]),
+    }));
+  });
+
   it("restores existing ranking settings from student elections without replacing other classes", async () => {
     const user = userEvent.setup();
     const subjects = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理"];

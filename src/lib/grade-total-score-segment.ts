@@ -14,8 +14,8 @@ import { gradeCustomTotal } from "./grade-custom-totals.js";
 import { resolveClassAverageOptions } from "./grade-class-average.js";
 import { gradeTemplateTotal } from "./grade-reports.js";
 import {
-  ELECTIVE_GRADE_SUBJECTS,
-  inferStatisticSubjectsFromSelections,
+  gradeAttendance,
+  gradeTotalSubjects,
   participatingGradeRecords,
   totalRankingGroupKey,
 } from "./grade-statistics.js";
@@ -143,18 +143,6 @@ export function inferGradeAcademicTrackFromSelection(value: string): GradeAcadem
 function finiteSubjectScore(record: GradeScoreRecord, subject: string): boolean {
   return typeof record.scores[subject] === "number"
     || typeof record.assignedScores[subject] === "number";
-}
-
-function hasCompleteTotal(
-  record: GradeScoreRecord,
-  subjects: string[],
-  mode: GradeStatisticsTemplate["scoreMode"],
-): boolean {
-  const values = mode === "raw" ? record.scores : record.assignedScores;
-  return subjects.length > 0 && subjects.every((subject) =>
-    typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject])
-    && typeof values[subject] === "number" && Number.isFinite(values[subject]),
-  );
 }
 
 export function inferGradeClassAcademicTrack(
@@ -348,8 +336,6 @@ export function buildGradeTotalScoreSegmentReport(
   const classes = sourceClasses;
   const columns = buildColumns(classes, trackVisibility, options);
 
-  const studentSelections = new Map(context.students.map((student) => [student.id, student.subjectSelection || ""]));
-  const electiveSubjects = new Set<string>(ELECTIVE_GRADE_SUBJECTS);
   const totalsByClass = new Map(classes.map((classItem) => [
     classItem.classId,
     (recordsByClass.get(classItem.classId) || []).flatMap((record) => {
@@ -357,38 +343,11 @@ export function buildGradeTotalScoreSegmentReport(
         const total = gradeCustomTotal(record, customTotal);
         return total === null ? [] : [total];
       }
-      const rankedSubjects = effectiveTemplate.subjects;
-      const requiredCoreSubjects = rankedSubjects.filter((subject) => !electiveSubjects.has(subject));
-      const availableElectives = rankedSubjects.filter((subject) => electiveSubjects.has(subject));
-      const expectedSubjectCount = requiredCoreSubjects.length + Math.min(3, availableElectives.length);
-      const requiredFullCore = effectiveTemplate.subjects.filter((subject) => !electiveSubjects.has(subject));
-      const expectedFullCount = requiredFullCore.length + Math.min(3, effectiveTemplate.subjects.filter((subject) => electiveSubjects.has(subject)).length);
-      if (expectedSubjectCount === 0) return [];
-      const sourceScores = effectiveTemplate.scoreMode === "raw" ? record.scores : record.assignedScores;
-      const fullAttended = effectiveTemplate.subjects.filter((subject) =>
-        typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject])
-        && typeof sourceScores[subject] === "number" && Number.isFinite(sourceScores[subject]));
-      if (expectedFullCount > 0 && (fullAttended.length < expectedFullCount
-        || !requiredFullCore.every((subject) => fullAttended.includes(subject)))) return [];
-      const totalTemplate = { ...effectiveTemplate, subjects: rankedSubjects };
-      const total = gradeTemplateTotal(record, totalTemplate);
-      if (total === null || !Number.isFinite(total)) return [];
-      const selected = inferStatisticSubjectsFromSelections(rankedSubjects, [
-        record.subjectSelection || studentSelections.get(record.studentId) || "",
-      ]);
-      const required = selected?.length ? [...new Set([...requiredCoreSubjects, ...selected])] : null;
-      if (required && required.length >= expectedSubjectCount) {
-        return hasCompleteTotal(record, required, effectiveTemplate.scoreMode)
-          ? [total] : [];
-      }
-      const modeScores = effectiveTemplate.scoreMode === "raw" ? record.scores : record.assignedScores;
-      const attended = rankedSubjects.filter((subject) =>
-        typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject])
-        && typeof modeScores[subject] === "number" && Number.isFinite(modeScores[subject]),
-      );
-      return requiredCoreSubjects.every((subject) => attended.includes(subject))
-        && attended.length >= expectedSubjectCount
-        ? [total] : [];
+      if (!gradeAttendance(record, effectiveTemplate.subjects, rankSettings).complete) return [];
+      const usedSubjects = gradeTotalSubjects(record, effectiveTemplate.subjects, rankSettings);
+      if (usedSubjects.length === 0) return [];
+      const total = gradeTemplateTotal(record, { ...effectiveTemplate, subjects: usedSubjects });
+      return total !== null && Number.isFinite(total) ? [total] : [];
     }),
   ]));
   const unifiedClassIds = new Set(classes

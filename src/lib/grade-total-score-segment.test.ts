@@ -512,7 +512,7 @@ describe("buildGradeTotalScoreSegmentReport", () => {
       ...exam,
       subjects: ["数学", "语文"],
       settings: { ...exam.settings, classSubjects: [
-        { classId: "class-1", examSubjects: ["数学"], statisticSubjects: ["数学"] },
+        { classId: "class-1", examSubjects: ["数学", "语文"], statisticSubjects: ["数学"], examSubjectCount: 2 },
         { classId: "class-2", examSubjects: ["数学", "语文"], statisticSubjects: ["数学", "语文"] },
       ] },
       records: exam.records.map((record, index) => ({
@@ -576,7 +576,7 @@ describe("buildGradeTotalScoreSegmentReport", () => {
       subjects,
       records: [full, absent],
       settings: { ...exam.settings, classSubjects: [{
-        classId: "class-1", examSubjects: subjects, statisticSubjects: subjects,
+        classId: "class-1", examSubjects: subjects, statisticSubjects: subjects, examSubjectCount: 6,
       }] },
     };
     const report = buildGradeTotalScoreSegmentReport(

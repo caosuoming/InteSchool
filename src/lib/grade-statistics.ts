@@ -292,6 +292,11 @@ export function validateAssignmentRules(rules: GradeBandRule[]): void {
   });
 }
 
+function normalizeClassExamSubjectCount(value: unknown, max: number): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.min(Math.max(Math.round(value), 1), Math.max(1, max));
+}
+
 function normalizeClassAverageOptions(
   options: GradeClassAverageOptions,
   classSet: Set<string>,
@@ -594,7 +599,14 @@ export function normalizeGradeSettings(
       .filter((subject) => examSubjects.includes(subject));
     const statisticSubjects = unique(current?.statisticSubjects || examSubjects)
       .filter((subject) => examSubjects.includes(subject) && !separateRankSubjects.includes(subject));
-    return { classId, examSubjects, statisticSubjects, separateRankSubjects };
+    const examSubjectCount = normalizeClassExamSubjectCount(current?.examSubjectCount, subjectSet.size);
+    return {
+      classId,
+      examSubjects,
+      statisticSubjects,
+      separateRankSubjects,
+      ...(examSubjectCount === undefined ? {} : { examSubjectCount }),
+    };
   });
 
   const templateIds = new Set<string>();
@@ -677,6 +689,37 @@ export function normalizeGradeSettings(
   };
 }
 
+function classRankedSubjectList(
+  examSubjects: string[],
+  settings: Pick<GradeExamSettings, "classSubjects"> | undefined,
+  classId: string,
+): { classSetting?: GradeExamSettings["classSubjects"][number]; rankedSubjects: string[] } {
+  const classSetting = settings?.classSubjects.find((item) => item.classId === classId);
+  const rankedSubjects = unique([
+    ...(classSetting?.statisticSubjects || []),
+    ...(classSetting?.separateRankSubjects || []),
+  ]).filter((subject) => examSubjects.includes(subject));
+  return { classSetting, rankedSubjects };
+}
+
+/** Resolve the required subjects from a student's subject selection, limited to examined subjects. */
+export function selectionRequiredGradeSubjects(
+  examSubjects: string[],
+  subjectSelection: string | undefined,
+): string[] | null {
+  const selection = (subjectSelection || "").trim();
+  if (!selection) return null;
+  const electives = examSubjects.filter((subject) =>
+    ELECTIVE_GRADE_SUBJECTS.includes(subject as (typeof ELECTIVE_GRADE_SUBJECTS)[number]),
+  );
+  const core = examSubjects.filter((subject) => !electives.includes(subject));
+  const inferred = inferStatisticSubjectsFromSelections(examSubjects, [selection]);
+  if (!inferred?.length) return null;
+  const selectedElectives = inferred.filter((subject) => electives.includes(subject));
+  if (selectedElectives.length === 0) return null;
+  return unique([...core, ...selectedElectives]);
+}
+
 /** Resolve the subjects a student actually sat. Non-selected electives are not absences. */
 export function gradeAttendance(
   record: Pick<GradeScoreRecord, "classId" | "subjectSelection" | "scores">,
@@ -684,32 +727,33 @@ export function gradeAttendance(
   settings?: Pick<GradeExamSettings, "classSubjects">,
 ): { missingSubjects: string[]; missingElectiveCount: number; complete: boolean } {
   const examSubjects = unique(subjects);
-  // The class's unified and separately ranked subjects define the actual
-  // examination. Missing a required subject cannot be offset by a score in
-  // an unrelated elective subject.
-  const classSetting = settings?.classSubjects.find((item) => item.classId === record.classId);
-  const rankedSubjects = unique([
-    ...(classSetting?.statisticSubjects || []),
-    ...(classSetting?.separateRankSubjects || []),
-  ]).filter((subject) => examSubjects.includes(subject));
-  if (rankedSubjects.length > 0) {
-    const missingSubjects = rankedSubjects.filter((subject) =>
-      typeof record.scores[subject] !== "number" || !Number.isFinite(record.scores[subject]));
-    return { missingSubjects, missingElectiveCount: 0, complete: missingSubjects.length === 0 };
+  const attended = examSubjects.filter((subject) =>
+    typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject]),
+  );
+  const { classSetting, rankedSubjects } = classRankedSubjectList(examSubjects, settings, record.classId);
+  const configuredCount = normalizeClassExamSubjectCount(classSetting?.examSubjectCount, examSubjects.length);
+  const examSubjectCount = configuredCount ?? rankedSubjects.length;
+  // A class exam subject count defines attendance by the number of subjects
+  // actually sat. A student with that many scores is present regardless of
+  // which electives were chosen (for example 物化政 inside a 物化地 class).
+  if (classSetting && examSubjectCount > 0) {
+    if (attended.length >= examSubjectCount) {
+      return { missingSubjects: [], missingElectiveCount: 0, complete: true };
+    }
+    const selectionRequired = selectionRequiredGradeSubjects(examSubjects, record.subjectSelection);
+    const required = selectionRequired && selectionRequired.length > 0 ? selectionRequired : rankedSubjects;
+    const missingSubjects = required.filter((subject) => !attended.includes(subject));
+    return { missingSubjects, missingElectiveCount: 0, complete: false };
   }
-  // Legacy exams without a ranking configuration retain the selection-based
-  // inference until their required subjects can be configured explicitly.
   const electives = examSubjects.filter((subject) =>
     ELECTIVE_GRADE_SUBJECTS.includes(subject as (typeof ELECTIVE_GRADE_SUBJECTS)[number]));
   const core = examSubjects.filter((subject) => !electives.includes(subject));
   const studentSelection = inferStatisticSubjectsFromSelections(examSubjects, [record.subjectSelection || ""]);
   const selectedElectives = (studentSelection || []).filter((subject) => electives.includes(subject));
-  const classSubjects = settings?.classSubjects.find((item) => item.classId === record.classId)?.examSubjects
+  const classSubjects = classSetting?.examSubjects
     .filter((subject) => examSubjects.includes(subject));
   const classElectives = (classSubjects || []).filter((subject) => electives.includes(subject));
   const electiveTarget = Math.min(3, electives.length);
-  // Prefer an explicit individual choice; use a fixed class choice only when
-  // it does not encompass several alternative elective combinations.
   const individualComplete = selectedElectives.length >= electiveTarget;
   const fixedClassChoice = !individualComplete && classSubjects?.length
     && classElectives.length <= electiveTarget;
@@ -717,8 +761,6 @@ export function gradeAttendance(
     ? unique([...core, ...selectedElectives])
     : fixedClassChoice ? unique([...core, ...classSubjects]) : core;
   const expectedCount = Math.max(required.length, core.length + electiveTarget);
-  const attended = examSubjects.filter((subject) =>
-    typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject]));
   const missingSubjects = required.filter((subject) => !attended.includes(subject));
   const attendedElectives = attended.filter((subject) => electives.includes(subject)).length;
   const missingElectiveCount = Math.max(0, electiveTarget - attendedElectives - missingSubjects.filter((subject) => electives.includes(subject)).length);
@@ -728,6 +770,40 @@ export function gradeAttendance(
     complete: examSubjects.length > 0 && missingSubjects.length === 0
       && missingElectiveCount === 0 && attended.length >= expectedCount,
   };
+}
+
+/** Subjects summed into a student's total. Incomplete students have no total. */
+export function gradeTotalSubjects(
+  record: Pick<GradeScoreRecord, "classId" | "subjectSelection" | "scores">,
+  subjects: string[],
+  settings?: Pick<GradeExamSettings, "classSubjects">,
+): string[] {
+  const examSubjects = unique(subjects);
+  const attended = examSubjects.filter((subject) =>
+    typeof record.scores[subject] === "number" && Number.isFinite(record.scores[subject]),
+  );
+  if (!gradeAttendance(record, examSubjects, settings).complete) return [];
+  const { classSetting, rankedSubjects } = classRankedSubjectList(examSubjects, settings, record.classId);
+  const configuredCount = normalizeClassExamSubjectCount(classSetting?.examSubjectCount, examSubjects.length);
+  const examSubjectCount = configuredCount ?? rankedSubjects.length;
+  if (classSetting && configuredCount === undefined && rankedSubjects.length === 0) return [];
+  const selectionRequired = selectionRequiredGradeSubjects(examSubjects, record.subjectSelection);
+  if (selectionRequired && selectionRequired.every((subject) => attended.includes(subject))) {
+    return selectionRequired;
+  }
+  if (!classSetting || examSubjectCount === 0) {
+    return rankedSubjects.length > 0 && rankedSubjects.every((subject) => attended.includes(subject))
+      ? rankedSubjects : attended;
+  }
+  if (attended.length === examSubjectCount) {
+    // Count-based attendance with electives outside the class default: sum
+    // exactly the subjects actually sat so no present subject is dropped.
+    return attended;
+  }
+  if (rankedSubjects.length > 0 && rankedSubjects.every((subject) => attended.includes(subject))) {
+    return rankedSubjects;
+  }
+  return attended;
 }
 
 export function participatingGradeRecords<T extends { includeInStatistics?: boolean }>(records: T[]): T[] {
@@ -900,17 +976,12 @@ export function calculateGradeRecords(
   });
 
   records.forEach((record) => {
-    const classSetting = classSettings.get(record.classId);
-    const configured = [
-      ...(classSetting?.statisticSubjects || normalizedSubjects),
-      ...(classSetting?.separateRankSubjects || []),
-    ];
-    const statisticSubjects = unique(configured).filter((subject) => normalizedSubjects.includes(subject));
     const complete = attendance.get(record)?.complete === true;
+    const totalSubjects = complete ? gradeTotalSubjects(record, normalizedSubjects, settings) : [];
     const total = (mode: "raw" | "assigned"): number | null => {
       if (!complete) return null;
       const scores = mode === "raw" ? record.scores : record.assignedScores;
-      const values = statisticSubjects.map((subject) => scores[subject]);
+      const values = totalSubjects.map((subject) => scores[subject]);
       // Missing an assigned score cannot silently become zero.
       if (values.some((value) => typeof value !== "number" || !Number.isFinite(value))) return null;
       return Math.round(values.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100) / 100;
@@ -952,10 +1023,14 @@ export function calculateGradeRecords(
 
 /** Old persisted exams may contain partial totals. Recalculate only when needed. */
 export function ensureExamAttendance(exam: GradeExam): GradeExam {
-  const hasLegacyAbsence = exam.records.some((record) =>
-    !gradeAttendance(record, exam.subjects, exam.settings).complete
-    && (record.rawTotal !== null || record.assignedTotal !== null
-      || record.gradeRank !== 0 || record.classRank !== 0));
+  const hasLegacyAbsence = exam.records.some((record) => {
+    const complete = gradeAttendance(record, exam.subjects, exam.settings).complete;
+    if (!complete) {
+      return record.rawTotal !== null || record.assignedTotal !== null
+        || record.gradeRank !== 0 || record.classRank !== 0;
+    }
+    return record.rawTotal === null && gradeTotalSubjects(record, exam.subjects, exam.settings).length > 0;
+  });
   if (!hasLegacyAbsence) return exam;
   const base = exam.records.map((record) => ({
     id: record.id,

@@ -6,6 +6,7 @@ import {
   defaultClassRankingSubjects,
   ensureExamAttendance,
   gradeAttendance,
+  gradeTotalSubjects,
   inferClassSubjectAvailability,
   inferStatisticSubjectsFromSelections,
   normalizeGradeSettings,
@@ -74,23 +75,45 @@ describe("grade statistics", () => {
     } }, subjects)).toMatchObject({ missingSubjects: [], missingElectiveCount: 2, complete: false });
   });
 
-  it("counts missing exams from the union of unified and separate ranking subjects", () => {
-    const subjects = ["语文", "数学", "英语", "物理", "化学", "地理"];
+  it("treats sat-subject count as attendance and locates absences by selection", () => {
+    const subjects = ["语文", "数学", "英语", "物理", "化学", "政治", "地理"];
     const settings = buildDefaultGradeSettings(subjects, ["class-1"]);
     settings.classSubjects[0] = {
       classId: "class-1",
       examSubjects: subjects,
-      statisticSubjects: ["语文", "数学", "英语", "物理"],
-      separateRankSubjects: ["地理"],
+      statisticSubjects: ["语文", "数学", "英语", "物理", "化学", "地理"],
+      separateRankSubjects: [],
     };
-    const record = { classId: "class-1", subjectSelection: "物化地", scores: {
+    // 物化地 class with six ranked subjects. A 物化政 student sat six subjects
+    // (政治 instead of 地理) and must count as present and get a full total.
+    const mixed = { classId: "class-1", subjectSelection: "物化政", scores: {
+      语文: 91, 数学: 92, 英语: 93, 物理: 94, 化学: 95, 政治: 90, 地理: null,
+    } };
+    expect(gradeAttendance(mixed, subjects, settings)).toEqual({
+      missingSubjects: [], missingElectiveCount: 0, complete: true,
+    });
+    expect(gradeTotalSubjects(mixed, subjects, settings))
+      .toEqual(["语文", "数学", "英语", "物理", "化学", "政治"]);
+    // Same selection missing one subject is absent and the selection names it.
+    expect(gradeAttendance({ ...mixed, scores: { ...mixed.scores, 政治: null } }, subjects, settings))
+      .toEqual({ missingSubjects: ["政治"], missingElectiveCount: 0, complete: false });
+    // A student with fewer attended subjects than the configured count is absent.
+    expect(gradeAttendance({ ...mixed, scores: { ...mixed.scores, 物理: null } }, subjects, settings))
+      .toEqual({ missingSubjects: ["物理"], missingElectiveCount: 0, complete: false });
+    // A 物理 student without a selection string falls back to the ranked list.
+    const plain = { classId: "class-1", scores: {
       语文: 90, 数学: 0, 英语: 85, 物理: 88, 化学: 90, 地理: null,
     } };
-    expect(gradeAttendance(record, subjects, settings)).toEqual({
+    expect(gradeAttendance(plain, subjects, settings)).toEqual({
       missingSubjects: ["地理"], missingElectiveCount: 0, complete: false,
     });
-    expect(gradeAttendance({ ...record, scores: { ...record.scores, 地理: 0 } }, subjects, settings))
+    expect(gradeAttendance({ ...plain, scores: { ...plain.scores, 地理: 0 } }, subjects, settings))
       .toEqual({ missingSubjects: [], missingElectiveCount: 0, complete: true });
+    // Lowering or raising the class exam count changes the required number.
+    settings.classSubjects[0].examSubjectCount = 7;
+    expect(gradeAttendance(mixed, subjects, settings).complete).toBe(false);
+    settings.classSubjects[0].examSubjectCount = 6;
+    expect(gradeAttendance(mixed, subjects, settings).complete).toBe(true);
   });
 
   it("recomputes legacy partial totals only for incomplete students", () => {
