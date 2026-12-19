@@ -18,6 +18,7 @@ vi.mock("@/services/classroomDevice", async (importOriginal) => {
     ...actual,
     classroomDeviceService: {
       getClassroomSnapshot: vi.fn(),
+      getHomeworkAnswers: vi.fn(),
       reportHeartbeat: vi.fn(),
     },
   };
@@ -79,7 +80,6 @@ function snapshot(state: "active" | "locked" | "closed" = "active"): ClassroomDe
     }],
     homeworkHistory: [],
     homeworkRecords: [],
-    homeworkAnswers: [],
     notices: [],
     students: [],
   };
@@ -146,6 +146,60 @@ describe("ClassroomPage device mode", () => {
     expect(await screen.findByText("教室一体机已锁定")).toBeInTheDocument();
     expect(screen.getByText(/任课教师可在个人账号的“我的教室”中远程解锁/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /学校网站/ })).toHaveAttribute("href", "https://school.example.com/");
+  });
+
+  it("requests homework answers only when the answers panel opens", async () => {
+    const data = snapshot();
+    vi.mocked(classroomDeviceService.getClassroomSnapshot).mockResolvedValue(data);
+    vi.mocked(classroomDeviceService.reportHeartbeat).mockResolvedValue(data.device);
+    vi.mocked(classroomDeviceService.getHomeworkAnswers).mockResolvedValue([{
+      id: "paper-1:2026-12-17",
+      title: "每日练习",
+      subject: "数学",
+      assignedDate: "2026-12-17",
+      questions: [{ id: "q1", number: 1, answer: "B" }],
+    }]);
+    const user = userEvent.setup();
+    renderDevicePage();
+
+    await screen.findByText("完成函数练习");
+    expect(classroomDeviceService.getHomeworkAnswers).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "作业答案" }));
+    await waitFor(() => expect(classroomDeviceService.getHomeworkAnswers).toHaveBeenCalledWith(
+      "test-device-token-value-1234567890",
+      "class-1",
+    ));
+    expect(await screen.findByText("每日练习")).toBeInTheDocument();
+    expect(screen.getByText("B")).toBeInTheDocument();
+  });
+
+  it("does not clear the device token for a content 404 without the unbound code", async () => {
+    const token = localStorage.getItem(CLASSROOM_DEVICE_TOKEN_KEY);
+    vi.mocked(classroomDeviceService.getClassroomSnapshot).mockRejectedValue(
+      new ApiError("班级内容不存在", 404, "content_not_found"),
+    );
+    renderDevicePage();
+
+    await waitFor(() => expect(classroomDeviceService.getClassroomSnapshot).toHaveBeenCalled());
+    expect(localStorage.getItem(CLASSROOM_DEVICE_TOKEN_KEY)).toBe(token);
+    expect(screen.queryByText("绑定页")).not.toBeInTheDocument();
+  });
+
+  it("acquires a screen wake lock in device mode and releases it on unmount", async () => {
+    const release = vi.fn().mockResolvedValue(undefined);
+    const request = vi.fn().mockResolvedValue({ release });
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    });
+    const data = snapshot();
+    vi.mocked(classroomDeviceService.getClassroomSnapshot).mockResolvedValue(data);
+    vi.mocked(classroomDeviceService.reportHeartbeat).mockResolvedValue(data.device);
+    const view = renderDevicePage();
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith("screen"));
+    view.unmount();
+    await waitFor(() => expect(release).toHaveBeenCalled());
   });
 
   it("lets a public classroom switch the active class from the top-left selector", async () => {

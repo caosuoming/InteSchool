@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -68,7 +69,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, useCsr
       ? String((payload as { error: unknown }).error)
       : `请求失败（${response.status}）`;
     if (response.status === 401) csrfToken = null;
-    throw new ApiError(message, response.status);
+    const code = payload && typeof payload === "object" && "code" in payload
+      ? String((payload as { code: unknown }).code)
+      : undefined;
+    throw new ApiError(message, response.status, code);
   }
   return reviveRpc(payload) as T;
 }

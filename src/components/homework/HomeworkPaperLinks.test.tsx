@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { HomeworkPaperLinks } from "./HomeworkPaperLinks";
+import { HomeworkInkLayer, type Stroke } from "./HomeworkPaperAnnotation";
 
 const paper = { id: "paper-1", title: "月考卷", originalFileUrl: "/api/files/sample" };
 
@@ -32,5 +34,31 @@ describe("HomeworkPaperLinks", () => {
     expect(screen.getByLabelText("试卷批注画布").querySelectorAll("circle, polyline")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "关闭试卷批注" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("HomeworkInkLayer eraser", () => {
+  it("draws removable eraser strokes without removing the path from the history", () => {
+    function Harness() {
+      const [strokes, setStrokes] = useState<Stroke[]>([]);
+      const [eraser, setEraser] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setEraser((value) => !value)}>toggle-eraser</button>
+          <HomeworkInkLayer drawing color="#ef4444" width={eraser ? 18 : 3} kind={eraser ? "eraser" : "pen"}
+            strokes={strokes} setStrokes={setStrokes} label="测试批注画布" />
+        </>
+      );
+    }
+    render(<Harness />);
+    const canvas = screen.getByLabelText("测试批注画布");
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 30, clientY: 30 });
+    expect(canvas.querySelectorAll("path[data-eraser='true']")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "toggle-eraser" }));
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 2, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(canvas, { pointerId: 2, clientX: 20, clientY: 20 });
+    expect(canvas.querySelectorAll("[data-eraser='true']")).toHaveLength(1);
   });
 });

@@ -105,6 +105,8 @@ export default function MyClassroomsPage() {
   }, [load]);
 
   const mutate = async (device: ClassroomDevice, action: "unlock" | "lock" | "close" | "unbind") => {
+    if (action === "lock" && !window.confirm(`确认锁定 ${classroomLabel(device)} 的一体机？`)) return;
+    if (action === "close" && !window.confirm(`确认结束 ${classroomLabel(device)} 本机课堂？`)) return;
     setBusyId(device.id);
     try {
       if (action === "unlock") await classroomDeviceService.unlockDevice(device.id);
@@ -232,7 +234,7 @@ export default function MyClassroomsPage() {
                   <div className="mt-4 flex flex-wrap gap-2">
                     {device.permissions?.canUnlock && <Button size="sm" variant="gold" onClick={() => void mutate(device, "unlock")} loading={busyId === device.id}><Unlock className="h-3.5 w-3.5" />解锁</Button>}
                     {device.permissions?.canLock && <Button size="sm" variant="outline" onClick={() => void mutate(device, "lock")} disabled={busyId === device.id}><LockKeyhole className="h-3.5 w-3.5" />锁定</Button>}
-                    {device.permissions?.canClose && <Button size="sm" variant="outline" onClick={() => void mutate(device, "close")} disabled={busyId === device.id}><Power className="h-3.5 w-3.5" />关闭页面</Button>}
+                    {device.permissions?.canClose && <Button size="sm" variant="outline" onClick={() => void mutate(device, "close")} disabled={busyId === device.id}><Power className="h-3.5 w-3.5" />结束本机课堂</Button>}
                     {device.permissions?.canEditSchedule && <Button size="sm" variant="ghost" onClick={() => openSchedule(device)}><Clock3 className="h-3.5 w-3.5" />使用时段</Button>}
                     {device.permissions?.canEditAccessPolicy && <Button size="sm" variant="ghost" onClick={() => openAccessPolicy(device)}><ShieldCheck className="h-3.5 w-3.5" />黑白名单</Button>}
                     {device.permissions?.canUnbind && <Button size="sm" variant="ghost" onClick={() => window.confirm(`确认解绑 ${classroomLabel(device)} 的一体机？`) && void mutate(device, "unbind")}><Trash2 className="h-3.5 w-3.5" />解绑</Button>}
@@ -240,11 +242,10 @@ export default function MyClassroomsPage() {
                 </div>
 
                 <div className="min-h-44 border-t border-ink-100 bg-ink-950 md:border-l md:border-t-0">
-                  {device.currentPage?.screenshot ? (
-                    <img src={device.currentPage.screenshot} alt={`${device.className}一体机当前页面`} className="h-full w-full object-contain" />
-                  ) : (
-                    <div className="flex h-full min-h-44 flex-col items-center justify-center text-ink-500"><Monitor className="mb-2 h-8 w-8" /><span className="text-xs">暂无页面缩略图</span></div>
-                  )}
+                  <div className="flex h-full min-h-44 flex-col items-center justify-center px-4 text-center text-ink-500">
+                    <Monitor className="mb-2 h-8 w-8" />
+                    <span className="text-xs">远程截图已关闭，设备仅上报当前页面标题与路径</span>
+                  </div>
                 </div>
               </div>
             </Card>

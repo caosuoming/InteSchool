@@ -69,6 +69,8 @@ function FullscreenImagePreview({
   const [drawing, setDrawing] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [color, setColor] = useState("#ef4444");
+  const [penWidth, setPenWidth] = useState(3);
+  const [eraser, setEraser] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
@@ -125,7 +127,8 @@ function FullscreenImagePreview({
         </div>
       </div>
 
-      <HomeworkInkLayer drawing={drawing} color={color} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
+      <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? 18 : penWidth}
+        kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
       <div className="absolute right-4 top-4 flex items-center gap-1 rounded-xl border border-white/15 bg-black/70 p-1.5 text-white shadow-2xl backdrop-blur sm:right-6 sm:top-6">
         <button
           type="button"
@@ -149,6 +152,15 @@ function FullscreenImagePreview({
         <button type="button" aria-label="重置图片位置" onClick={() => { setOffset({ x: 0, y: 0 }); setZoom(100); }} className="rounded px-2 py-2 hover:bg-white/15">复位</button>
         <button type="button" aria-label="移动图片" aria-pressed={!drawing} onClick={() => setDrawing(false)} className={cn("rounded p-2", !drawing && "bg-amber-400 text-black")}><MousePointer2 className="h-5 w-5" /></button>
         <button type="button" aria-label="批注图片" aria-pressed={drawing} onClick={() => setDrawing(true)} className={cn("rounded p-2", drawing && "bg-amber-400 text-black")}><Pencil className="h-5 w-5" /></button>
+        <button type="button" aria-label="批注橡皮擦" aria-pressed={eraser}
+          onClick={() => { setEraser((value) => !value); setDrawing(true); }}
+          className={cn("rounded p-2", eraser && "bg-amber-400 text-black")}><Eraser className="h-5 w-5" /></button>
+        <button type="button" aria-label="批注画笔" aria-pressed={!eraser} onClick={() => setEraser(false)}
+          className={cn("rounded p-2", !eraser && "bg-amber-400 text-black")}><Pencil className="h-5 w-5" /></button>
+        <select aria-label="批注笔画粗细" value={penWidth} onChange={(event) => setPenWidth(Number(event.target.value))}
+          className="rounded bg-neutral-800 px-2 py-1 text-xs">
+          {[2, 3, 5].map((width) => <option key={width} value={width}>{width}px</option>)}
+        </select>
         <input type="color" aria-label="批注笔颜色" value={color} onChange={(event) => setColor(event.target.value)} className="h-8 w-8" />
         <button type="button" aria-label="撤销批注" disabled={!strokes.length} onClick={() => setStrokes((items) => items.slice(0, -1))} className="rounded p-2 disabled:opacity-30"><Undo2 className="h-5 w-5" /></button>
         <button type="button" aria-label="清空图片批注" disabled={!strokes.length} onClick={() => setStrokes([])} className="rounded p-2 disabled:opacity-30"><Eraser className="h-5 w-5" /></button>

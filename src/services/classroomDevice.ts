@@ -7,6 +7,7 @@ import type {
   ClassroomDeviceSession,
   ClassroomDeviceSnapshot,
   ClassroomDeviceTimeRange,
+  ClassroomHomeworkAnswer,
 } from "@/types";
 
 export interface ClassroomDeviceBindInput {
@@ -22,7 +23,6 @@ export interface ClassroomDeviceBindInput {
 export interface ClassroomDeviceHeartbeatInput {
   path?: string;
   title?: string;
-  screenshot?: string;
   coursewareId?: string;
   classId?: string;
 }
@@ -62,6 +62,10 @@ export const classroomDeviceService = {
 
   async getLinkedBoards(deviceToken: string, classId: string, coursewareId: string): Promise<BoardDocument[]> {
     return rpcCall("classroomDevice", "getLinkedBoards", [deviceToken, classId, coursewareId]);
+  },
+
+  async getHomeworkAnswers(deviceToken: string, classId?: string): Promise<ClassroomHomeworkAnswer[]> {
+    return rpcCall("classroomDevice", "getHomeworkAnswers", [deviceToken, classId]) as any;
   },
 
   async recordClassroomQuestionProgress(deviceToken: string, input: {

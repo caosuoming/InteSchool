@@ -487,7 +487,6 @@ export interface ClassroomDeviceTimeRange {
 export interface ClassroomDeviceCurrentPage {
   path: string;
   title: string;
-  screenshot?: string;
   updatedAt?: string;
 }
 
@@ -576,7 +575,8 @@ export interface ClassroomDeviceSnapshot extends ClassroomDeviceSession {
   homeworks: ClassroomHomework[];
   homeworkHistory: ClassroomHomework[];
   homeworkRecords: HomeworkClassOverviewRecord[];
-  homeworkAnswers: ClassroomHomeworkAnswer[];
+  /** 设备快照不携带答案正文，进入“作业答案”时由专用接口按需读取。 */
+  homeworkAnswers?: ClassroomHomeworkAnswer[];
   notices: ClassroomNotice[];
   students: Array<Pick<Student, "id" | "name">>;
   studentAttentionByTeacherId?: Record<string, {
