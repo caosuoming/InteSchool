@@ -313,10 +313,10 @@ export const analyticsService = {
   async batchSetDocumentQuestionStatus(
     documentId: string,
     selectedQuestionIds: string[],
-    mode: "done" | "pending",
+    mode: "done" | "pending" | "undone",
   ): Promise<{ created: number; cleared: number; excluded: number }> {
     await delay(200);
-    if (mode !== "done" && mode !== "pending") throw new Error("不支持的答题状态");
+    if (mode !== "done" && mode !== "pending" && mode !== "undone") throw new Error("不支持的答题状态");
     const lecture = (db.read("lectures") as Lecture[]).find((item) => item.id === documentId);
     const paper = (db.read("examPapers") as ExamPaper[]).find((item) => item.id === documentId);
     if (Boolean(lecture) === Boolean(paper)) throw new Error("文档不存在或编号冲突");
@@ -354,12 +354,13 @@ export const analyticsService = {
         });
       }
     }
-    const cleared = mode === "pending"
+    const clearsDone = mode === "pending" || mode === "undone";
+    const cleared = clearsDone
       ? records.filter((record) => record.lectureId === documentId
         && audienceIds.has(record.studentId) && selected.has(record.questionId)
         && record.score === "done").length
       : 0;
-    const remaining = mode === "pending"
+    const remaining = clearsDone
       ? records.filter((record) => !(record.lectureId === documentId
         && audienceIds.has(record.studentId) && selected.has(record.questionId)
         && record.score === "done"))
@@ -369,7 +370,12 @@ export const analyticsService = {
       db.update("questions", (items) => items.map((question) => selected.has(question.id)
         ? { ...question, lastUsedAt: now } : question));
     }
-    const excludedPendingQuestionIds = Array.from(available).filter((id) => !selected.has(id));
+    const excludedPendingQuestionIds = mode === "undone"
+      ? Array.from(new Set([
+        ...(document.excludedPendingQuestionIds || []),
+        ...Array.from(selected),
+      ])).filter((id) => available.has(id))
+      : Array.from(available).filter((id) => !selected.has(id));
     if (lecture) db.update("lectures", (items) => items.map((item) => item.id === documentId
       ? { ...item, excludedPendingQuestionIds, updatedAt: now } : item));
     else db.update("examPapers", (items) => items.map((item) => item.id === documentId

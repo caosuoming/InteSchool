@@ -430,6 +430,16 @@ describe("LecturePreviewPage", () => {
     expect(analyticsService.listAnswerRecordsByLecture).toHaveBeenCalledTimes(2);
   });
 
+  it("marks selected questions as undone from preview", async () => {
+    renderPage();
+    await screen.findByTestId("lecture-paper");
+    fireEvent.click(screen.getByRole("button", { name: "全部设为已做" }));
+    fireEvent.click(screen.getByRole("radio", { name: "全部设为未做" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认设为未做（1 题）" }));
+    await waitFor(() => expect(analyticsService.batchSetDocumentQuestionStatus)
+      .toHaveBeenCalledWith(lecture.id, [question.id], "undone"));
+  });
+
   it("shows and hides all answers from the preview actions", async () => {
     renderPage();
 

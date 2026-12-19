@@ -26,7 +26,7 @@ import {
   Type, ListOrdered, CheckCircle2, Edit3, Eye,
   UserCheck, Award, Clock, Presentation, FileBox,
   Lightbulb, Printer, LayoutTemplate, FileStack,
-  CheckSquare, GripVertical, Lock, RotateCcw,
+  GripVertical, Lock, RotateCcw,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { lectureService } from "@/services/lecture";
@@ -60,6 +60,8 @@ import { QuestionSelectionList } from "@/components/question/QuestionSelectionLi
 import { QuestionEditor } from "@/components/question/QuestionEditor";
 import { QuestionAttributesModal } from "@/components/question/QuestionAttributesModal";
 import { DocumentQuestionBatchActions } from "@/components/editor/DocumentQuestionBatchActions";
+import { DocumentQuestionCompletionBatch, type DocumentQuestionCompletionResult, type DocumentQuestionCompletionMode } from "@/components/editor/DocumentQuestionCompletionBatch";
+import { nextExcludedPendingQuestionIds } from "@/lib/document-question-completion";
 import { QuestionDistributionPanel } from "@/components/editor/QuestionDistributionPanel";
 import { DocumentQuestionPicker } from "@/components/editor/DocumentQuestionPicker";
 import { ClassAudiencePicker } from "@/components/editor/ClassAudiencePicker";
@@ -307,7 +309,6 @@ export default function LectureEditorPage() {
   const [audienceSaving, setAudienceSaving] = useState(false);
   const [sections, setSections] = useState<LectureSection[]>([]);
   const [lectureQuestions, setLectureQuestions] = useState<Record<string, Question>>({});
-  const [markingAllDone, setMarkingAllDone] = useState(false);
 
   /** 版本类型 */
   const [currentVersionType, setCurrentVersionType] = useState<"extract" | "preview" | "answer-sheet" | "origin">("extract");
@@ -413,6 +414,21 @@ export default function LectureEditorPage() {
   const lectureQuestionIdSet = useMemo(
     () => new Set(lectureQuestionIds),
     [lectureQuestionIds],
+  );
+  const lectureBatchQuestions = useMemo(() => {
+    const seen = new Set<string>();
+    return flattenLectureSections(sections)
+      .filter((section) => section.type === "question" && section.questionId)
+      .flatMap((section, index) => {
+        const id = section.questionId!;
+        if (seen.has(id)) return [];
+        seen.add(id);
+        return [{ id, number: index + 1, label: section.customLabel || undefined }];
+      });
+  }, [sections]);
+  const excludedPendingQuestionIdSet = useMemo(
+    () => new Set(lecture?.excludedPendingQuestionIds || []),
+    [lecture?.excludedPendingQuestionIds],
   );
   const editorLayout = useMemo(
     () => buildLectureEditorLayout(sections, true),
@@ -1683,59 +1699,30 @@ export default function LectureEditorPage() {
     }
   };
 
-  const handleMarkAllDone = async () => {
-    if (!lecture) {
-      toast.warning("请先保存讲义，再标注学生完成情况");
-      return;
+  const refreshCompletionRecords = async (
+    result?: DocumentQuestionCompletionResult,
+    selectedQuestionIds?: string[],
+    mode?: DocumentQuestionCompletionMode,
+  ) => {
+    if (!lecture) return;
+    if (selectedQuestionIds && mode) {
+      setLecture((previous) => previous ? {
+        ...previous,
+        excludedPendingQuestionIds: nextExcludedPendingQuestionIds(
+          previous.excludedPendingQuestionIds,
+          lectureBatchQuestions.map((question) => question.id),
+          selectedQuestionIds,
+          mode,
+        ),
+      } : previous);
     }
-    if (lectureStudentIds.length === 0) {
-      toast.warning("请先添加使用班级");
-      return;
-    }
-    if (lectureQuestionIds.length === 0) {
-      toast.warning("讲义中暂无题目");
-      return;
-    }
-
-    setMarkingAllDone(true);
-    try {
-      const existingRecords = await analyticsService.listAnswerRecordsByStudents(lectureStudentIds);
-      const existingKeys = new Set(
-        existingRecords
-          .filter((record) => record.lectureId === lecture.id)
-          .map((record) => `${record.studentId}:${record.questionId}`),
-      );
-      const pendingRecords = lectureStudentIds.flatMap((studentId) =>
-        lectureQuestionIds
-          .filter((questionId) => !existingKeys.has(`${studentId}:${questionId}`))
-          .map((questionId) => ({
-            studentId,
-            questionId,
-            lectureId: lecture.id,
-            score: "done" as const,
-            source: "manual" as const,
-          })),
-      );
-      if (pendingRecords.length > 0) {
-        await analyticsService.batchSaveAnswerRecords(pendingRecords);
-        setIsUsedDocument(true);
-      }
-      const [records, answeredIds] = await Promise.all([
-        analyticsService.listAnswerRecordsByLecture(lecture.id),
-        analyticsService.getAnsweredQuestionIds(lectureStudentIds, dateRange),
-      ]);
-      setAnswerRecords(records);
-      setAnsweredQuestionIds(answeredIds);
-      toast.success(
-        pendingRecords.length > 0
-          ? `已补充 ${pendingRecords.length} 条完成记录，已有得分保持不变`
-          : "所选学生均已存在完成或得分记录",
-      );
-    } catch (error) {
-      toast.error("批量标注失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setMarkingAllDone(false);
-    }
+    const [records, answeredIds] = await Promise.all([
+      analyticsService.listAnswerRecordsByLecture(lecture.id),
+      analyticsService.getAnsweredQuestionIds(lectureStudentIds, dateRange),
+    ]);
+    setAnswerRecords(records);
+    setAnsweredQuestionIds(answeredIds);
+    if (result?.created) setIsUsedDocument(true);
   };
 
   const lectureFormat = useMemo(() => {
@@ -1846,15 +1833,13 @@ export default function LectureEditorPage() {
                   loading={sendingToCourseware}
                 />
               )}
-              <Button
-                variant="outline"
-                onClick={handleMarkAllDone}
-                loading={markingAllDone}
-                disabled={lectureStudentIds.length === 0 || lectureQuestionIds.length === 0}
-              >
-                <CheckSquare className="w-4 h-4" />
-                全部设为使用
-              </Button>
+              <DocumentQuestionCompletionBatch
+                documentId={lecture?.id || id || ""}
+                questions={lectureBatchQuestions}
+                disabled={!lecture || lectureStudentIds.length === 0 || lectureQuestionIds.length === 0}
+                buttonClassName="justify-start"
+                onApplied={refreshCompletionRecords}
+              />
               <Button
                 variant="outline"
                 onClick={() => openPage(`/lectures/${id}/edit${prepTaskId ? `?prepTask=${prepTaskId}` : ""}`)}
@@ -1905,6 +1890,7 @@ export default function LectureEditorPage() {
               lectureStudents={lectureStudents}
               baskets={baskets}
               answeredQuestionIds={answeredQuestionIds}
+              excludedPendingQuestionIds={excludedPendingQuestionIdSet}
               onEditScore={(qid) => openScoreEditor(qid)}
               onAddToBasket={handleAddToBasketFromPreview}
               onRemoveFromBasket={handleRemoveFromBasketFromPreview}
@@ -2003,7 +1989,9 @@ export default function LectureEditorPage() {
                             {scCfg.label}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-sky-600 bg-sky-50 px-1.5 py-0.5 rounded">待做</span>
+                          <span className="text-[10px] text-sky-600 bg-sky-50 px-1.5 py-0.5 rounded">
+                            {scoreQuestionId && excludedPendingQuestionIdSet.has(scoreQuestionId) ? "未做" : "待做"}
+                          </span>
                         )}
                       </div>
                     );
@@ -2813,16 +2801,13 @@ export default function LectureEditorPage() {
                 {selectedClassIds.length > 0 && (
                   <div className="space-y-2 pt-3 mt-3 border-t border-ink-100">
                     <div className="text-[11px] text-ink-500">共覆盖 {lectureStudents.length} 名学生</div>
-                    <Button
-                      variant="gold"
-                      size="sm"
-                      className="w-full"
-                      onClick={handleMarkAllDone}
-                      loading={markingAllDone}
+                    <DocumentQuestionCompletionBatch
+                      documentId={lecture?.id || id || ""}
+                      questions={lectureBatchQuestions}
                       disabled={!lecture || lectureStudentIds.length === 0 || lectureQuestionIds.length === 0}
-                    >
-                      <CheckSquare className="w-3.5 h-3.5" /> 一键标记全部学生已做
-                    </Button>
+                      buttonClassName="w-full justify-start"
+                      onApplied={refreshCompletionRecords}
+                    />
                     {!lecture && <div className="text-[11px] text-ink-400">先保存讲义后即可标记学生答题情况。</div>}
                   </div>
                 )}
@@ -2897,6 +2882,7 @@ export default function LectureEditorPage() {
               lectureStudents={lectureStudents}
               baskets={baskets}
               answeredQuestionIds={answeredQuestionIds}
+              excludedPendingQuestionIds={excludedPendingQuestionIdSet}
               onEditScore={openScoreEditor}
               onAddToBasket={handleAddToBasketFromPreview}
               onRemoveFromBasket={handleRemoveFromBasketFromPreview}
@@ -4010,6 +3996,7 @@ interface PreviewContentProps {
   lectureStudents: Student[];
   baskets: Basket[];
   answeredQuestionIds: Set<string>;
+  excludedPendingQuestionIds?: ReadonlySet<string>;
   onEditScore: (questionId: string) => void;
   onEditQuestion?: (question: Question) => void;
   onAddToBasket?: (questionId: string, basketId: string) => void;
@@ -4030,6 +4017,7 @@ function PreviewContent({
   lectureStudents,
   baskets,
   answeredQuestionIds,
+  excludedPendingQuestionIds = new Set(),
   onEditScore,
   onEditQuestion,
   onAddToBasket,
@@ -4061,6 +4049,7 @@ function PreviewContent({
         lectureStudents={lectureStudents}
         baskets={baskets}
         answeredQuestionIds={answeredQuestionIds}
+        excludedPendingQuestionIds={excludedPendingQuestionIds}
         onEditScore={onEditScore}
         onEditQuestion={onEditQuestion}
         onAddToBasket={onAddToBasket}
@@ -4131,6 +4120,7 @@ function QuestionInfoPopover({
   questionAnswerSummary,
   answerRecords,
   lectureStudents,
+  pending = true,
   answeredCount,
   correctCount,
   partialCount,
@@ -4155,6 +4145,7 @@ function QuestionInfoPopover({
   questionAnswerSummary: { student: Student; score: AnswerScore | null }[];
   answerRecords: AnswerRecord[];
   lectureStudents: Student[];
+  pending?: boolean;
   answeredCount: number;
   correctCount: number;
   partialCount: number;
@@ -4247,7 +4238,7 @@ function QuestionInfoPopover({
           students={lectureStudents}
           answerRecords={answerRecords}
           questionId={question.id}
-          unansweredLabel="待做"
+          unansweredLabel={pending ? "待做" : "未做"}
           onChange={(studentId, questionId, score) => onUpdateStudentAnswer?.(studentId, questionId, score)}
         />
       </div>
@@ -4366,6 +4357,7 @@ export function LectureEditorPreviewSection({
   lectureStudents,
   baskets,
   answeredQuestionIds,
+  excludedPendingQuestionIds = new Set(),
   onEditScore,
   onEditQuestion,
   onAddToBasket,
@@ -4381,6 +4373,7 @@ export function LectureEditorPreviewSection({
   lectureStudents: Student[];
   baskets: Basket[];
   answeredQuestionIds: Set<string>;
+  excludedPendingQuestionIds?: ReadonlySet<string>;
   onEditScore: (questionId: string) => void;
   onEditQuestion?: (question: Question) => void;
   onAddToBasket?: (questionId: string, basketId: string) => void;
@@ -4460,6 +4453,7 @@ export function LectureEditorPreviewSection({
                 lectureStudents={lectureStudents}
                 baskets={baskets}
                 answeredQuestionIds={answeredQuestionIds}
+                excludedPendingQuestionIds={excludedPendingQuestionIds}
                 onEditScore={onEditScore}
                 onEditQuestion={onEditQuestion}
                 onAddToBasket={onAddToBasket}
@@ -4517,6 +4511,7 @@ export function LectureEditorPreviewSection({
                     questionAnswerSummary={questionAnswerSummary}
                     answerRecords={answerRecords}
                     lectureStudents={lectureStudents}
+                    pending={section.questionId ? !excludedPendingQuestionIds.has(section.questionId) : false}
                     answeredCount={answeredCount}
                     correctCount={correctCount}
                     partialCount={partialCount}
