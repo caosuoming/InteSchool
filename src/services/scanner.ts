@@ -29,6 +29,7 @@ export interface ScannerPageRecord {
   sheetType: "paper" | "lecture";
   sheetId: string;
   fileId: string;
+  contentHash?: string;
   qrPayload: string | null;
   verified: boolean;
   studentId: string | null;
@@ -98,11 +99,12 @@ export const scannerService = {
     });
   },
 
-  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null): Promise<ScannerPageRecord> {
+  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null, studentId?: string | null): Promise<ScannerPageRecord> {
     const form = new FormData();
     form.append("file", image, `scan.${image.type === "image/jpeg" ? "jpg" : "png"}`);
     const query = new URLSearchParams({ schoolId, sheetId: sheet.id, sheetType: sheet.type });
     if (qrPayload) query.set("qrPayload", qrPayload);
+    if (studentId) query.set("studentId", studentId);
     return apiRequest<ScannerPageRecord>(`/api/scanner/pages?${query.toString()}`, { method: "POST", body: form }, true);
   },
 

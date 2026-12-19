@@ -65,6 +65,7 @@ describe("scanned page persistence and permissions", () => {
     const verified = await upload(qr);
     expect(verified.statusCode).toBe(200);
     expect(verified.json().verified).toBe(true);
+    expect(verified.json().contentHash).toMatch(/^[a-f0-9]{64}$/);
     const exceptional = await upload();
     expect(exceptional.statusCode).toBe(200);
     expect(exceptional.json()).toMatchObject({ verified: false, status: "pending", studentId: null });
@@ -97,6 +98,24 @@ describe("scanned page persistence and permissions", () => {
     const image = await built.app.inject({ method: "GET", url: `/api/files/${verified.json().fileId}`, headers: { cookie } });
     expect(image.statusCode).toBe(200);
     expect(image.rawPayload.subarray(0, 8)).toEqual(png.subarray(0, 8));
+  });
+
+  it("records a recognized student identity at upload and rejects foreign students", async () => {
+    const students = built.store.loadState().students as Array<{ id: string; schoolId: string }>;
+    const student = students.find((item) => item.schoolId === schoolId)!;
+    const data = payload(png);
+    const post = (extra: Record<string, string>) => built.app.inject({
+      method: "POST",
+      url: `/api/scanner/pages?${new URLSearchParams({ schoolId, sheetId, sheetType: "paper", qrPayload: qr, ...extra })}`,
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType },
+      payload: data.body,
+    });
+    const matched = await post({ studentId: student.id });
+    expect(matched.statusCode).toBe(200);
+    expect(matched.json()).toMatchObject({ studentId: student.id, status: "assigned", verified: true });
+    const foreign = await post({ studentId: "missing-student" });
+    expect(foreign.statusCode).toBe(400);
+    expect(foreign.json().error).toContain("学生不属于当前学校");
   });
 
   it("audits manual QR verification and derives students' current class", async () => {
