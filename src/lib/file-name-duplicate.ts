@@ -8,13 +8,30 @@ export interface FileNameCandidate {
   updatedAt?: string;
 }
 
+export interface IncomingFile {
+  fileName: string;
+  fileSize?: number;
+}
+
 export interface FileNameDuplicateMatch<T extends FileNameCandidate = FileNameCandidate> {
   candidate: T;
   similarity: number;
+  nameSimilarity: number;
+  sizeSimilarity?: number;
 }
 
+export interface FileNameDifferenceParts {
+  prefix: string;
+  changed: string;
+  suffix: string;
+  missing: string;
+}
+
+const FILE_NAME_WEIGHT = 0.7;
+const FILE_SIZE_WEIGHT = 0.3;
+
 function withoutExtension(value: string): string {
-  return value.replace(/\.[^.\\/]+$/, "");
+  return value.replace(/\.[^./\\]+$/, "");
 }
 
 export function normalizeFileName(value: string): string {
@@ -67,20 +84,85 @@ export function fileNameSimilarity(leftName: string, rightName: string): number 
   return Math.max(containment, diceCoefficient(left, right));
 }
 
+export function fileSizeSimilarity(leftSize?: number, rightSize?: number): number | undefined {
+  if (leftSize === undefined || rightSize === undefined || leftSize < 0 || rightSize < 0) {
+    return undefined;
+  }
+  if (leftSize === rightSize) return 1;
+  if (leftSize === 0 || rightSize === 0) return 0;
+  return Math.min(leftSize, rightSize) / Math.max(leftSize, rightSize);
+}
+
+export function combinedFileSimilarity(nameSimilarity: number, sizeSimilarity?: number): number {
+  if (sizeSimilarity === undefined) return nameSimilarity;
+  return FILE_NAME_WEIGHT * nameSimilarity + FILE_SIZE_WEIGHT * sizeSimilarity;
+}
+
+export function sortFileDuplicateMatches<T extends FileNameCandidate>(
+  matches: FileNameDuplicateMatch<T>[],
+): FileNameDuplicateMatch<T>[] {
+  return [...matches].sort((left, right) =>
+    right.similarity - left.similarity
+    || right.nameSimilarity - left.nameSimilarity
+    || left.candidate.id.localeCompare(right.candidate.id),
+  );
+}
+
+function toIncomingFile(incoming: IncomingFile | string): IncomingFile {
+  return typeof incoming === "string" ? { fileName: incoming } : incoming;
+}
+
 export function findFileNameDuplicates<T extends FileNameCandidate>(
-  incomingFileName: string,
+  incomingInput: IncomingFile | string,
   candidates: T[],
   threshold = 0.72,
 ): FileNameDuplicateMatch<T>[] {
-  return candidates
+  const incoming = toIncomingFile(incomingInput);
+  const matches = candidates
     .map((candidate) => {
       const names = [candidate.fileName, candidate.title].filter((value): value is string => Boolean(value));
-      const similarity = names.reduce(
-        (best, name) => Math.max(best, fileNameSimilarity(incomingFileName, name)),
+      const nameSimilarity = names.reduce(
+        (best, name) => Math.max(best, fileNameSimilarity(incoming.fileName, name)),
         0,
       );
-      return { candidate, similarity };
+      const sizeSimilarity = fileSizeSimilarity(incoming.fileSize, candidate.fileSize);
+      return {
+        candidate,
+        nameSimilarity,
+        sizeSimilarity,
+        similarity: combinedFileSimilarity(nameSimilarity, sizeSimilarity),
+      };
     })
-    .filter((match) => match.similarity >= threshold)
-    .sort((left, right) => right.similarity - left.similarity);
+    // 名称相似、或综合文件名与大小后够相似都列为候选；两个维度都参与打分。
+    .filter((match) => match.similarity >= threshold || match.nameSimilarity >= threshold);
+  return sortFileDuplicateMatches(matches);
+}
+
+export function fileNameDifferenceParts(value: string, peer: string): FileNameDifferenceParts {
+  const chars = Array.from(value);
+  const peerChars = Array.from(peer);
+  let prefixLength = 0;
+  while (
+    prefixLength < chars.length
+    && prefixLength < peerChars.length
+    && chars[prefixLength] === peerChars[prefixLength]
+  ) {
+    prefixLength += 1;
+  }
+
+  let suffixLength = 0;
+  while (
+    suffixLength < chars.length - prefixLength
+    && suffixLength < peerChars.length - prefixLength
+    && chars[chars.length - suffixLength - 1] === peerChars[peerChars.length - suffixLength - 1]
+  ) {
+    suffixLength += 1;
+  }
+
+  return {
+    prefix: chars.slice(0, prefixLength).join(""),
+    changed: chars.slice(prefixLength, chars.length - suffixLength).join(""),
+    suffix: chars.slice(chars.length - suffixLength).join(""),
+    missing: peerChars.slice(prefixLength, peerChars.length - suffixLength).join(""),
+  };
 }

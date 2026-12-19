@@ -557,7 +557,10 @@ export function UploadPage() {
           id: item.id,
           file: item.file,
           title: item.title,
-          matches: findFileNameDuplicates(item.file.name, candidates),
+          matches: findFileNameDuplicates(
+            { fileName: item.file.name, fileSize: item.file.size },
+            candidates,
+          ),
         }))
         .filter((conflict) => conflict.matches.length > 0);
 
