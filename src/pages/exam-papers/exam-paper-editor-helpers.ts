@@ -5,6 +5,7 @@ export interface QuestionProgress {
   targetCount: number;
   scoredCount: number;
   correctRate: number | null;
+  pending?: boolean;
 }
 
 export function buildQuestionProgress(

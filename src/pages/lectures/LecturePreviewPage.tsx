@@ -26,7 +26,8 @@ import { ClassAudiencePicker } from "@/components/editor/ClassAudiencePicker";
 import { StudentAnswerStatusControl } from "@/components/editor/StudentAnswerStatusControl";
 import { QuestionRemarkControl } from "@/components/editor/QuestionRemarkControl";
 import { DocumentQuestionBatchActions } from "@/components/editor/DocumentQuestionBatchActions";
-import { DocumentQuestionCompletionBatch } from "@/components/editor/DocumentQuestionCompletionBatch";
+import { DocumentQuestionCompletionBatch, type DocumentQuestionCompletionResult, type DocumentQuestionCompletionMode } from "@/components/editor/DocumentQuestionCompletionBatch";
+import { nextExcludedPendingQuestionIds } from "@/lib/document-question-completion";
 import {
   PreviewSidebarControls,
   type PreviewSidebarVisibility,
@@ -405,8 +406,26 @@ export default function LecturePreviewPage() {
     setMetadataQuestion(question);
   };
 
-  const refreshCompletionRecords = async () => {
+  const refreshCompletionRecords = async (
+    result?: DocumentQuestionCompletionResult,
+    selectedQuestionIds?: string[],
+    mode?: DocumentQuestionCompletionMode,
+  ) => {
     if (!lecture) return;
+    if (selectedQuestionIds && mode) {
+      const availableQuestionIds = previewRows
+        .filter((row) => row.section.type === "question" && row.section.questionId)
+        .map((row) => row.section.questionId!);
+      setLecture((previous) => previous ? {
+        ...previous,
+        excludedPendingQuestionIds: nextExcludedPendingQuestionIds(
+          previous.excludedPendingQuestionIds,
+          availableQuestionIds,
+          selectedQuestionIds,
+          mode,
+        ),
+      } : previous);
+    }
     setAnswerRecords(await analyticsService.listAnswerRecordsByLecture(lecture.id));
   };
 
@@ -672,6 +691,9 @@ export default function LecturePreviewPage() {
                       questionNumber={row.questionNumber}
                       students={students}
                       answerRecords={answerRecords}
+                      pending={row.section.questionId
+                        ? !(lecture.excludedPendingQuestionIds || []).includes(row.section.questionId)
+                        : true}
                       onUpdateStudentAnswer={updateStudentAnswer}
                       onQuestionUpdated={updateQuestionState}
                       onEditMetadata={lecture.teacherId === teacher?.id
@@ -989,6 +1011,7 @@ function LectureQuestionDetails({
   questionNumber,
   students,
   answerRecords,
+  pending = true,
   onUpdateStudentAnswer,
   onQuestionUpdated,
   onEditMetadata,
@@ -1002,6 +1025,7 @@ function LectureQuestionDetails({
   questionNumber: number;
   students: Student[];
   answerRecords: AnswerRecord[];
+  pending?: boolean;
   onUpdateStudentAnswer: (studentId: string, questionId: string, score: AnswerScore | null) => Promise<void>;
   onQuestionUpdated: (question: Question) => void;
   onEditMetadata?: (question: Question, tab?: QuestionCatalogTab) => void;
@@ -1072,7 +1096,7 @@ function LectureQuestionDetails({
             students={students}
             answerRecords={answerRecords}
             questionId={question.id}
-            unansweredLabel="待做"
+            unansweredLabel={pending ? "待做" : "未做"}
             onChange={onUpdateStudentAnswer}
             showAnsweredList={visibility.answeredList}
           />

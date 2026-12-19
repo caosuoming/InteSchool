@@ -50,7 +50,8 @@ import { ClassAudiencePicker } from "@/components/editor/ClassAudiencePicker";
 import { StudentAnswerStatusControl } from "@/components/editor/StudentAnswerStatusControl";
 import { QuestionRemarkControl } from "@/components/editor/QuestionRemarkControl";
 import { DocumentQuestionBatchActions } from "@/components/editor/DocumentQuestionBatchActions";
-import { DocumentQuestionCompletionBatch } from "@/components/editor/DocumentQuestionCompletionBatch";
+import { DocumentQuestionCompletionBatch, type DocumentQuestionCompletionResult, type DocumentQuestionCompletionMode } from "@/components/editor/DocumentQuestionCompletionBatch";
+import { nextExcludedPendingQuestionIds } from "@/lib/document-question-completion";
 import { QuestionAttributesModal, type QuestionCatalogTab } from "@/components/question/QuestionAttributesModal";
 import {
   PreviewSidebarControls,
@@ -341,7 +342,6 @@ export default function ExamPaperEditorPage() {
   const [layoutMode, setLayoutMode] = useState<"grouped" | "flat">("grouped");
   const [projects, setProjects] = useState<ExamPaperProject[]>([]);
   const [newProjectName, setNewProjectName] = useState("");
-  const [markingAllDone, setMarkingAllDone] = useState(false);
   const [usageImportOpen, setUsageImportOpen] = useState(false);
   const [previewSidebarVisibility, setPreviewSidebarVisibility] = useState<PreviewSidebarVisibility>(
     { properties: true, answerStatus: true, answeredList: true, basket: true },
@@ -501,13 +501,17 @@ export default function ExamPaperEditorPage() {
 
   const getQuestionProgress = useCallback((questionId: string): QuestionProgress | undefined => {
     if (audienceStudentIds.length === 0) return undefined;
-    return questionProgress[questionId] || {
+    const base = questionProgress[questionId] || {
       answeredCount: 0,
       targetCount: audienceStudentIds.length,
       scoredCount: 0,
       correctRate: null,
     };
-  }, [audienceStudentIds.length, questionProgress]);
+    return {
+      ...base,
+      pending: !(paper?.excludedPendingQuestionIds || []).includes(questionId),
+    };
+  }, [audienceStudentIds.length, questionProgress, paper?.excludedPendingQuestionIds]);
 
   const openAddQuestion = useCallback((target: AddTarget = null) => {
     if (isEditingLocked) return;
@@ -1692,58 +1696,6 @@ export default function ExamPaperEditorPage() {
     toast.success("已按难度从易到难排序");
   };
 
-  const handleMarkAllDone = async () => {
-    if (!paper) return;
-    if (audienceStudentIds.length === 0) {
-      toast.warning("请先添加使用班级");
-      return;
-    }
-    const questionIds = Array.from(new Set(paperQuestions.map(getCompletionQuestionId)));
-    if (questionIds.length === 0) {
-      toast.warning("试卷中暂无题目");
-      return;
-    }
-
-    setMarkingAllDone(true);
-    try {
-      const existingRecords = await analyticsService.listAnswerRecordsByStudents(audienceStudentIds);
-      const existingKeys = new Set(
-        existingRecords
-          .filter((record) => record.lectureId === paper.id)
-          .map((record) => `${record.studentId}:${record.questionId}`),
-      );
-      const pendingRecords = audienceStudentIds.flatMap((studentId) =>
-        questionIds
-          .filter((questionId) => !existingKeys.has(`${studentId}:${questionId}`))
-          .map((questionId) => ({
-            studentId,
-            questionId,
-            lectureId: paper.id,
-            score: "done" as const,
-            source: "manual" as const,
-          })),
-      );
-      if (pendingRecords.length > 0) {
-        await analyticsService.batchSaveAnswerRecords(pendingRecords);
-        setIsUsedDocument(true);
-      }
-      const refreshedRecords = (await analyticsService.listAnswerRecordsByStudents(audienceStudentIds, dateRange))
-        .filter((record) => record.lectureId === paper.id);
-      setAnswerRecords(refreshedRecords);
-      setAnsweredQuestionIds(new Set(refreshedRecords.map((record) => record.questionId)));
-      setQuestionProgress(buildQuestionProgress(refreshedRecords, audienceStudentIds));
-      toast.success(
-        pendingRecords.length > 0
-          ? `已补充 ${pendingRecords.length} 条完成记录，已有得分保持不变`
-          : "所选学生均已存在完成或得分记录",
-      );
-    } catch (error) {
-      toast.error("批量标注失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setMarkingAllDone(false);
-    }
-  };
-
   const handleImportUsage = async (items: UsageImportItem[], metadataUpdates: UsageMetadataUpdate[]) => {
     if (!paper || paper.teacherId !== teacher?.id || prepTaskId) throw new Error("无权导入此试卷的数据");
     const result = await examPaperService.importUsageData(paper.id, items, metadataUpdates);
@@ -1757,13 +1709,30 @@ export default function ExamPaperEditorPage() {
     toast.success(`已导入 ${result.studentCount} 名学生的 ${result.imported} 条答题记录`);
   };
 
-  const refreshCompletionRecords = async () => {
+  const refreshCompletionRecords = async (
+    result?: DocumentQuestionCompletionResult,
+    selectedQuestionIds?: string[],
+    mode?: DocumentQuestionCompletionMode,
+  ) => {
     if (!paper) return;
+    if (selectedQuestionIds && mode) {
+      const availableQuestionIds = numberedBatchQuestions.map((question) => question.id);
+      setPaper((previous) => previous ? {
+        ...previous,
+        excludedPendingQuestionIds: nextExcludedPendingQuestionIds(
+          previous.excludedPendingQuestionIds,
+          availableQuestionIds,
+          selectedQuestionIds,
+          mode,
+        ),
+      } : previous);
+    }
     const refreshedRecords = (await analyticsService.listAnswerRecordsByStudents(audienceStudentIds, dateRange))
       .filter((record) => record.lectureId === paper.id);
     setAnswerRecords(refreshedRecords);
     setAnsweredQuestionIds(new Set(refreshedRecords.map((record) => record.questionId)));
     setQuestionProgress(buildQuestionProgress(refreshedRecords, audienceStudentIds));
+    if (result?.created) setIsUsedDocument(true);
   };
 
   const handleUpdateStudentAnswer = async (
@@ -3176,19 +3145,15 @@ export default function ExamPaperEditorPage() {
                   {timeRangeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               )}
-              <Button
-                variant="gold"
-                size="sm"
-                className="w-full"
-                onClick={handleMarkAllDone}
-                loading={markingAllDone}
-                disabled={audienceStudentIds.length === 0 || paperQuestions.length === 0}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                一键标注学生已做
-              </Button>
+              <DocumentQuestionCompletionBatch
+                documentId={paper?.id || id || ""}
+                questions={numberedBatchQuestions}
+                disabled={!paper || audienceStudentIds.length === 0 || paperQuestions.length === 0}
+                buttonClassName="w-full justify-start"
+                onApplied={refreshCompletionRecords}
+              />
               <div className="text-[11px] text-ink-400 leading-relaxed">
-                批量标注仅记录“已做”，不计入正确率；之后可在题库或讲义中补录得分情况。
+                批量操作仅更新所选题目与使用对象的完成状态，不计入正确率；之后可在题库或讲义中补录得分情况。
               </div>
             </Card>
 
@@ -4124,7 +4089,7 @@ function PreviewQuestionDetails({
                 students={students}
                 answerRecords={answerRecords}
                 questionId={completionQuestionId}
-                unansweredLabel="待做"
+                unansweredLabel={progress?.pending === false ? "未做" : "待做"}
                 onChange={onUpdateStudentAnswer}
                 showAnsweredList={visibility.answeredList}
               />
@@ -4281,7 +4246,7 @@ function QuestionProgressBadge({ progress }: { progress?: QuestionProgress }) {
   if (progress.answeredCount === 0) {
     return (
       <span className="rounded bg-ink-100 px-1.5 py-0.5 text-[10px] text-ink-500">
-        使用对象待做
+        {progress.pending === false ? "使用对象未做" : "使用对象待做"}
       </span>
     );
   }

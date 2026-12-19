@@ -576,6 +576,39 @@ describe("ExamPaperEditorPage preview", () => {
       .toHaveBeenCalledWith(paper.id, [], "done"));
   });
 
+  it("applies undone to checked question numbers without touching saved scores", async () => {
+    mocks.getPaper.mockResolvedValue({ ...paper, classIds: ["class-1"] });
+    mocks.listStudentsByClass.mockResolvedValue([{
+      id: "student-1", classId: "class-1", status: "active", name: "测试学生",
+    }]);
+    renderPage();
+    await screen.findByTestId("exam-paper-preview");
+    const button = screen.getByRole("button", { name: "全部设为已做" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("radio", { name: "全部设为未做" }));
+    expect(screen.getByText(/“未做”将清除这些题目/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认设为未做（1 题）" }));
+    await waitFor(() => expect(mocks.batchSetDocumentQuestionStatus)
+      .toHaveBeenCalledWith(paper.id, [question.id], "undone"));
+  });
+
+  it("applies undone to checked question numbers from edit mode", async () => {
+    mocks.getPaper.mockResolvedValue({ ...paper, classIds: ["class-1"] });
+    mocks.listStudentsByClass.mockResolvedValue([{
+      id: "student-1", classId: "class-1", status: "active", name: "测试学生",
+    }]);
+    renderEditorPage();
+    await screen.findByLabelText("文档名");
+    const button = screen.getByRole("button", { name: "全部设为已做" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("radio", { name: "全部设为未做" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认设为未做（1 题）" }));
+    await waitFor(() => expect(mocks.batchSetDocumentQuestionStatus)
+      .toHaveBeenCalledWith(paper.id, [question.id], "undone"));
+  });
+
   it("creates an editable copy directly from preview", async () => {
     renderPage();
 

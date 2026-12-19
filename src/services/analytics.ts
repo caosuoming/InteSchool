@@ -91,7 +91,7 @@ export const analyticsService = {
   async batchSetDocumentQuestionStatus(
     documentId: string,
     selectedQuestionIds: string[],
-    mode: "done" | "pending",
+    mode: "done" | "pending" | "undone",
   ): Promise<{ created: number; cleared: number; excluded: number }> {
     return rpcCall("analytics", "batchSetDocumentQuestionStatus", [documentId, selectedQuestionIds, mode]) as any;
   },

@@ -324,6 +324,36 @@ describe("document question completion batch", () => {
     });
   });
 
+  it("clears done marks and removes pending assignment for selected undone questions", async () => {
+    const appState = state();
+    await runWithState(appState, async () => {
+      await analyticsService.batchSetDocumentQuestionStatus("lecture-school", ["q-school", "q-shared"], "done");
+      const scored = (appState.answerRecords as AnswerRecord[] || []).find((record) => record.questionId === "q-shared")!;
+      scored.score = "correct";
+      scored.isCorrect = true;
+
+      const result = await analyticsService.batchSetDocumentQuestionStatus("lecture-school", ["q-school", "q-shared"], "undone");
+      expect(result).toEqual({ created: 0, cleared: 1, excluded: 2 });
+      expect(asKeys(await analyticsService.listPendingQuestionAssignments(["student-school"])))
+        .toEqual([]);
+      expect((appState.lectures as Lecture[])[0].excludedPendingQuestionIds)
+        .toEqual(["q-school", "q-shared"]);
+      expect((appState.answerRecords as AnswerRecord[] || []).map((record) => record.questionId))
+        .toEqual(["q-shared"]);
+    });
+  });
+
+  it("only excludes selected questions from pending when marking undone", async () => {
+    const appState = state();
+    await runWithState(appState, async () => {
+      const result = await analyticsService.batchSetDocumentQuestionStatus("lecture-school", ["q-school"], "undone");
+      expect(result).toEqual({ created: 0, cleared: 0, excluded: 1 });
+      expect((appState.lectures as Lecture[])[0].excludedPendingQuestionIds).toEqual(["q-school"]);
+      expect(asKeys(await analyticsService.listPendingQuestionAssignments(["student-school"])))
+        .toEqual(["student-school:q-shared"]);
+    });
+  });
+
   it("supports document-only exam questions and rejects foreign question IDs", async () => {
     const appState = state();
     const doc = paper("exam-unlinked", ["class-1"], [], []);
@@ -335,6 +365,10 @@ describe("document question completion batch", () => {
       expect(await analyticsService.batchSetDocumentQuestionStatus(doc.id, [`exam-item:${doc.id}:local-1`], "done"))
         .toMatchObject({ created: 1 });
       expect((appState.answerRecords as AnswerRecord[] || []).some((record) => record.questionId === `exam-item:${doc.id}:local-1`)).toBe(true);
+      const undone = await analyticsService.batchSetDocumentQuestionStatus(
+        doc.id, [`exam-item:${doc.id}:local-1`], "undone",
+      );
+      expect(undone).toEqual({ created: 0, cleared: 1, excluded: 1 });
     });
   });
 });
