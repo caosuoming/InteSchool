@@ -29,7 +29,9 @@ function hasSubquestions(stem: string, minimumCount: number): boolean {
 export function detectQuestionCategories(question: QuestionCategoryText, subject?: string): AutoQuestionCategory[] {
   const result: AutoQuestionCategory[] = [];
   if (hasMultipleSolutions(question.analysis || "")) result.push("一题多解");
-  if (hasSubquestions(question.content, subject?.trim() === "数学" ? 4 : 3)) result.push("一题多问");
+  // Math stems often enumerate statements as ①②③④ inside a single choice
+  // question, so multi-part detection is disabled for math documents.
+  if (subject?.trim() !== "数学" && hasSubquestions(question.content, 3)) result.push("一题多问");
   return result;
 }
 

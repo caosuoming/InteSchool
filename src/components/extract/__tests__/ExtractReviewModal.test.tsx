@@ -343,7 +343,7 @@ describe("ExtractReviewModal", () => {
   });
 
   it.each(["lecture", "examPaper"] as const)(
-    "requires at least four math subquestions when extracting a %s",
+    "does not auto-check 一题多问 for math documents when extracting a %s",
     async (resourceType) => {
       mocks.authState.teacher.subject = "数学";
       const user = userEvent.setup();
@@ -373,12 +373,14 @@ describe("ExtractReviewModal", () => {
       );
 
       expect(screen.getByRole("checkbox", { name: "第1题：一题多问" })).not.toBeChecked();
-      expect(screen.getByRole("checkbox", { name: "第2题：一题多问" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "第2题：一题多问" })).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "第1题：一题多解" })).toBeChecked();
       await user.click(screen.getByRole("button", { name: "确认入库" }));
       await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledTimes(1));
       const questions = mocks.confirmExtract.mock.calls[0][2].questions;
       expect(questions[0].categories).not.toContain("一题多问");
-      expect(questions[1].categories).toContain("一题多问");
+      expect(questions[1].categories).not.toContain("一题多问");
+      expect(questions[0].categories).toContain("一题多解");
     },
   );
 
