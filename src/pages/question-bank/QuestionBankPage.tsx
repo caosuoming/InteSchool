@@ -12,7 +12,7 @@ import {
   FileText, ExternalLink,
   Download, RefreshCw, ShoppingBasket,
   PanelLeftClose, PanelLeftOpen,
-  CheckSquare, Square, WandSparkles, Link2, Video, NotebookPen,
+  CheckSquare, Square, SquareX, WandSparkles, Link2, Video, NotebookPen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { questionService, type QuestionPage } from "@/services/question";
@@ -966,13 +966,25 @@ export default function QuestionBankPage({
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
   };
 
+  const currentPageSelectedCount = paginatedQuestions
+    .filter((question) => selectedQuestionIds?.has(question.id)).length;
   const currentPageFullySelected = paginatedQuestions.length > 0
-    && paginatedQuestions.every((question) => selectedQuestionIds?.has(question.id));
+    && currentPageSelectedCount === paginatedQuestions.length;
+  const currentPageHasSelection = currentPageSelectedCount > 0;
 
   const handleSelectCurrentPage = () => {
     if (!onToggleSelection) return;
     paginatedQuestions.forEach((question) => {
       if (!selectedQuestionIds?.has(question.id)) {
+        onToggleSelection(question);
+      }
+    });
+  };
+
+  const handleDeselectCurrentPage = () => {
+    if (!onToggleSelection) return;
+    paginatedQuestions.forEach((question) => {
+      if (selectedQuestionIds?.has(question.id)) {
         onToggleSelection(question);
       }
     });
@@ -1490,20 +1502,38 @@ export default function QuestionBankPage({
               pageSizeOptions={pageSizeOptions}
               itemLabel="题"
               navigationExtra={onToggleSelection ? (
-                <button
-                  type="button"
-                  onClick={handleSelectCurrentPage}
-                  disabled={currentPageFullySelected}
-                  className={cn(
-                    "mr-1 flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors",
-                    currentPageFullySelected
-                      ? "cursor-default text-gold-600"
-                      : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
-                  )}
-                >
-                  <CheckSquare className="h-3.5 w-3.5" />
-                  本页全选
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSelectCurrentPage}
+                    disabled={currentPageFullySelected}
+                    className={cn(
+                      "mr-1 flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors",
+                      currentPageFullySelected
+                        ? "cursor-default text-gold-600"
+                        : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+                    )}
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    本页
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeselectCurrentPage}
+                    disabled={!currentPageHasSelection}
+                    aria-label="本页全部取消选中"
+                    title="本页全部取消选中"
+                    className={cn(
+                      "mr-1 flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors",
+                      !currentPageHasSelection
+                        ? "cursor-default text-ink-300"
+                        : "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+                    )}
+                  >
+                    <SquareX className="h-3.5 w-3.5" />
+                    本页
+                  </button>
+                </>
               ) : undefined}
               onPageChange={handlePageChange}
               onPageSizeChange={(size) => {
