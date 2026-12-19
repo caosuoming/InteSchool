@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -1111,8 +1110,7 @@ export function PresentationMode({
     teacherId: "", schoolId: "", subject: "", title: "空白结构板书",
     rootNodeId: "", nodes: [], edges: [], createdAt: "", updatedAt: "",
   });
-  const [structureViews, setStructureViews] = useState<Record<string, { pages: number; offset: number }>>({});
-  const structureViewportRef = useRef<HTMLDivElement>(null);
+  const [structurePans, setStructurePans] = useState<Record<string, { x: number; y: number }>>({});
   const [freeNodeStrokes, setFreeNodeStrokes] = useState<Record<string, DrawingStroke[]>>({});
   const [linkedBoardLoading, setLinkedBoardLoading] = useState(false);
   const [savingBoardId, setSavingBoardId] = useState<string | null>(null);
@@ -1184,21 +1182,10 @@ export function PresentationMode({
   const availableStructureBoards = linkedBoards.length ? linkedBoards : [defaultBoard];
   const activeStructureBoard = linkedBoardIndex === null ? undefined : availableStructureBoards[linkedBoardIndex];
   const structureBoardId = activeStructureBoard?.id;
-  const structureView = (structureBoardId && structureViews[structureBoardId]) || { pages: 2, offset: 0 };
-  useLayoutEffect(() => {
-    const viewport = structureViewportRef.current;
-    if (!structureBoardId || !viewport?.clientHeight) return;
-    const top = structureView.offset * viewport.clientHeight;
-    if (Math.abs(viewport.scrollTop - top) > 1) viewport.scrollTop = top;
-  }, [structureBoardId, structureView.offset, structureView.pages]);
-
-  const updateStructureView = (offset: number) => {
+  const structurePan = (structureBoardId && structurePans[structureBoardId]) || { x: 0, y: 0 };
+  const setStructurePan = (pan: { x: number; y: number }) => {
     if (!structureBoardId) return;
-    setStructureViews((current) => {
-      const pages = Math.max(current[structureBoardId]?.pages || 2, Math.ceil(offset + 1.5));
-      if (current[structureBoardId]?.pages === pages && current[structureBoardId]?.offset === offset) return current;
-      return { ...current, [structureBoardId]: { pages, offset } };
-    });
+    setStructurePans((current) => ({ ...current, [structureBoardId]: pan }));
   };
   const annotationStateKey = activeStructureBoard ? `structure:${activeStructureBoard.id}` : currentSlideStateKey;
   const currentAnnotationStrokes = annotationStrokesBySlide[annotationStateKey] || [];
@@ -2009,8 +1996,8 @@ export function PresentationMode({
     setLinkedBoardIndex(null);
   };
 
-  const renderMainWriting = (className: string, verticalOffset = 0) => (
-    <WritableCanvas key={annotationStateKey} tool={tool} preset={selectedDrawingPreset} verticalOffset={verticalOffset}
+  const renderMainWriting = (className: string) => (
+    <WritableCanvas key={annotationStateKey} tool={tool} preset={selectedDrawingPreset}
       eraserWidth={eraserWidth} clearToken={mainClearToken} strokes={currentAnnotationStrokes}
       onStrokesChange={(strokes) => setAnnotationStrokesBySlide((current) => ({
         ...current, [annotationStateKey]: strokes,
@@ -2885,44 +2872,26 @@ export function PresentationMode({
 
         {activeStructureBoard && (
           <div className="absolute inset-0 z-[15]" data-testid="linked-board-page">
-            <div key={activeStructureBoard.id} ref={structureViewportRef}
-              className="absolute inset-0 overflow-y-auto overscroll-contain"
-              data-testid="structure-board-viewport"
-              onScroll={(event) => {
-                const viewport = event.currentTarget;
-                if (viewport.clientHeight) updateStructureView(viewport.scrollTop / viewport.clientHeight);
-              }}>
-              <div className="relative" style={{ height: `${structureView.pages * 100}%` }}>
-                <BoardCanvas board={activeStructureBoard} classroom selectionMode={tool === "select"}
-                  verticalPages={structureView.pages}
-                  onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
-                  renderBackgroundWriting={() => <div className="pointer-events-none absolute inset-x-0 z-[15]"
-                    style={{ top: `${structureView.offset / structureView.pages * 100}%`, height: `${100 / structureView.pages}%` }}>
-                    {renderMainWriting("z-[15]", structureView.offset)}
-                  </div>}
-                  renderFreeWriting={(node) => {
-                    const key = `${activeStructureBoard.id}:${node.id}`;
-                    return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
-                      clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
-                      coordinateWidth={FREE_NODE_MAX_WIDTH} coordinateHeight={FREE_NODE_MAX_HEIGHT}
-                      horizontalOffset={-(node.freeContentOffsetX || 0) / FREE_NODE_MAX_WIDTH}
-                      verticalOffset={-(node.freeContentOffsetY || 0) / FREE_NODE_MAX_HEIGHT}
-                      onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
-                  }} />
-              </div>
+            <div key={activeStructureBoard.id} className="absolute inset-0 overflow-hidden"
+              data-testid="structure-board-viewport">
+              <BoardCanvas board={activeStructureBoard} classroom selectionMode={tool === "select"}
+                coordinateGrid pan={structurePan} onPanChange={setStructurePan}
+                onChange={changeLinkedBoard} onOpenFreeQuestion={openFreeQuestion} className="rounded-none"
+                renderBackgroundWriting={() => <div className="pointer-events-none absolute inset-0 z-[15]">
+                  {renderMainWriting("z-[15]")}
+                </div>}
+                renderFreeWriting={(node) => {
+                  const key = `${activeStructureBoard.id}:${node.id}`;
+                  return <WritableCanvas tool={tool} preset={selectedDrawingPreset} eraserWidth={eraserWidth}
+                    clearToken={0} strokes={freeNodeStrokes[key] || []} ariaLabel={`自由节点书写 ${node.label}`}
+                    coordinateWidth={FREE_NODE_MAX_WIDTH} coordinateHeight={FREE_NODE_MAX_HEIGHT}
+                    horizontalOffset={-(node.freeContentOffsetX || 0) / FREE_NODE_MAX_WIDTH}
+                    verticalOffset={-(node.freeContentOffsetY || 0) / FREE_NODE_MAX_HEIGHT}
+                    onStrokesChange={(strokes) => setFreeNodeStrokes((current) => ({ ...current, [key]: strokes }))} />;
+                }} />
             </div>
-            <div className="absolute bottom-[4.25rem] left-16 z-30 flex flex-wrap gap-1">
-              <button type="button" onClick={() => {
-                const next = addFreeBoardNode(activeStructureBoard);
-                const node = next.nodes.at(-1);
-                if (node) changeLinkedBoard({ ...next, nodes: next.nodes.map((item) => item.id === node.id
-                  ? { ...item, y: item.y + structureView.offset * 100 } : item) });
-              }} className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">添加自由节点</button>
-              <button type="button" onClick={() => updateStructureView(structureView.offset + 1)}
-                className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">向下延展</button>
-              {structureView.offset > 0 && <button type="button" onClick={() => updateStructureView(Math.max(0, structureView.offset - 1))}
-                className="rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">向上返回</button>}
-            </div>
+            <button type="button" onClick={() => changeLinkedBoard(addFreeBoardNode(activeStructureBoard))}
+              className="absolute bottom-3 left-[13rem] z-30 rounded border border-ink-200 bg-paper px-3 py-2 text-sm shadow-sm">添加自由节点</button>
           </div>
         )}
 
