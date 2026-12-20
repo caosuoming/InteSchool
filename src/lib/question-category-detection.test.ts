@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { detectQuestionCategories, questionCategories } from "./question-category-detection";
+import {
+  AUTO_QUESTION_CATEGORIES,
+  REVIEW_QUESTION_CATEGORIES,
+  detectQuestionCategories,
+  filterReviewQuestionCategories,
+  questionCategories,
+} from "./question-category-detection";
 
 describe("detectQuestionCategories", () => {
   it.each(["法一：先分类讨论", "法二：使用反证法", "方法一 求导", "解法一：构造函数", "思路一：先换元", "方法 1：作辅助线", "【详解】（1）解法一：先研究单调性"])(
@@ -51,6 +57,14 @@ describe("detectQuestionCategories", () => {
   it("does not confuse two parts, duplicate indices or method mentions with a detection", () => {
     expect(detectQuestionCategories({ content: "（1）求值；（1）说明；（2）化简", analysis: "介绍两种常见方法。" })).toEqual([]);
     expect(detectQuestionCategories({ content: "只有一问", analysis: "算法一览" })).toEqual([]);
+  });
+
+  it("keeps 一题多问 out of the review page while keeping it as a legacy category", () => {
+    expect(REVIEW_QUESTION_CATEGORIES).toEqual(["一题多解"]);
+    expect(AUTO_QUESTION_CATEGORIES).toContain("一题多问");
+    expect(filterReviewQuestionCategories(["一题多问", "一题多解", "自定义题类"]))
+      .toEqual(["一题多解", "自定义题类"]);
+    expect(filterReviewQuestionCategories()).toEqual([]);
   });
 
   it("combines legacy and additive categories without duplicates", () => {

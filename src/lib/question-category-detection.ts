@@ -1,6 +1,19 @@
 export const AUTO_QUESTION_CATEGORIES = ["一题多解", "一题多问"] as const;
 export type AutoQuestionCategory = (typeof AUTO_QUESTION_CATEGORIES)[number];
 
+/** 文档拆解审阅页不再提供的题类：题库筛选元数据仍保留，用于兼容历史题目。 */
+const HIDDEN_REVIEW_CATEGORIES: readonly AutoQuestionCategory[] = ["一题多问"];
+
+/** 文档拆解审阅页展示并允许自动添加的题类。 */
+export const REVIEW_QUESTION_CATEGORIES: readonly AutoQuestionCategory[] = AUTO_QUESTION_CATEGORIES
+  .filter((category) => !HIDDEN_REVIEW_CATEGORIES.includes(category));
+
+export function filterReviewQuestionCategories(categories: string[] = []): string[] {
+  return categories.filter(
+    (category) => !(HIDDEN_REVIEW_CATEGORIES as readonly string[]).includes(category),
+  );
+}
+
 interface QuestionCategoryText {
   content: string;
   analysis?: string;

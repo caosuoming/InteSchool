@@ -330,20 +330,57 @@ describe("ExtractReviewModal", () => {
       />,
     );
     const multiSolution = screen.getByRole("checkbox", { name: "第1题：一题多解" });
-    const multiPart = screen.getByRole("checkbox", { name: "第1题：一题多问" });
     expect(multiSolution).toBeChecked();
-    expect(multiPart).toBeChecked();
-    expect(screen.getAllByText("自动识别")).toHaveLength(2);
-    await user.click(multiPart);
-    expect(multiPart).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "第1题：一题多问" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("自动识别")).toHaveLength(1);
+    await user.click(multiSolution);
+    expect(multiSolution).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: /确认入库/ }));
     await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledTimes(1));
-    expect(mocks.confirmExtract.mock.calls[0][2].questions[0].categories).toEqual(["一题多解"]);
+    expect(mocks.confirmExtract.mock.calls[0][2].questions[0].categories).toEqual([]);
     expect(mocks.confirmExtract.mock.calls[0][10]).toBe("practice");
   });
 
+  it("removes 一题多问 from the review page and from saved categories", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExtractReviewModal
+        open
+        onClose={vi.fn()}
+        resourceId="lecture-1"
+        resourceType="lecture"
+        resourceTitle="测试讲义"
+        chapterIds={[]}
+        knowledgePointIds={[]}
+        grade="高一"
+        schoolYear="2026-2027"
+        semester="上学期"
+        initialBlocks={[{
+          id: "block-question",
+          type: "question",
+          content: "（1）计算（2）证明（3）讨论",
+          order: 0,
+          status: "new",
+          questionType: "essay",
+          categories: ["一题多问", "自定义题类"],
+          answer: "答案略",
+          analysis: "方法一：代入计算。方法二：构造辅助线。",
+          difficulty: 3,
+        }]}
+      />,
+    );
+
+    expect(screen.queryByRole("checkbox", { name: /一题多问/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "第1题：一题多解" })).toBeChecked();
+    expect(screen.getByText("自动识别题类 · 请复核")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledTimes(1));
+    expect(mocks.confirmExtract.mock.calls[0][2].questions[0].categories)
+      .toEqual(["自定义题类", "一题多解"]);
+  });
+
   it.each(["lecture", "examPaper"] as const)(
-    "does not auto-check 一题多问 for math documents when extracting a %s",
+    "does not offer or auto-check 一题多问 when extracting a %s",
     async (resourceType) => {
       mocks.authState.teacher.subject = "数学";
       const user = userEvent.setup();
@@ -372,8 +409,7 @@ describe("ExtractReviewModal", () => {
         />,
       );
 
-      expect(screen.getByRole("checkbox", { name: "第1题：一题多问" })).not.toBeChecked();
-      expect(screen.getByRole("checkbox", { name: "第2题：一题多问" })).not.toBeChecked();
+      expect(screen.queryByRole("checkbox", { name: /一题多问/ })).not.toBeInTheDocument();
       expect(screen.getByRole("checkbox", { name: "第1题：一题多解" })).toBeChecked();
       await user.click(screen.getByRole("button", { name: "确认入库" }));
       await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledTimes(1));
@@ -659,15 +695,19 @@ describe("ExtractReviewModal", () => {
   it.each([
     {
       target: "content",
-      expected: { stem: "原题干\n\n补充内容", analysis: "已有解析", summary: "已有总结" },
+      expected: { stem: "原题干\n\n补充内容", answer: "A", analysis: "已有解析", summary: "已有总结" },
+    },
+    {
+      target: "answer",
+      expected: { stem: "原题干", answer: "A\n\n补充内容", analysis: "已有解析", summary: "已有总结" },
     },
     {
       target: "analysis",
-      expected: { stem: "原题干", analysis: "已有解析\n\n补充内容", summary: "已有总结" },
+      expected: { stem: "原题干", answer: "A", analysis: "已有解析\n\n补充内容", summary: "已有总结" },
     },
     {
       target: "summary",
-      expected: { stem: "原题干", analysis: "已有解析", summary: "已有总结\n\n补充内容" },
+      expected: { stem: "原题干", answer: "A", analysis: "已有解析", summary: "已有总结\n\n补充内容" },
     },
   ])("merges a block into the previous question's $target field", async ({ target, expected }) => {
     const user = userEvent.setup();
@@ -708,6 +748,8 @@ describe("ExtractReviewModal", () => {
 
     const targetSelect = screen.getByRole("combobox", { name: "第2块合并到上一题的部分" });
     expect(targetSelect).toHaveValue("content");
+    expect(Array.from((targetSelect as HTMLSelectElement).options).map((option) => option.textContent))
+      .toEqual(["题干", "答案", "解析", "总结"]);
     if (target !== "content") await user.selectOptions(targetSelect, target);
     await user.click(screen.getAllByRole("button", { name: "与上一块合并" })[1]);
 
