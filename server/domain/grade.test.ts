@@ -379,7 +379,7 @@ describe("grade service", () => {
     (appState.students as any[])[0].status = "graduated";
     await runWithState(appState, async () => {
       expect(await gradeService.listCohorts("school-1")).toEqual([
-        expect.objectContaining({ key: "grad-2026", label: "2026届高三（已毕业）", studentCount: 1 }),
+        expect.objectContaining({ key: "grad-2026", label: "2026届高三（已毕业）", studentCount: 1, graduated: true }),
       ]);
       const context = await gradeService.getImportContext("school-1", "grad-2026");
       expect(context.students.map((item) => item.id)).toEqual(["student-1"]);
@@ -411,7 +411,7 @@ describe("grade service", () => {
     await runWithState(appState, async () => {
       const cohorts = await gradeService.listCohorts("school-1");
       expect(cohorts).toEqual([
-        expect.objectContaining({ key: "grad-2026", label: "2026届高三", studentCount: 1 }),
+        expect.objectContaining({ key: "grad-2026", label: "2026届高三", studentCount: 1, graduated: false }),
       ]);
 
       const context = await gradeService.getImportContext("school-1", "grad-2026");

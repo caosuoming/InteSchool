@@ -756,6 +756,8 @@ export interface GradeCohort {
   gradYear?: number;
   classIds: string[];
   studentCount: number;
+  /** 该届所有班级均已毕业；已毕业年级仍可展开选择并查看历史成绩统计。 */
+  graduated?: boolean;
 }
 
 // ============ 考场安排 ============

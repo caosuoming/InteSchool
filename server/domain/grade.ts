@@ -178,13 +178,15 @@ function buildCohorts(schoolId: string): GradeCohort[] {
       const classIds = sorted.map((item) => item.id);
       const classIdSet = new Set(classIds);
       const archivedClassIds = new Set(sorted.filter((item) => item.status === "graduated").map((item) => item.id));
+      const graduated = sorted.every((item) => item.status === "graduated");
       return {
         key,
-        label: (first.gradYear ? `${first.gradYear}届${first.grade}` : first.grade) + (sorted.every((item) => item.status === "graduated") ? "（已毕业）" : ""),
+        label: (first.gradYear ? `${first.gradYear}届${first.grade}` : first.grade) + (graduated ? "（已毕业）" : ""),
         grade: first.grade,
         gradYear: first.gradYear,
         classIds,
         studentCount: students.filter((student) => classIdSet.has(student.classId) && (student.status === "active" || archivedClassIds.has(student.classId))).length,
+        graduated,
       } satisfies GradeCohort;
     })
     .sort((left, right) => {

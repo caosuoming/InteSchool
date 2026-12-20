@@ -3,10 +3,13 @@ import { Link, useSearchParams } from "react-router";
 import {
   ArrowRight,
   CalendarRange,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   ClipboardList,
   Copy,
   FileSpreadsheet,
+  GraduationCap,
   MapPinned,
   RotateCcw,
   Save,
@@ -73,6 +76,12 @@ import {
 export type MyExamsSection = "rooms" | "invigilation" | "grades" | "schedule";
 
 const DEFAULT_COHORT_SUBJECTS = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理"];
+
+/** 兼容旧缓存：后端始终返回 graduated，旧数据可按标签后缀回退识别。 */
+function isGraduatedCohort(cohort: GradeCohort): boolean {
+  return cohort.graduated === true
+    || (cohort.graduated === undefined && cohort.label.includes("（已毕业）"));
+}
 
 function gradeExamTimestamp(exam: GradeExam): number {
   const value = exam.examDate ? `${exam.examDate}T00:00:00` : exam.createdAt;
@@ -212,6 +221,7 @@ function GradePreprocessing({
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [showGraduatedCohorts, setShowGraduatedCohorts] = useState(false);
   const [classStatisticsOptions, setClassStatisticsOptions] = useState<GradeClassStatisticsOptions>({
     ...DEFAULT_GRADE_CLASS_STATISTICS_OPTIONS,
     comparisonExamIds: [],
@@ -289,6 +299,45 @@ function GradePreprocessing({
     () => cohorts.filter((item) => item.key !== cohortKey),
     [cohortKey, cohorts],
   );
+  const selectedCohort = useMemo(
+    () => cohorts.find((item) => item.key === cohortKey) || null,
+    [cohortKey, cohorts],
+  );
+  const activeCohorts = useMemo(
+    () => cohorts.filter((item) => !isGraduatedCohort(item)),
+    [cohorts],
+  );
+  const graduatedCohorts = useMemo(
+    () => cohorts.filter(isGraduatedCohort),
+    [cohorts],
+  );
+  useEffect(() => {
+    if (selectedCohort && isGraduatedCohort(selectedCohort)) setShowGraduatedCohorts(true);
+  }, [selectedCohort]);
+
+  const cohortOptionLabel = (item: GradeCohort) => `${item.label}（${item.studentCount} 人）`;
+  const renderCohortButton = (item: GradeCohort) => {
+    const selected = item.key === cohortKey;
+    return (
+      <button
+        key={item.key}
+        type="button"
+        aria-pressed={selected}
+        aria-label={`选择年级 ${cohortOptionLabel(item)}`}
+        onClick={() => onCohortChange(item.key)}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+          selected
+            ? "border-gold-400 bg-gold-50 text-ink-900"
+            : "border-ink-200 bg-white text-ink-600 hover:border-ink-300 hover:bg-mist",
+        )}
+      >
+        {isGraduatedCohort(item) && <GraduationCap className="h-3.5 w-3.5 text-gold-600" />}
+        {item.label}
+        <span className="text-[10px] text-ink-400">{item.studentCount} 人</span>
+      </button>
+    );
+  };
   const selectedExam = useMemo(
     () => exams.find((item) => item.id === selectedExamId) || exams[0] || null,
     [exams, selectedExamId],
@@ -641,16 +690,45 @@ function GradePreprocessing({
   return (
     <div className="grade-preprocessing space-y-4">
       <Card className="p-5">
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_auto] xl:items-end">
-          <Select
-            label="所属年级"
-            value={cohortKey}
-            onChange={(event) => onCohortChange(event.target.value)}
-            options={cohorts.map((item) => ({
-              value: item.key,
-              label: `${item.label}（${item.studentCount} 人）`,
-            }))}
-          />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)_auto] xl:items-end">
+          <div className="lg:min-w-0">
+            <div className="text-sm font-medium text-ink-700">所属年级</div>
+            <div
+              aria-label="当前所属年级"
+              className="mt-1.5 flex items-center gap-2 rounded-lg border border-gold-400 bg-gold-50 px-3 py-2 shadow-sm"
+            >
+              <span className="text-sm font-semibold text-ink-900">
+                {selectedCohort ? cohortOptionLabel(selectedCohort) : "未选择年级"}
+              </span>
+              <Badge variant={selectedCohort && isGraduatedCohort(selectedCohort) ? "amber" : "green"} className="ml-auto shrink-0">
+                {selectedCohort && isGraduatedCohort(selectedCohort) ? "已毕业" : "当前在读"}
+              </Badge>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {activeCohorts.map(renderCohortButton)}
+              {!showGraduatedCohorts && selectedCohort && isGraduatedCohort(selectedCohort)
+                && renderCohortButton(selectedCohort)}
+              {graduatedCohorts.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={showGraduatedCohorts}
+                  onClick={() => setShowGraduatedCohorts((current) => !current)}
+                >
+                  {showGraduatedCohorts
+                    ? <ChevronDown className="h-3.5 w-3.5" />
+                    : <ChevronRight className="h-3.5 w-3.5" />}
+                  已毕业年级 ({graduatedCohorts.length})
+                </Button>
+              )}
+            </div>
+            {graduatedCohorts.length > 0 && showGraduatedCohorts && (
+              <div aria-label="已毕业年级" className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md border border-dashed border-ink-200 bg-mist/40 p-2">
+                {graduatedCohorts.map(renderCohortButton)}
+                <span className="text-[11px] text-ink-400">已毕业年级仍可展开选择并查看历史成绩统计。</span>
+              </div>
+            )}
+          </div>
           {canManageExams && <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
             <Select
               label="从其他年级复制"
@@ -784,7 +862,7 @@ function GradePreprocessing({
             <>
           {selectedExam && (
             <GradeExamAdjustmentPanel
-              exam={selectedExam}
+              exam={previewExam ?? selectedExam}
               onExamUpdated={handleExamUpdated}
               onSaveStatistics={canEditSelected && !selectedExam.publication && (!selectedExam.statisticsSavedAt || useExamSettings)
                 ? saveCurrentStatistics : undefined}
@@ -940,7 +1018,9 @@ export default function MyExamsPage({ section = "rooms" }: { section?: MyExamsSe
         setCohorts(items);
         const requested = searchParams.get("cohort");
         if ((!requested || !items.some((item) => item.key === requested)) && items[0]) {
-          setSearchParams({ cohort: items[0].key }, { replace: true });
+          // 默认优先展示当前在读年级，已毕业年级折叠后仍可手动选择。
+          const preferred = items.find((item) => !isGraduatedCohort(item)) || items[0];
+          setSearchParams({ cohort: preferred.key }, { replace: true });
         }
       })
       .catch((error) => {
