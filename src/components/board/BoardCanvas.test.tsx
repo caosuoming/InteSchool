@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BoardDocument } from "@/types";
 import { addFreeBoardNode, freeNodeGeometry, adjustFreeNode } from "./board-free-node";
 import { BoardCanvas } from "./BoardCanvas";
+import { GRID_MAJOR_EVERY, GRID_MAJOR_STEP, GRID_MINOR_STEP, gridPosition, gridTicks, gridTileOrigin } from "./board-grid";
 import { focusBoardNodes } from "./board-layout";
 
 const board: BoardDocument = {
@@ -133,5 +134,101 @@ describe("board canvas focus view", () => {
     expect(screen.getByRole("button", { name: "导图节点 聚焦" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "导图节点 子节点" })).toBeInTheDocument();
     expect(result.container.querySelector("svg path[marker-end]")).toBeTruthy();
+  });
+
+  it("runs the coordinate grid behind the board content when enabled", () => {
+    const withGrid = render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
+    expect(screen.getByTestId("structure-board-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("structure-board-ticks-x")).toBeInTheDocument();
+    expect(screen.getByTestId("structure-board-ticks-y")).toBeInTheDocument();
+    expect(withGrid.container.querySelector("[data-testid=structure-board-grid]")).toBeTruthy();
+    withGrid.unmount();
+    render(<BoardCanvas board={board} readonly />);
+    expect(screen.queryByTestId("structure-board-grid")).not.toBeInTheDocument();
+  });
+
+  it("labels grid ticks on both axes and keeps them inside the panned content layer", () => {
+    const { container } = render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid pan={{ x: 0.25, y: -0.5 }} readonly />);
+    const content = screen.getByTestId("structure-board-content");
+    const ticksX = within(screen.getByTestId("structure-board-ticks-x"));
+    const ticksY = within(screen.getByTestId("structure-board-ticks-y"));
+    expect(ticksX.getAllByText("1")).toHaveLength(1);
+    expect(ticksX.getAllByText("-1")).toHaveLength(1);
+    expect(ticksY.getAllByText("1")).toHaveLength(1);
+    // 纵轴按数学惯例向上为正：数值 1 的标签位于原点上方。
+    const yLabel = screen.getByTestId("structure-board-ticks-y")
+      .querySelector<HTMLElement>('[data-grid-tick-label="y"][data-tick-value="1"]')!;
+    expect(yLabel.style.top).toBe(gridPosition(-GRID_MAJOR_STEP));
+    expect(yLabel.style.top).toContain("calc(50% - 120px)");
+    // 刻度必须在平移层内部，才能随平移一起移动。
+    expect(content.contains(screen.getByTestId("structure-board-ticks-x"))).toBe(true);
+    expect(content.contains(screen.getByTestId("structure-board-ticks-y"))).toBe(true);
+    const major = container.querySelector<HTMLElement>('[data-grid-tick="x"][data-tick-value="1"]')!;
+    expect(major.style.left).toBe(gridPosition(GRID_MAJOR_STEP));
+    const minor = container.querySelector<HTMLElement>('[data-grid-tick="x"]:not([data-tick-major])');
+    expect(minor).toBeTruthy();
+    expect(minor?.dataset.tickValue).toBeUndefined();
+    expect(major.style.height).toBe("10px");
+    expect(minor?.style.height).toBe("5px");
+    const axisX = screen.getByTestId("structure-board-axis-x");
+    expect(axisX.className).toContain("bg-ink-400/25");
+    expect(screen.getByTestId("structure-board-origin")).toHaveTextContent("O");
+  });
+
+  it("draws a thicker frame and lighter grid lines than the plain axis rules", () => {
+    render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
+    const frame = screen.getByTestId("structure-board-frame");
+    expect(frame.className).toContain("border-2");
+    expect(frame.className).not.toContain("border-ink-300/25");
+    const lines = screen.getByTestId("structure-board-grid-lines");
+    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.05)");
+    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.09)");
+    expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.12)");
+    // 网格平铺原点必须对齐坐标原点，才能在视口内看到与刻度重合的主网格线。
+    expect(lines.style.backgroundPosition).toBe(gridTileOrigin({ width: 0, height: 0 }));
+    expect(lines.style.backgroundPosition).toMatch(/^[\d.]+px [\d.]+px$/);
+  });
+
+  it("derives axis ticks from the grid spacing with majors on every fifth line", () => {
+    expect(GRID_MAJOR_EVERY).toBe(5);
+    const ticks = gridTicks(1000);
+    expect(ticks.some((tick) => tick.offset === 0)).toBe(false);
+    expect(ticks.every((tick) => tick.offset % GRID_MINOR_STEP === 0)).toBe(true);
+    const majors = ticks.filter((tick) => tick.major);
+    expect(majors.length).toBeGreaterThan(0);
+    expect(majors.every((tick) => tick.offset % GRID_MAJOR_STEP === 0)).toBe(true);
+    expect(majors.every((tick) => tick.value === tick.offset / GRID_MAJOR_STEP)).toBe(true);
+    expect(ticks.filter((tick) => !tick.major).every((tick) => tick.value === undefined)).toBe(true);
+    // 平移后只返回当前视口内的刻度：内容层右移时左侧刻度减少、右侧也移出视口。
+    const panned = gridTicks(1000, 0.5);
+    const pannedOffsets = panned.map((tick) => tick.offset);
+    const offsets = ticks.map((tick) => tick.offset);
+    expect(Math.min(...pannedOffsets)).toBeLessThan(Math.min(...offsets));
+    expect(Math.max(...pannedOffsets)).toBeLessThan(Math.max(...offsets));
+    expect(Math.min(...pannedOffsets)).toBeGreaterThanOrEqual(-1000 - GRID_MAJOR_STEP);
+    expect(Math.max(...pannedOffsets)).toBeLessThanOrEqual(GRID_MAJOR_STEP);
+    // 未测量到视口尺寸时回退到默认范围，仍能渲染刻度。
+    expect(gridTicks(0).length).toBeGreaterThan(0);
+    // 位置字符串必须是合法 calc()，负偏移不能用 `+ -`。
+    expect(gridPosition(-240)).toBe("calc(50% - 240px)");
+    expect(gridPosition(120)).toBe("calc(50% + 120px)");
+    // 未测量到视口时退回默认边长，网格原点相对内容层为 3.5 个视口边长。
+    expect(gridTileOrigin({ width: 0, height: 0 })).toBe("4200px 4200px");
+    expect(gridTileOrigin({ width: 800, height: 600 })).toBe("2800px 2100px");
+  });
+
+  it("scales the tick range with the measured viewport", () => {
+    const { container } = render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
+    const group = screen.getByRole("group", { name: board.title });
+    const rect = { x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600, toJSON: () => ({}) };
+    vi.spyOn(group, "getBoundingClientRect").mockReturnValue(rect);
+    fireEvent(window, new Event("resize"));
+    const ticksX = within(screen.getByTestId("structure-board-ticks-x"));
+    expect(ticksX.getByText("4")).toBeInTheDocument();
+    expect(ticksX.getByText("-4")).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-grid-tick="x"]').length).toBeGreaterThan(10);
+    // 测量到视口尺寸后，网格原点按实际边长计算，与内容层（700% 大小）中心一致。
+    expect(screen.getByTestId("structure-board-grid-lines").style.backgroundPosition)
+      .toBe(gridTileOrigin({ width: 1000, height: 600 }));
   });
 });
