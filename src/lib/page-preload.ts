@@ -1,6 +1,7 @@
 const navigationLoaders: Record<string, () => Promise<unknown>> = {
   dashboard: () => import("@/pages/dashboard/DashboardPage"),
   "my-resources": () => import("@/pages/resources/MyResourcesPage"),
+  "math-lab": () => import("@/pages/math-lab/MathLabPage"),
   "my-lessons": () => import("@/pages/lessons/MyLessonsPage"),
   "homework-exams": () => import("@/pages/homework-exams/HomeworkExamManagementPage"),
   "my-students": () => import("@/pages/students/MyStudentsPage"),

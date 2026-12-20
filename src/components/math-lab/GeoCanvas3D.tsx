@@ -1,0 +1,699 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Grid2x2, LocateFixed, Minus, Plus, Rotate3d } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  DEFAULT_CAMERA,
+  isEdge3D,
+  isFace3D,
+  isMeasure3D,
+  isPoint3D,
+  movePoint3,
+  panCamera,
+  polygonNormal3,
+  projectPoint3,
+  resolvePoint3,
+  rotateCamera,
+  screenToPlaneZ,
+  solidObjectValue,
+  solidPoints,
+  zoomCamera,
+  dot3,
+  normalize3,
+  type Camera3D,
+  type ProjectedPoint3,
+  type SolidDocument,
+  type Vec3,
+} from "@/lib/geometry3d";
+import { formatNumber } from "@/lib/expression";
+import { hexWithAlpha, type MathLabPalette } from "./palette";
+
+export type Tool3D =
+  | "move"
+  | "point"
+  | "edge"
+  | "face"
+  | "midpoint"
+  | "distance"
+  | "angle"
+  | "area"
+  | "volume";
+
+export interface Canvas3DClickPayload {
+  document: SolidDocument;
+  tool: Tool3D;
+  pointId: string | null;
+  objectId: string | null;
+  world: Vec3;
+}
+
+interface Canvas3DProps {
+  document: SolidDocument;
+  tool: Tool3D;
+  pendingIds: string[];
+  selectedId: string | null;
+  palette: MathLabPalette;
+  showGrid: boolean;
+  onShowGridChange: (visible: boolean) => void;
+  onPointPicked: (payload: Canvas3DClickPayload) => void;
+  onFaceComplete: (pointIds: string[]) => void;
+  onSelectObject: (id: string | null) => void;
+  onPointDrag: (document: SolidDocument, baseDocument: SolidDocument) => void;
+}
+
+interface DragState {
+  kind: "point" | "orbit" | "pan";
+  pointerId: number;
+  pointId?: string;
+  baseDocument?: SolidDocument;
+  lastX: number;
+  lastY: number;
+  startX: number;
+  startY: number;
+  moved: boolean;
+}
+
+const DEFAULT_SIZE = { width: 960, height: 560 };
+const POINT_HIT_RADIUS = 12;
+
+function hitPoint3D(
+  document: SolidDocument,
+  screenX: number,
+  screenY: number,
+  camera: Camera3D,
+  center: { x: number; y: number },
+): { id: string; projected: ProjectedPoint3; distance: number } | null {
+  let best: { id: string; projected: ProjectedPoint3; distance: number } | null = null;
+  for (const object of document.objects) {
+    if (!isPoint3D(object) || !object.visible) continue;
+    const point = resolvePoint3(document, object.id);
+    if (!point) continue;
+    const projected = projectPoint3(point, camera, center);
+    const delta = Math.hypot(projected.screenX - screenX, projected.screenY - screenY);
+    if (delta <= POINT_HIT_RADIUS && (!best || delta < best.distance)) {
+      best = { id: object.id, projected, distance: delta };
+    }
+  }
+  return best;
+}
+
+function screenPointInPolygon(x: number, y: number, polygon: { screenX: number; screenY: number }[]): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
+    const current = polygon[index];
+    const last = polygon[previous];
+    const crosses = (current.screenY > y) !== (last.screenY > y)
+      && x < ((last.screenX - current.screenX) * (y - current.screenY))
+        / (last.screenY - current.screenY || 1e-9) + current.screenX;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToScreenSegment(
+  x: number,
+  y: number,
+  from: { screenX: number; screenY: number },
+  to: { screenX: number; screenY: number },
+): number {
+  const dx = to.screenX - from.screenX;
+  const dy = to.screenY - from.screenY;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared < 1e-9) return Math.hypot(x - from.screenX, y - from.screenY);
+  const t = Math.max(0, Math.min(1, ((x - from.screenX) * dx + (y - from.screenY) * dy) / lengthSquared));
+  return Math.hypot(x - (from.screenX + dx * t), y - (from.screenY + dy * t));
+}
+
+function hitObject3D(
+  document: SolidDocument,
+  screenX: number,
+  screenY: number,
+  camera: Camera3D,
+  center: { x: number; y: number },
+): string | null {
+  const point = hitPoint3D(document, screenX, screenY, camera, center);
+  if (point) return point.id;
+  let bestId: string | null = null;
+  let bestDistance = 10;
+  for (const object of document.objects) {
+    if (!object.visible) continue;
+    if (isEdge3D(object)) {
+      const first = resolvePoint3(document, object.parents[0]);
+      const second = resolvePoint3(document, object.parents[1]);
+      if (!first || !second) continue;
+      const from = projectPoint3(first, camera, center);
+      const to = projectPoint3(second, camera, center);
+      const distance = distanceToScreenSegment(screenX, screenY, from, to);
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        bestId = object.id;
+      }
+    }
+  }
+  if (bestId) return bestId;
+  let bestFaceId: string | null = null;
+  let bestDepth = Number.POSITIVE_INFINITY;
+  for (const object of document.objects) {
+    if (!object.visible || !isFace3D(object)) continue;
+    const worldPoints = solidPoints(document, object);
+    if (worldPoints.length < 3) continue;
+    const projected = worldPoints.map((worldPoint) => projectPoint3(worldPoint, camera, center));
+    if (!screenPointInPolygon(screenX, screenY, projected)) continue;
+    const depth = projected.reduce((sum, item) => sum + item.depth, 0) / projected.length;
+    if (depth < bestDepth) {
+      bestDepth = depth;
+      bestFaceId = object.id;
+    }
+  }
+  return bestFaceId;
+}
+
+function drawGrid3D(
+  ctx: CanvasRenderingContext2D,
+  camera: Camera3D,
+  center: { x: number; y: number },
+  palette: MathLabPalette,
+) {
+  const extent = 6;
+  ctx.lineWidth = 1;
+  for (let value = -extent; value <= extent; value += 1) {
+    ctx.strokeStyle = value === 0 ? palette.gridMajor : palette.gridMinor;
+    const horizontalStart = projectPoint3({ x: -extent, y: value, z: 0 }, camera, center);
+    const horizontalEnd = projectPoint3({ x: extent, y: value, z: 0 }, camera, center);
+    ctx.beginPath();
+    ctx.moveTo(horizontalStart.screenX, horizontalStart.screenY);
+    ctx.lineTo(horizontalEnd.screenX, horizontalEnd.screenY);
+    ctx.stroke();
+    const verticalStart = projectPoint3({ x: value, y: -extent, z: 0 }, camera, center);
+    const verticalEnd = projectPoint3({ x: value, y: extent, z: 0 }, camera, center);
+    ctx.beginPath();
+    ctx.moveTo(verticalStart.screenX, verticalStart.screenY);
+    ctx.lineTo(verticalEnd.screenX, verticalEnd.screenY);
+    ctx.stroke();
+  }
+  const axes: { from: Vec3; to: Vec3; label: string }[] = [
+    { from: { x: -extent, y: 0, z: 0 }, to: { x: extent, y: 0, z: 0 }, label: "x" },
+    { from: { x: 0, y: -extent, z: 0 }, to: { x: 0, y: extent, z: 0 }, label: "y" },
+    { from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: extent }, label: "z" },
+  ];
+  ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = palette.mutedText;
+  for (const axis of axes) {
+    const start = projectPoint3(axis.from, camera, center);
+    const end = projectPoint3(axis.to, camera, center);
+    ctx.strokeStyle = palette.axis;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(start.screenX, start.screenY);
+    ctx.lineTo(end.screenX, end.screenY);
+    ctx.stroke();
+    ctx.fillText(axis.label, end.screenX + 4, end.screenY - 4);
+  }
+}
+
+function shadeColor(hex: string, light: number): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+  const factor = Math.max(0.45, Math.min(1.2, light));
+  const channel = (offset: number) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16);
+    return Math.max(0, Math.min(255, Math.round(value * factor)));
+  };
+  return `rgb(${channel(1)}, ${channel(3)}, ${channel(5)})`;
+}
+
+interface DrawOptions {
+  document: SolidDocument;
+  camera: Camera3D;
+  center: { x: number; y: number };
+  viewport: { width: number; height: number };
+  palette: MathLabPalette;
+  showGrid: boolean;
+  selectedId: string | null;
+  pendingIds: string[];
+  draftPoint: Vec3 | null;
+}
+
+function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
+  const { document, camera, center, viewport, palette, showGrid, selectedId, pendingIds, draftPoint } = options;
+  ctx.clearRect(0, 0, viewport.width, viewport.height);
+  ctx.fillStyle = palette.background;
+  ctx.fillRect(0, 0, viewport.width, viewport.height);
+  if (showGrid) drawGrid3D(ctx, camera, center, palette);
+
+  const lightDirection = normalize3({ x: 0.4, y: 0.6, z: 0.7 }) || { x: 0, y: 0, z: 1 };
+  const faces: { id: string; color: string; points: ProjectedPoint3[]; depth: number; light: number }[] = [];
+  const edges: { id: string; from: ProjectedPoint3; to: ProjectedPoint3; depth: number }[] = [];
+  const points: { id: string; label: string; free: boolean; projected: ProjectedPoint3 }[] = [];
+  const measures: { id: string; label: string; x: number; y: number; depth: number }[] = [];
+  const pendingSet = new Set(pendingIds);
+
+  for (const object of document.objects) {
+    if (!object.visible && !pendingSet.has(object.id)) continue;
+    if (isPoint3D(object)) {
+      const world = resolvePoint3(document, object.id);
+      if (!world) continue;
+      points.push({
+        id: object.id,
+        label: object.label,
+        free: object.kind === "free",
+        projected: projectPoint3(world, camera, center),
+      });
+      continue;
+    }
+    if (isEdge3D(object)) {
+      const first = resolvePoint3(document, object.parents[0]);
+      const second = resolvePoint3(document, object.parents[1]);
+      if (!first || !second) continue;
+      const from = projectPoint3(first, camera, center);
+      const to = projectPoint3(second, camera, center);
+      edges.push({ id: object.id, from, to, depth: (from.depth + to.depth) / 2 });
+      continue;
+    }
+    if (isFace3D(object)) {
+      const worldPoints = solidPoints(document, object);
+      if (worldPoints.length < 3) continue;
+      const projected = worldPoints.map((point) => projectPoint3(point, camera, center));
+      const depth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length;
+      const normal = polygonNormal3(worldPoints);
+      const light = normal ? 0.55 + Math.abs(dot3(normal, lightDirection)) * 0.45 : 0.7;
+      faces.push({ id: object.id, color: object.color, points: projected, depth, light });
+      continue;
+    }
+    if (isMeasure3D(object)) {
+      const value = solidObjectValue(document, object);
+      const worldPoints = object.type === "area3d"
+        ? (() => {
+            const face = document.objects.find((item) => item.id === object.parents[0]);
+            return face && isFace3D(face) ? solidPoints(document, face) : [];
+          })()
+        : object.parents
+            .map((id) => resolvePoint3(document, id))
+            .filter((point): point is Vec3 => Boolean(point));
+      if (worldPoints.length === 0) continue;
+      const anchor = {
+        x: worldPoints.reduce((sum, point) => sum + point.x, 0) / worldPoints.length,
+        y: worldPoints.reduce((sum, point) => sum + point.y, 0) / worldPoints.length,
+        z: worldPoints.reduce((sum, point) => sum + point.z, 0) / worldPoints.length,
+      };
+      const projected = projectPoint3(anchor, camera, center);
+      const label = value.value === null
+        ? `${object.label} = —`
+        : object.type === "angle3d"
+          ? `${object.label} = ${formatNumber(value.value, 1)}°`
+          : `${object.label} = ${formatNumber(value.value, 2)} ${value.unit}`;
+      measures.push({
+        id: object.id,
+        label,
+        x: projected.screenX,
+        y: projected.screenY,
+        depth: projected.depth,
+      });
+    }
+  }
+
+  faces.sort((a, b) => b.depth - a.depth);
+  edges.sort((a, b) => b.depth - a.depth);
+  points.sort((a, b) => a.projected.depth - b.projected.depth);
+  measures.sort((a, b) => a.depth - b.depth);
+
+  for (const face of faces) {
+    const selected = face.id === selectedId;
+    ctx.beginPath();
+    face.points.forEach((point, index) => {
+      if (index === 0) ctx.moveTo(point.screenX, point.screenY);
+      else ctx.lineTo(point.screenX, point.screenY);
+    });
+    ctx.closePath();
+    ctx.fillStyle = hexWithAlpha(shadeColor(face.color, face.light), palette.faceOpacity);
+    ctx.fill();
+    ctx.strokeStyle = selected ? palette.selection : hexWithAlpha(face.color, 0.9);
+    ctx.lineWidth = selected ? 2.4 : 1.4;
+    ctx.stroke();
+  }
+
+  for (const edge of edges) {
+    const selected = edge.id === selectedId;
+    const pending = pendingSet.has(edge.id);
+    ctx.strokeStyle = selected ? palette.selection : pending ? palette.draft : palette.line;
+    ctx.lineWidth = selected || pending ? 2.6 : 1.8;
+    ctx.setLineDash(pending ? [6, 4] : []);
+    ctx.beginPath();
+    ctx.moveTo(edge.from.screenX, edge.from.screenY);
+    ctx.lineTo(edge.to.screenX, edge.to.screenY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  for (const point of points) {
+    const selected = point.id === selectedId;
+    const pending = pendingSet.has(point.id);
+    const radius = selected ? 6 : pending ? 6.5 : 4.5;
+    ctx.beginPath();
+    ctx.arc(point.projected.screenX, point.projected.screenY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = point.free ? palette.pointFill : palette.dependentPoint;
+    ctx.fill();
+    ctx.lineWidth = selected || pending ? 2.4 : 1.5;
+    ctx.strokeStyle = selected || pending ? palette.selection : palette.point;
+    ctx.stroke();
+    ctx.fillStyle = palette.text;
+    ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText(point.label, point.projected.screenX + 8, point.projected.screenY - 8);
+  }
+
+  if (draftPoint) {
+    const projected = projectPoint3(draftPoint, camera, center);
+    const pendingPoints = pendingIds
+      .map((id) => resolvePoint3(document, id))
+      .filter((point): point is Vec3 => Boolean(point));
+    if (pendingPoints.length > 0) {
+      ctx.strokeStyle = palette.draft;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      pendingPoints.forEach((point, index) => {
+        const screen = projectPoint3(point, camera, center);
+        if (index === 0) ctx.moveTo(screen.screenX, screen.screenY);
+        else ctx.lineTo(screen.screenX, screen.screenY);
+      });
+      ctx.lineTo(projected.screenX, projected.screenY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.beginPath();
+    ctx.arc(projected.screenX, projected.screenY, 4, 0, Math.PI * 2);
+    ctx.fillStyle = palette.draft;
+    ctx.fill();
+  }
+
+  for (const measure of measures) {
+    const selected = measure.id === selectedId;
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const width = ctx.measureText(measure.label).width + 12;
+    ctx.fillStyle = palette.background;
+    ctx.globalAlpha = 0.86;
+    ctx.fillRect(measure.x - 6, measure.y - 14, width, 20);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = selected ? palette.selection : palette.measurement;
+    ctx.fillText(measure.label, measure.x, measure.y);
+  }
+}
+
+export function GeoCanvas3D({
+  document,
+  tool,
+  pendingIds,
+  selectedId,
+  palette,
+  showGrid,
+  onShowGridChange,
+  onPointPicked,
+  onFaceComplete,
+  onSelectObject,
+  onPointDrag,
+}: Canvas3DProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const [viewport, setViewport] = useState(DEFAULT_SIZE);
+  const [camera, setCamera] = useState<Camera3D>(DEFAULT_CAMERA);
+  const [draftPoint, setDraftPoint] = useState<Vec3 | null>(null);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const measure = () => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewport({
+          width: Math.max(320, Math.round(rect.width)),
+          height: Math.max(340, Math.round(rect.height)),
+        });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    canvas.width = Math.round(viewport.width * dpr);
+    canvas.height = Math.round(viewport.height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawScene(ctx, {
+      document,
+      camera,
+      center: { x: viewport.width / 2, y: viewport.height / 2 },
+      viewport,
+      palette,
+      showGrid,
+      selectedId,
+      pendingIds,
+      draftPoint,
+    });
+  }, [camera, document, draftPoint, palette, pendingIds, selectedId, showGrid, viewport]);
+
+  const localPoint = useCallback((clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: clientX, y: clientY };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? viewport.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? viewport.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }, [viewport.height, viewport.width]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
+      setCamera((current) => zoomCamera(current, factor));
+    };
+    canvas.addEventListener("wheel", handleWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  const center = { x: viewport.width / 2, y: viewport.height / 2 };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    const screen = localPoint(event.clientX, event.clientY);
+    const hit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // jsdom 不实现 pointer capture
+    }
+    if (tool === "move" && hit) {
+      const point = document.objects.find((object) => object.id === hit.id);
+      if (point && isPoint3D(point) && point.kind === "free") {
+        dragRef.current = {
+          kind: "point",
+          pointerId: event.pointerId,
+          pointId: hit.id,
+          baseDocument: document,
+          lastX: screen.x,
+          lastY: screen.y,
+          startX: screen.x,
+          startY: screen.y,
+          moved: false,
+        };
+        return;
+      }
+    }
+    dragRef.current = {
+      kind: event.shiftKey ? "pan" : "orbit",
+      pointerId: event.pointerId,
+      lastX: screen.x,
+      lastY: screen.y,
+      startX: screen.x,
+      startY: screen.y,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    const screen = localPoint(event.clientX, event.clientY);
+    if (!drag) {
+      if (tool !== "move" && tool !== "point") {
+        setDraftPoint(screenToPlaneZ(screen.x, screen.y, cameraRef.current, center, 0));
+      }
+      return;
+    }
+    if (drag.pointerId !== event.pointerId) return;
+    const dx = screen.x - drag.lastX;
+    const dy = screen.y - drag.lastY;
+    if (Math.hypot(screen.x - drag.startX, screen.y - drag.startY) > 4) drag.moved = true;
+    if (drag.kind === "point" && drag.pointId && drag.baseDocument) {
+      if (!drag.moved) return;
+      const current = resolvePoint3(drag.baseDocument, drag.pointId);
+      if (!current) return;
+      const projected = projectPoint3(current, cameraRef.current, center);
+      const scale = Math.max(projected.scale, 1e-6);
+      const yaw = cameraRef.current.yaw;
+      const pitch = cameraRef.current.pitch;
+      const camX = dx / scale;
+      const camY = -dy / scale;
+      const cosYaw = Math.cos(yaw);
+      const sinYaw = Math.sin(yaw);
+      const cosPitch = Math.cos(pitch);
+      const sinPitch = Math.sin(pitch);
+      const z1 = camY * cosPitch;
+      const y1 = camY * sinPitch;
+      const delta = {
+        x: camX * cosYaw + y1 * sinYaw,
+        y: -camX * sinYaw + y1 * cosYaw,
+        z: z1,
+      };
+      const next = movePoint3(drag.baseDocument, drag.pointId, {
+        x: current.x + delta.x,
+        y: current.y + delta.y,
+        z: current.z + delta.z,
+      });
+      onPointDrag(next, drag.baseDocument);
+    } else if (drag.kind === "pan") {
+      setCamera((current) => panCamera(current, dx, dy));
+    } else {
+      setCamera((current) => rotateCamera(current, dx * 0.01, dy * 0.01));
+    }
+    drag.lastX = screen.x;
+    drag.lastY = screen.y;
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.moved) return;
+    const screen = localPoint(event.clientX, event.clientY);
+    const pointHit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center);
+    const objectHit = hitObject3D(document, screen.x, screen.y, cameraRef.current, center);
+    if (pointHit || objectHit) {
+      onSelectObject(objectHit);
+      if (tool === "move") {
+        onPointPicked({
+          document, tool, pointId: pointHit?.id ?? null, objectId: objectHit, world: { x: 0, y: 0, z: 0 },
+        });
+        return;
+      }
+      if (pointHit) {
+        onPointPicked({ document, tool, pointId: pointHit.id, objectId: objectHit, world: { x: 0, y: 0, z: 0 } });
+        return;
+      }
+      if (tool === "area" || tool === "volume") {
+        onPointPicked({ document, tool, pointId: null, objectId: objectHit, world: { x: 0, y: 0, z: 0 } });
+        return;
+      }
+    }
+    if (tool === "move") {
+      onSelectObject(null);
+      return;
+    }
+    const world = screenToPlaneZ(screen.x, screen.y, cameraRef.current, center, 0);
+    onPointPicked({ document, tool, pointId: null, objectId: null, world });
+  };
+
+  const canCompleteFace = tool === "face" && pendingIds.length >= 3;
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative h-[62vh] min-h-[420px] w-full overflow-hidden rounded-xl border border-ink-100 bg-paper"
+      data-testid="geo-canvas-3d-container"
+    >
+      <canvas
+        ref={canvasRef}
+        data-testid="geo-canvas-3d"
+        aria-label="三维几何作图画布"
+        role="img"
+        style={{ width: viewport.width, height: viewport.height }}
+        className="block touch-none select-none cursor-grab active:cursor-grabbing"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => setDraftPoint(null)}
+      />
+      <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-ink-100 bg-paper/95 p-1 shadow-card backdrop-blur">
+        <button
+          type="button"
+          title="放大视图"
+          aria-label="放大三维视图"
+          onClick={() => setCamera((current) => zoomCamera(current, 1.15))}
+          className="rounded p-1.5 text-ink-600 hover:bg-mist hover:text-ink-900"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="缩小视图"
+          aria-label="缩小三维视图"
+          onClick={() => setCamera((current) => zoomCamera(current, 1 / 1.15))}
+          className="rounded p-1.5 text-ink-600 hover:bg-mist hover:text-ink-900"
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="重置视角"
+          aria-label="重置三维视角"
+          onClick={() => setCamera(DEFAULT_CAMERA)}
+          className="rounded p-1.5 text-ink-600 hover:bg-mist hover:text-ink-900"
+        >
+          <Rotate3d className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="俯视对齐"
+          aria-label="俯视对齐"
+          onClick={() => setCamera((current) => ({ ...current, yaw: 0, pitch: 0.9, panX: 0, panY: 0 }))}
+          className="rounded p-1.5 text-ink-600 hover:bg-mist hover:text-ink-900"
+        >
+          <LocateFixed className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title={showGrid ? "隐藏网格" : "显示网格"}
+          aria-label={showGrid ? "隐藏三维网格" : "显示三维网格"}
+          aria-pressed={showGrid}
+          onClick={() => onShowGridChange(!showGrid)}
+          className={cn(
+            "rounded p-1.5 hover:bg-mist hover:text-ink-900",
+            showGrid ? "text-gold-700" : "text-ink-400",
+          )}
+        >
+          <Grid2x2 className="h-4 w-4" />
+        </button>
+      </div>
+      {canCompleteFace && (
+        <div className="absolute right-3 top-3">
+          <button
+            type="button"
+            onClick={() => onFaceComplete(pendingIds)}
+            className="btn-gold px-3 py-1.5 text-xs"
+          >
+            完成面
+          </button>
+        </div>
+      )}
+      <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
+        拖动空白处旋转视角 · Shift 拖动平移 · 滚轮缩放 · 拖动顶点改变立体形状
+      </div>
+    </div>
+  );
+}
