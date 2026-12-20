@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { Eye, Pin, Search, X } from "lucide-react";
 import sanitizeHtml from "sanitize-html";
 import { cleanBoardRichText } from "@/lib/board-rich-text";
@@ -8,6 +8,7 @@ import { addBoardNodeAtPoint, canReparent, connectBoardPorts, edgeGeometry, port
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, adjustFreeNode, type FreeNodeHandle } from "./board-free-node";
+import { GRID_MAJOR_STEP, GRID_MINOR_STEP, gridPosition, gridTicks, gridTileOrigin, type GridTick, type GridViewport } from "./board-grid";
 import { genId } from "@/lib/service-utils";
 
 export interface BoardPan { x: number; y: number }
@@ -52,27 +53,81 @@ function clampPan(value: number) {
   return Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, value));
 }
 
-function CoordinateGrid() {
-  const gridLine = "rgba(72, 101, 129, 0.07)";
-  const majorLine = "rgba(72, 101, 129, 0.12)";
+/** 网格线比原先更淡；刻度比网格线深一些，数值标签保证在纸面色上的可读对比度。 */
+const GRID_MINOR_COLOR = "rgba(72, 101, 129, 0.05)";
+const GRID_MAJOR_COLOR = "rgba(72, 101, 129, 0.09)";
+const TICK_MINOR_COLOR = "rgba(72, 101, 129, 0.26)";
+const TICK_MAJOR_COLOR = "rgba(72, 101, 129, 0.42)";
+const TICK_LABEL_COLOR = "rgba(51, 78, 104, 0.8)";
+const TICK_MINOR_LENGTH = 5;
+const TICK_MAJOR_LENGTH = 10;
+const TICK_LABEL_GAP = 9;
+
+/** 刻度与数值标签：相对内容层中心（坐标原点）定位，随内容层平移一起移动。 */
+function AxisTicks({ axis, ticks }: { axis: "x" | "y"; ticks: GridTick[] }) {
+  return (
+    <>
+      {ticks.map((tick) => {
+        const length = tick.major ? TICK_MAJOR_LENGTH : TICK_MINOR_LENGTH;
+        const background = tick.major ? TICK_MAJOR_COLOR : TICK_MINOR_COLOR;
+        const style: CSSProperties = axis === "x"
+          ? { left: gridPosition(tick.offset), top: "50%", width: 1, height: length,
+            transform: "translate(-50%, -50%)", background }
+          : { left: "50%", top: gridPosition(tick.offset), width: length, height: 1,
+            transform: "translate(-50%, -50%)", background };
+        return <span key={`${axis}:${tick.offset}`} aria-hidden="true" data-grid-tick={axis}
+          data-tick-major={tick.major ? "true" : undefined} data-tick-value={tick.value}
+          className="absolute" style={style} />;
+      })}
+      {ticks.filter((tick) => tick.major).map((tick) => (
+        <span key={`${axis}:label:${tick.offset}`} aria-hidden="true" data-grid-tick-label={axis}
+          data-tick-value={tick.value} className="absolute select-none tabular-nums"
+          style={axis === "x"
+            ? { left: gridPosition(tick.offset), top: "50%", fontSize: 10, lineHeight: 1,
+              color: TICK_LABEL_COLOR, transform: `translate(-50%, ${TICK_LABEL_GAP}px)` }
+            : { left: "50%", top: gridPosition(tick.offset), fontSize: 10, lineHeight: 1,
+              color: TICK_LABEL_COLOR, transform: `translate(calc(-100% - ${TICK_LABEL_GAP}px), -50%)` }}>
+          {tick.value}
+        </span>
+      ))}
+    </>
+  );
+}
+
+function CoordinateGrid({ viewport, pan }: { viewport: GridViewport; pan: BoardPan }) {
+  const xTicks = gridTicks(viewport.width, pan.x);
+  // 纵轴按数学惯例向上为正，与横轴方向组成平面直角坐标系。
+  const yTicks = gridTicks(viewport.height, pan.y, true);
+  const tileOrigin = gridTileOrigin(viewport);
   return (
     <div data-testid="structure-board-grid" role="img" aria-label="平面直角坐标系"
       className="pointer-events-none absolute z-0 overflow-hidden"
       style={{ left: "-300%", top: "-300%", width: "700%", height: "700%" }}>
-      <div className="absolute inset-0" style={{
+      <div data-testid="structure-board-grid-lines" className="absolute inset-0" style={{
         backgroundImage: [
-          `linear-gradient(to right, ${gridLine} 1px, transparent 1px)`,
-          `linear-gradient(to bottom, ${gridLine} 1px, transparent 1px)`,
-          `linear-gradient(to right, ${majorLine} 1px, transparent 1px)`,
-          `linear-gradient(to bottom, ${majorLine} 1px, transparent 1px)`,
+          `linear-gradient(to right, ${GRID_MINOR_COLOR} 1px, transparent 1px)`,
+          `linear-gradient(to bottom, ${GRID_MINOR_COLOR} 1px, transparent 1px)`,
+          `linear-gradient(to right, ${GRID_MAJOR_COLOR} 1px, transparent 1px)`,
+          `linear-gradient(to bottom, ${GRID_MAJOR_COLOR} 1px, transparent 1px)`,
         ].join(","),
-        backgroundSize: "24px 24px, 24px 24px, 120px 120px, 120px 120px",
-        backgroundPosition: "center center",
+        backgroundSize: `${GRID_MINOR_STEP}px ${GRID_MINOR_STEP}px, ${GRID_MINOR_STEP}px ${GRID_MINOR_STEP}px, ${GRID_MAJOR_STEP}px ${GRID_MAJOR_STEP}px, ${GRID_MAJOR_STEP}px ${GRID_MAJOR_STEP}px`,
+        // 让细网格与主网格都穿过内容层中心（坐标原点），主刻度才会与主网格线重合。
+        // background-position 只给一个值，CSS 会将其重复应用到全部四层渐变。
+        backgroundPosition: tileOrigin,
       }} />
       <div data-testid="structure-board-axis-x"
         className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-ink-400/25" />
       <div data-testid="structure-board-axis-y"
         className="absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2 bg-ink-400/25" />
+      <div aria-hidden="true" data-testid="structure-board-ticks-x" data-grid-axis="x">
+        <AxisTicks axis="x" ticks={xTicks} />
+      </div>
+      <div aria-hidden="true" data-testid="structure-board-ticks-y" data-grid-axis="y">
+        <AxisTicks axis="y" ticks={yTicks} />
+      </div>
+      <span aria-hidden="true" data-testid="structure-board-origin" className="absolute select-none"
+        style={{ left: "50%", top: "50%", fontSize: 10, lineHeight: 1, color: TICK_LABEL_COLOR,
+          transform: "translate(calc(-100% - 5px), 4px)" }}>O</span>
     </div>
   );
 }
@@ -92,6 +147,7 @@ export function BoardCanvas({
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [measured, setMeasured] = useState<Record<string, NodeBounds>>({});
   const [query, setQuery] = useState("");
+  const [viewport, setViewport] = useState<GridViewport>({ width: 0, height: 0 });
   const pannable = Boolean(classroom && selectionMode && onPanChange && !readonly);
   const positioned = useMemo(() => board.kind === "master"
     ? focusBoardNodes(board, selectedNodeId || board.rootNodeId)
@@ -126,6 +182,28 @@ export function BoardCanvas({
     content.querySelectorAll<HTMLElement>("[data-board-node-id]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, [positioned]);
+
+  // 视口尺寸变化时重新生成刻度，避免平移后刻度覆盖不到屏幕边缘。
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const measure = () => {
+      const rect = container.getBoundingClientRect();
+      setViewport((prev) => prev.width === rect.width && prev.height === rect.height
+        ? prev : { width: rect.width, height: rect.height });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      observer.observe(container);
+    }
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, []);
 
   const bounds = (entry: PositionedNode): NodeBounds => measured[entry.node.id] || {
     cx: entry.x * 10, cy: entry.y * 6,
@@ -284,7 +362,7 @@ export function BoardCanvas({
       <div ref={contentRef} data-testid="structure-board-content"
         className="absolute inset-0 z-[1]"
         style={{ transform: `translate(${panX * 100}%, ${panY * 100}%)` }}>
-        {coordinateGrid && <CoordinateGrid />}
+        {coordinateGrid && <CoordinateGrid viewport={viewport} pan={{ x: panX, y: panY }} />}
         <svg viewBox="0 0 1000 600" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
           <defs>
             <marker id={`board-arrow-end-${board.id}`} markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto" markerUnits="strokeWidth">
@@ -394,7 +472,7 @@ export function BoardCanvas({
         {renderBackgroundWriting?.()}
       </div>
       {coordinateGrid && <div data-testid="structure-board-frame"
-        className="pointer-events-none absolute inset-2 z-30 rounded-sm border border-ink-300/25" />}
+        className="pointer-events-none absolute inset-2 z-30 rounded-sm border-2 border-ink-400/60" />}
       {!readonly && !classroom && <div className="absolute bottom-3 left-3 z-30 w-52 max-w-[42%]">
         <div className="flex items-center gap-1 rounded-md border border-ink-200 bg-white/95 px-2 shadow-sm">
           <Search size={14} className="text-ink-400" />
