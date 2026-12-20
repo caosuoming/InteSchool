@@ -116,6 +116,84 @@ describe("grade statistics", () => {
     expect(gradeAttendance(mixed, subjects, settings).complete).toBe(true);
   });
 
+  it("treats a student whose scored subjects match the configured exam count as present", () => {
+    const subjects = ["语文", "数学", "英语", "物理", "化学", "历史", "地理", "生物", "政治"];
+    const settings = buildDefaultGradeSettings(subjects, ["class-1"]);
+    // 配置3：默认按 9 科统一排名，实验班改为 6 科单独排名 + 3 科统一排名。
+    settings.classSubjects[0] = {
+      classId: "class-1",
+      examSubjects: subjects,
+      statisticSubjects: ["英语", "历史", "地理", "政治"],
+      separateRankSubjects: ["语文", "数学", "物理", "化学", "生物"],
+    };
+    const full = {
+      classId: "class-1",
+      scores: Object.fromEntries(subjects.map((subject) => [subject, 90])) as Record<string, number | null>,
+    };
+    // 9 科考试、默认 9 门：有成绩的科目数与门数一致时不算缺考。
+    expect(gradeAttendance(full, subjects, settings))
+      .toEqual({ missingSubjects: [], missingElectiveCount: 0, complete: true });
+    // 配置3 调整门数后立即生效：缺 2 科时不算缺考，缺 4 科时按门数定位待补学科。
+    settings.classSubjects[0].examSubjectCount = 5;
+    const fiveSat = {
+      classId: "class-1",
+      scores: { ...full.scores, 语文: null, 数学: null, 英语: null, 物理: null, 化学: 90,
+        历史: 90, 地理: 90, 生物: 90, 政治: 90 },
+    };
+    expect(gradeAttendance(fiveSat, subjects, settings))
+      .toEqual({ missingSubjects: [], missingElectiveCount: 0, complete: true });
+    expect(gradeTotalSubjects(fiveSat, subjects, settings))
+      .toEqual(["化学", "历史", "地理", "生物", "政治"]);
+    const threeSat = {
+      classId: "class-1",
+      subjectSelection: "物化生",
+      scores: { ...full.scores, 物理: null, 化学: null, 生物: null,
+        历史: null, 地理: null, 政治: null },
+    };
+    expect(gradeAttendance(threeSat, subjects, settings)).toEqual({
+      missingSubjects: ["物理", "化学", "生物"],
+      missingElectiveCount: 0,
+      complete: false,
+    });
+    // 考试门数多于选科可解释的科数时，先用排名科目补齐缺考学科。
+    settings.classSubjects[0].examSubjectCount = 8;
+    expect(gradeAttendance(threeSat, subjects, settings)).toEqual({
+      missingSubjects: ["物理", "化学", "生物", "历史", "地理"],
+      missingElectiveCount: 0,
+      complete: false,
+    });
+    // 门数超过考试科目总数时会被归一化为科目总数，仍按缺考处理。
+    settings.classSubjects[0].examSubjectCount = 30;
+    const tooMany = gradeAttendance(threeSat, subjects, settings);
+    expect(tooMany.complete).toBe(false);
+    expect(tooMany.missingSubjects)
+      .toEqual(["物理", "化学", "生物", "历史", "地理", "政治"]);
+    expect(tooMany.missingElectiveCount).toBe(0);
+    settings.classSubjects[0].examSubjectCount = 5;
+    // 只有部分科目有成绩的学生仍按自身选科定位缺考学科。
+    settings.classSubjects[0].examSubjectCount = undefined;
+    const partial = {
+      classId: "class-1",
+      subjectSelection: "物化生",
+      scores: { 语文: 100, 数学: 100, 英语: 100, 物理: 88, 化学: null, 生物: 76 },
+    };
+    expect(gradeAttendance(partial, subjects, settings)).toEqual({
+      missingSubjects: ["化学", "历史", "地理", "政治"],
+      missingElectiveCount: 0,
+      complete: false,
+    });
+    // 没有班级配置的旧考试按选科推导，不把未选科目算作缺考。
+    const legacy = buildDefaultGradeSettings(subjects, ["class-2"]);
+    const noClassSetting = { classId: "class-unknown", subjectSelection: "物化生", scores: partial.scores };
+    expect(gradeAttendance(noClassSetting, subjects, legacy))
+      .toMatchObject({ complete: false });
+    const student = calculateGradeRecords([{
+      id: "score-1", studentId: "student-1", studentName: "甲", studentNo: "001",
+      classId: "class-1", className: "高一(1)班", subjectSelection: "物化生", scores: partial.scores,
+    }], subjects, settings).find((record) => record.studentId === "student-1")!;
+    expect(student.rawTotal).toBeNull();
+  });
+
   it("recomputes legacy partial totals only for incomplete students", () => {
     const subjects = ["数学", "化学"];
     const settings = buildDefaultGradeSettings(subjects, ["class-1"]);

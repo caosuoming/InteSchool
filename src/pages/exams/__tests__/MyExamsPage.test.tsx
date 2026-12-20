@@ -40,8 +40,29 @@ vi.mock("@/services/quota", () => ({
 }));
 
 vi.mock("@/pages/students/GradeSettingsEditor", () => ({
-  GradeSettingsEditor: ({ section }: { section?: string }) => (
-    <div data-testid="grade-settings-editor" data-section={section} />
+  GradeSettingsEditor: ({
+    section,
+    settings,
+    onChange,
+  }: {
+    section?: string;
+    settings?: { classSubjects: Array<{ classId: string; examSubjectCount?: number }> };
+    onChange?: (settings: unknown) => void;
+  }) => (
+    <div data-testid="grade-settings-editor" data-section={section}>
+      <button
+        type="button"
+        onClick={() => onChange?.({
+          ...settings,
+          classSubjects: (settings?.classSubjects || []).map((item) => ({
+            ...item,
+            examSubjectCount: 6,
+          })),
+        })}
+      >
+        调整配置3门数
+      </button>
+    </div>
   ),
 }));
 
@@ -143,6 +164,65 @@ describe("MyExamsPage", () => {
     });
   });
 
+  it("highlights the active cohort and collapses graduated cohorts that remain selectable", async () => {
+    const user = userEvent.setup();
+    const graduatedCohort: GradeCohort = {
+      key: "grad-2025",
+      label: "2025届高三",
+      grade: "高三",
+      gradYear: 2025,
+      classIds: ["class-9"],
+      studentCount: 12,
+      graduated: true,
+    };
+    const activeCohort: GradeCohort = {
+      key: "grad-2029",
+      label: "2029届高一",
+      grade: "高一",
+      gradYear: 2029,
+      classIds: ["class-1"],
+      studentCount: 934,
+      graduated: false,
+    };
+    vi.mocked(gradeService.listCohorts).mockResolvedValue([graduatedCohort, activeCohort]);
+    vi.mocked(gradeService.getImportContext).mockImplementation(async (_schoolId, key) => ({
+      cohort: key === activeCohort.key ? activeCohort : graduatedCohort,
+      classes: [],
+      students: [],
+      teachers: [],
+    }));
+
+    render(
+      <MemoryRouter initialEntries={["/my-exams/grades?cohort=grad-2029"]}>
+        <MyExamsPage section="grades" />
+      </MemoryRouter>,
+    );
+
+    const current = await screen.findByLabelText("当前所属年级");
+    expect(current).toHaveTextContent("2029届高一（934 人）");
+    expect(current).toHaveTextContent("当前在读");
+    expect(screen.getByRole("button", { name: "选择年级 2029届高一（934 人）" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "选择年级 2025届高三（12 人）" })).not.toBeInTheDocument();
+
+    const graduatedToggle = screen.getByRole("button", { name: "已毕业年级 (1)" });
+    expect(graduatedToggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(graduatedToggle);
+    expect(graduatedToggle).toHaveAttribute("aria-expanded", "true");
+
+    // 展开后可以选择已毕业年级进行历史成绩统计。
+    await user.click(screen.getByRole("button", { name: "选择年级 2025届高三（12 人）" }));
+    await waitFor(() => expect(gradeService.getImportContext).toHaveBeenCalledWith("school-1", "grad-2025"));
+    const graduatedCurrent = await screen.findByLabelText("当前所属年级");
+    expect(graduatedCurrent).toHaveTextContent("2025届高三（12 人）");
+    expect(graduatedCurrent).toHaveTextContent("已毕业");
+
+    // 选中已毕业年级后仍可切回在读年级。
+    await user.click(screen.getByRole("button", { name: "选择年级 2029届高一（934 人）" }));
+    await waitFor(() => expect(gradeService.getImportContext).toHaveBeenCalledWith("school-1", "grad-2029"));
+    expect(await screen.findByLabelText("当前所属年级")).toHaveTextContent("2029届高一（934 人）");
+  });
+
   it("shows only configurations 1-3 in grade statistics", async () => {
     render(
       <MemoryRouter initialEntries={["/my-exams/grades"]}>
@@ -151,6 +231,115 @@ describe("MyExamsPage", () => {
     );
 
     expect(await screen.findByTestId("grade-settings-editor")).toHaveAttribute("data-section", "settings");
+  });
+
+  it("defaults to an active cohort when graduated cohorts come first", async () => {
+    const graduatedCohort: GradeCohort = {
+      key: "grad-2025",
+      label: "2025届高三",
+      grade: "高三",
+      gradYear: 2025,
+      classIds: ["class-9"],
+      studentCount: 12,
+      graduated: true,
+    };
+    const activeCohort: GradeCohort = {
+      key: "grad-2029",
+      label: "2029届高一",
+      grade: "高一",
+      gradYear: 2029,
+      classIds: ["class-1"],
+      studentCount: 934,
+      graduated: false,
+    };
+    vi.mocked(gradeService.listCohorts).mockResolvedValue([graduatedCohort, activeCohort]);
+    vi.mocked(gradeService.getImportContext).mockImplementation(async (_schoolId, key) => ({
+      cohort: key === activeCohort.key ? activeCohort : graduatedCohort,
+      classes: [],
+      students: [],
+      teachers: [],
+    }));
+
+    render(
+      <MemoryRouter initialEntries={["/my-exams/grades"]}>
+        <MyExamsPage section="grades" />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByLabelText("当前所属年级")).toHaveTextContent("2029届高一（934 人）");
+    expect(gradeService.getImportContext).toHaveBeenCalledWith("school-1", "grad-2029");
+    expect(screen.getByRole("button", { name: "已毕业年级 (1)" }))
+      .toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("immediately reflects unsaved config-3 exam subject counts in the absence list", async () => {
+    const user = userEvent.setup();
+    const subjects = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理"];
+    const settings = buildDefaultGradeSettings(subjects, ["class-1"]);
+    const partialScores = Object.fromEntries(subjects.map((subject) => [
+      subject,
+      subject === "语文" || subject === "数学" || subject === "英语"
+        || subject === "物理" || subject === "化学" || subject === "生物" ? 90 : null,
+    ]));
+    const exam: GradeExam = {
+      id: "exam-1745",
+      schoolId: "school-1",
+      teacherId: "teacher-1",
+      cohortKey: cohort.key,
+      cohortLabel: cohort.label,
+      name: "期中",
+      sourceFileName: "scores.xlsx",
+      sourceSheetName: "成绩",
+      subjects,
+      records: [{
+        id: "score-1",
+        studentId: "student-1",
+        studentName: "缺考同学",
+        studentNo: "202601",
+        classId: "class-1",
+        className: "高三(1)班",
+        scores: partialScores,
+        assignedScores: partialScores,
+        rawTotal: null,
+        assignedTotal: null,
+        gradeRank: 0,
+        classRank: 0,
+      }],
+      settings,
+      createdAt: "2026-09-01T00:00:00Z",
+      updatedAt: "2026-09-01T00:00:00Z",
+    };
+    vi.mocked(gradeService.listExams).mockResolvedValue([exam]);
+    vi.mocked(gradeService.getCohortSettings).mockResolvedValue({
+      id: "cohort-settings", schoolId: "school-1", cohortKey: cohort.key, cohortLabel: cohort.label,
+      subjects, settings, updatedBy: "teacher-1", createdAt: exam.createdAt, updatedAt: exam.updatedAt,
+    });
+    vi.mocked(gradeService.getImportContext).mockResolvedValue({
+      cohort,
+      classes: [{
+        id: "class-1", type: "school", schoolId: "school-1", name: "高三(1)班",
+        grade: "高三", gradYear: 2026, studentCount: 1,
+        createdBy: "teacher-1", createdAt: exam.createdAt,
+      }],
+      students: [],
+      teachers: [],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-exams/grades"]}>
+        <MyExamsPage section="grades" />
+      </MemoryRouter>,
+    );
+
+    const absence = await screen.findByLabelText("缺考学生与学科");
+    expect(within(absence).getByText("缺考同学")).toBeInTheDocument();
+    expect(within(absence).getByText("1 人")).toBeInTheDocument();
+
+    // 未保存的配置3 门数调整应立即驱动缺考名单。
+    await user.click(screen.getByRole("button", { name: "调整配置3门数" }));
+    await waitFor(() => expect(within(absence).queryByText("缺考同学")).not.toBeInTheDocument());
+    expect(within(absence).getByText("0 人")).toBeInTheDocument();
+    expect(gradeService.saveCohortSettings).not.toHaveBeenCalled();
   });
 
   it("saves this exam independently and switches to its saved configuration", async () => {

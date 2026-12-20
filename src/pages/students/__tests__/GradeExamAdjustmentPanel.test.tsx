@@ -90,6 +90,36 @@ describe("GradeExamAdjustmentPanel", () => {
     expect(screen.getByLabelText("选择学生")).toHaveValue("student-2");
   });
 
+  it("treats a student whose scored subjects match the configured exam count as present", () => {
+    const subjects = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理"];
+    const scores = Object.fromEntries(subjects.map((subject) => [
+      subject,
+      subject === "语文" || subject === "数学" || subject === "英语"
+        || subject === "物理" || subject === "化学" || subject === "生物" ? 90 : null,
+    ]));
+    const settings = buildDefaultGradeSettings(subjects, ["class-1"]);
+    settings.classSubjects[0] = { ...settings.classSubjects[0], examSubjectCount: 6 };
+    const base = buildExam();
+    const exam: GradeExam = {
+      ...base,
+      subjects,
+      settings,
+      records: base.records.map((record) => ({
+        ...record,
+        scores,
+        assignedScores: scores,
+        rawTotal: null,
+        assignedTotal: null,
+      })),
+    };
+
+    render(<Harness initial={exam} />);
+
+    const section = screen.getByLabelText("缺考学生与学科");
+    expect(within(section).getByText("0 人")).toBeInTheDocument();
+    expect(within(section).getByText("未发现缺考学生")).toBeInTheDocument();
+  });
+
   it("leaves student selection blank until a student is chosen", () => {
     render(<Harness initial={buildExam()} />);
 

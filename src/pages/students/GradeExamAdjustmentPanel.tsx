@@ -548,7 +548,7 @@ export function GradeExamAdjustmentPanel({
           <span className="text-xs text-ink-500">{absentStudents.length} 人</span>
         </div>
         <p className="mt-1 text-xs text-ink-500">
-          未选考的选修科目不算缺考；零分视为已参考。缺考学生不参与总分、总分排名和班级总分平均。
+          未选考的选修科目不算缺考；零分视为已参考；按配置3 的考试门数，有成绩科目数达到门数即视为已参考。缺考学生不参与总分、总分排名和班级总分平均。
         </p>
         {absentStudents.length === 0 ? (
           <p className="mt-3 text-sm text-ink-500">未发现缺考学生</p>
