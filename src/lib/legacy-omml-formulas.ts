@@ -65,7 +65,25 @@ export function normalizeOmmlLatexStructures(latex: string): string {
     .replace(/\\right(?=\s+\\right\b)/g, String.raw`\right.`)
     // Old MathType imports sometimes serialize a negated implication as an
     // incomplete overset followed by an orphan closing brace.
-    .replace(/\\overset\{\}\s*\\Rightarrow\s*\}/g, String.raw`\nRightarrow `);
+    .replace(/\\overset\{\}\s*\\Rightarrow\s*\}/g, String.raw`\nRightarrow `)
+    // Older OMML imports stored single-letter vectors as a superscript arrow
+    // ({a}^{\rightarrow}) instead of KaTeX's centered \vec{a}.
+    .replace(
+      /\{([A-Za-z0-9])\}\^\{\s*(?:→|\\longrightarrow|\\rightarrow|\\to)\s*\}/g,
+      String.raw`\vec{$1}`,
+    )
+    .replace(
+      /\{([A-Za-z0-9])\}\^\{\s*(?:←|\\leftarrow|\\longleftarrow)\s*\}/g,
+      String.raw`\overleftarrow{$1}`,
+    )
+    .replace(
+      /\{([A-Za-z0-9])\}_\{\s*(?:→|\\longrightarrow|\\rightarrow|\\to)\s*\}/g,
+      String.raw`\vec{$1}`,
+    )
+    .replace(
+      /\{([A-Za-z0-9])\}_\{\s*(?:←|\\leftarrow|\\longleftarrow)\s*\}/g,
+      String.raw`\overleftarrow{$1}`,
+    );
 }
 
 function restoreBareMath(text: string): string {

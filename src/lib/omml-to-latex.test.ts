@@ -485,6 +485,53 @@ describe("Word group character vector accents", () => {
   });
 });
 
+describe("issue 1751: single-letter vectors keep arrows centered", () => {
+  const limUpp = (body: string, limit: string) =>
+    `<m:oMath xmlns:m="${MATH_NS}"><m:limUpp><m:e>${body}</m:e><m:lim><m:r><m:t>${limit}</m:t></m:r></m:lim></m:limUpp></m:oMath>`;
+  const run = (value: string) => `<m:r><m:t>${value}</m:t></m:r>`;
+
+  it.each([
+    ["a", String.raw`\vec{a}`],
+    ["b", String.raw`\vec{b}`],
+    ["0", String.raw`\vec{0}`],
+  ])("centers the arrow above the single-letter vector %s", (letter, expected) => {
+    expect(ommlToLatex(limUpp(run(letter), "→"))).toBe(expected);
+  });
+
+  it("keeps a centered arrow over a single-letter vector with a subscript", () => {
+    const subscripted = `<m:sSub><m:e>${run("a")}</m:e><m:sub>${run("1")}</m:sub></m:sSub>`;
+    expect(ommlToLatex(limUpp(subscripted, "→"))).toBe(String.raw`\vec{a}_{1}`);
+    // Point-pair vectors such as AA₁ still stretch across both labels.
+    const pointPair = `${run("A")}<m:sSub><m:e>${run("A")}</m:e><m:sub>${run("1")}</m:sub></m:sSub>`;
+    expect(ommlToLatex(limUpp(pointPair, "→"))).toBe(String.raw`\overrightarrow{A{A}_{1}}`);
+  });
+
+  it("accepts LaTeX arrow limits and left arrows on single letters", () => {
+    expect(ommlToLatex(limUpp(run("a"), String.raw`\rightarrow`))).toBe(String.raw`\vec{a}`);
+    expect(ommlToLatex(limUpp(run("a"), "⟶"))).toBe(String.raw`\vec{a}`);
+    expect(ommlToLatex(limUpp(run("a"), "←"))).toBe(String.raw`\overleftarrow{a}`);
+  });
+
+  it("does not turn ordinary superscripts into vectors", () => {
+    expect(ommlToLatex(limUpp(run("x"), "2"))).toBe("{x}^{2}");
+    expect(ommlToLatex(limUpp(run("e"), "x"))).toBe("{e}^{x}");
+  });
+
+  it("handles single-letter vectors in sub, sub-sup and group-character layouts", () => {
+    const sub = `<m:oMath xmlns:m="${MATH_NS}"><m:sSub><m:e>${run("a")}</m:e><m:sub>${run("→")}</m:sub></m:sSub></m:oMath>`;
+    expect(ommlToLatex(sub)).toBe(String.raw`\vec{a}`);
+    const subSup = `<m:oMath xmlns:m="${MATH_NS}"><m:sSubSup><m:e>${run("a")}</m:e><m:sub>${run("→")}</m:sub><m:sup>${run("2")}</m:sup></m:sSubSup></m:oMath>`;
+    expect(ommlToLatex(subSup)).toBe(String.raw`\vec{a}^{2}`);
+    const groupChr = `<m:oMath xmlns:m="${MATH_NS}"><m:groupChr><m:groupChrPr><m:chr m:val="→"/><m:pos m:val="bot"/></m:groupChrPr><m:e>${run("a")}</m:e></m:groupChr></m:oMath>`;
+    expect(ommlToLatex(groupChr)).toBe(String.raw`\vec{a}`);
+  });
+
+  it("keeps two-letter point-pair vectors stretched", () => {
+    expect(ommlToLatex(limUpp(run("AB"), "→"))).toBe(String.raw`\overrightarrow{AB}`);
+    expect(ommlToLatex(limUpp(run("a"), "→"))).not.toContain("overrightarrow");
+  });
+});
+
 describe("issue 1470: Word math import without invented delimiters or lower arrows", () => {
   const m = (inner: string) => `<m:oMath xmlns:m="${MATH_NS}">${inner}</m:oMath>`;
   const r = (value: string) => `<m:r><m:t>${value}</m:t></m:r>`;
