@@ -501,6 +501,16 @@ export const serviceParameters = {
       "basketId",
       "questionId"
     ],
+    "listBasketsForQuestion": [
+      "teacherId",
+      "questionId"
+    ],
+    "updateQuestionBaskets": [
+      "teacherId",
+      "questionId",
+      "addBasketIds",
+      "removeBasketIds"
+    ],
     "addMaterial": [
       "basketId",
       "materialId"

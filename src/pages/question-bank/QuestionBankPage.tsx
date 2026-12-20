@@ -40,6 +40,8 @@ import { ResizableSidebarLayout } from "@/components/layout/ResizableSidebarLayo
 import { SearchableTree } from "@/components/tree/SearchableTree";
 import { QuestionExpandedDetails } from "@/components/question/QuestionExpandedDetails";
 import { QuestionActionsBar } from "@/components/question/QuestionActionsBar";
+import { BasketCountBadge } from "@/components/basket/BasketCountBadge";
+import { QuestionBasketModal } from "@/components/basket/QuestionBasketModal";
 import { TagSettings } from "@/components/question/TagSettings";
 import { useTagPrefsStore } from "@/stores/tagPrefs";
 import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
@@ -823,24 +825,23 @@ export default function QuestionBankPage({
     setSelectedStudentIds([]);
   };
 
-  const handleAddToBasket = async (basketId: string, question: Question) => {
-    await basketService.addQuestion(basketId, question.id);
-    toast.success("已加入试题篮");
-    setAddToBasketFor(null);
-    // 刷新试题篮列表
-    if (teacher) {
-      const bs = await basketService.listBaskets(teacher.id);
-      setBaskets(bs.map((b) => ({ id: b.id, name: b.name, isDefault: b.isDefault, questionIds: b.questionIds })));
-    }
-  };
+  const refreshBaskets = useCallback(async () => {
+    if (!teacher) return;
+    const bs = await basketService.listBaskets(teacher.id);
+    setBaskets(bs.map((b) => ({ id: b.id, name: b.name, isDefault: b.isDefault, questionIds: b.questionIds })));
+  }, [teacher]);
+
+  const handleBasketsSaved = useCallback(async () => {
+    await refreshBaskets();
+    setMetadataReloadToken((value) => value + 1);
+  }, [refreshBaskets]);
 
   const handleAddToDefaultBasket = async (question: Question) => {
     if (!teacher) return;
     const result = await basketService.addQuestionToDefault(teacher.id, question.id);
     if (result) {
       toast.success(`已加入默认试题篮「${result.name}」`);
-      const bs = await basketService.listBaskets(teacher.id);
-      setBaskets(bs.map((b) => ({ id: b.id, name: b.name, isDefault: b.isDefault, questionIds: b.questionIds })));
+      await refreshBaskets();
     } else {
       toast.info("暂无默认试题篮，请先在试题篮页面设置");
     }
@@ -850,8 +851,7 @@ export default function QuestionBankPage({
     if (!teacher || !defaultBasket) return;
     await basketService.removeQuestion(defaultBasket.id, question.id);
     toast.success(`已从默认试题篮「${defaultBasket.name}」移除`);
-    const bs = await basketService.listBaskets(teacher.id);
-    setBaskets(bs.map((b) => ({ id: b.id, name: b.name, isDefault: b.isDefault, questionIds: b.questionIds })));
+    await refreshBaskets();
   };
 
   const defaultBasket = useMemo(() => baskets.find((b) => b.isDefault), [baskets]);
@@ -1603,6 +1603,7 @@ export default function QuestionBankPage({
                   onQuickAddToDefault={defaultBasket ? handleAddToDefaultBasket : undefined}
                   onRemoveFromDefault={defaultBasket ? handleRemoveFromDefaultBasket : undefined}
                   isInDefaultBasket={defaultBasket?.questionIds?.includes(q.id) || false}
+                  containingBasketNames={baskets.filter((b) => b.questionIds?.includes(q.id)).map((b) => b.name)}
                   onShowUsageDetail={(question) => {
                     setUsageDetailModal({ open: true, question });
                     void loadUsageResources();
@@ -1755,35 +1756,15 @@ export default function QuestionBankPage({
       />
       </Suspense>}
 
-      {/* 加入试题篮 */}
-      <Modal
+      {/* 加入资源篮（多选） */}
+      <QuestionBasketModal
         open={Boolean(addToBasketFor)}
+        question={addToBasketFor}
+        baskets={baskets}
+        basketsLoading={basketsLoading}
         onClose={() => setAddToBasketFor(null)}
-        size="sm"
-        title="加入试题篮"
-        description={addToBasketFor ? `题目：${addToBasketFor.stem.slice(0, 40)}...` : undefined}
-      >
-        <div className="space-y-2">
-          {basketsLoading && baskets.length === 0 ? (
-            <div className="flex justify-center py-6"><Spinner size={20} /></div>
-          ) : baskets.length === 0 ? (
-            <div className="text-center py-6 text-sm text-ink-500">
-              您还没有试题篮，请先到试题篮页面创建
-            </div>
-          ) : (
-            baskets.map((b) => (
-              <button
-                key={b.id}
-                onClick={() => addToBasketFor && handleAddToBasket(b.id, addToBasketFor)}
-                className="w-full text-left p-3 rounded-md border border-ink-100 hover:border-gold-300 hover:bg-gold-50/30 transition-colors"
-              >
-                <div className="text-sm font-medium text-ink-900">{b.name}</div>
-                <div className="text-xs text-ink-500 mt-0.5">点击加入此篮</div>
-              </button>
-            ))
-          )}
-        </div>
-      </Modal>
+        onSaved={handleBasketsSaved}
+      />
 
       {/* 相关题目选择弹窗 */}
       {relatedModal && teacher && (
@@ -2234,6 +2215,7 @@ function QuestionRow({
   isUsedBySelectedStudents, lecturesUsingQuestion, examPapersUsingQuestion,
   usageResourcesLoaded, usageResourcesLoading, onLoadUsageResources,
   onView, onEdit, onAddToBasket, onQuickAddToDefault, onRemoveFromDefault, isInDefaultBasket,
+  containingBasketNames = [],
   onShowUsageDetail, onNavigateToLecture,
   onQuickEdit, onShare, onAdapt, onInsertLinks, onInsertDemonstrations, onExplanationVideo, onDelete, onShowRelated,
   onDownload, onReplace, onUpdateStudentAnswer,
@@ -2282,6 +2264,7 @@ function QuestionRow({
   onQuickAddToDefault?: (q: Question) => void;
   onRemoveFromDefault?: (q: Question) => void;
   isInDefaultBasket?: boolean;
+  containingBasketNames?: string[];
   onShowUsageDetail: (q: Question) => void;
   onNavigateToLecture: (lectureId: string) => void;
   onQuickEdit: (q: Question) => void;
@@ -2870,7 +2853,7 @@ function QuestionRow({
               {/* 左侧：添加到资源篮（固定显示，不参与折叠） */}
               <div className="flex items-center gap-1.5">
                 {defaultBasket ? (
-                  <div className="flex items-center">
+                  <div className="relative flex items-center">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -2906,18 +2889,22 @@ function QuestionRow({
                     >
                       <ChevronDown className="w-3.5 h-3.5" />
                     </button>
+                    <BasketCountBadge baskets={containingBasketNames} />
                   </div>
                 ) : (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAddToBasket(question);
-                    }}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium bg-gold-500 text-white hover:bg-gold-600 transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    添加到默认
-                  </button>
+                  <div className="relative flex items-center">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddToBasket(question);
+                      }}
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium bg-gold-500 text-white hover:bg-gold-600 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      添加到默认
+                    </button>
+                    <BasketCountBadge baskets={containingBasketNames} />
+                  </div>
                 )}
               </div>
 
