@@ -53,6 +53,8 @@ interface Canvas3DProps {
   selectedId: string | null;
   palette: MathLabPalette;
   showGrid: boolean;
+  /** 全屏（或页面内最大化）时让画布占满可用高度。 */
+  fullscreen?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onPointPicked: (payload: Canvas3DClickPayload) => void;
   onFaceComplete: (pointIds: string[]) => void;
@@ -240,10 +242,22 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   if (showGrid) drawGrid3D(ctx, camera, center, palette);
 
   const lightDirection = normalize3({ x: 0.4, y: 0.6, z: 0.7 }) || { x: 0, y: 0, z: 1 };
-  const faces: { id: string; color: string; points: ProjectedPoint3[]; depth: number; light: number }[] = [];
-  const edges: { id: string; from: ProjectedPoint3; to: ProjectedPoint3; depth: number }[] = [];
-  const points: { id: string; label: string; free: boolean; projected: ProjectedPoint3 }[] = [];
-  const measures: { id: string; label: string; x: number; y: number; depth: number }[] = [];
+  const faces: {
+    id: string; color: string; points: ProjectedPoint3[]; depth: number;
+    light: number; lineWidth: number; fillOpacity: number;
+  }[] = [];
+  const edges: {
+    id: string; from: ProjectedPoint3; to: ProjectedPoint3; depth: number;
+    color?: string; lineWidth?: number;
+  }[] = [];
+  const points: {
+    id: string; label: string; free: boolean; projected: ProjectedPoint3;
+    color?: string; pointSize: number; showLabel: boolean;
+  }[] = [];
+  const measures: {
+    id: string; label: string; x: number; y: number; depth: number;
+    color?: string; showLabel: boolean;
+  }[] = [];
   const pendingSet = new Set(pendingIds);
 
   for (const object of document.objects) {
@@ -256,6 +270,9 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
         label: object.label,
         free: object.kind === "free",
         projected: projectPoint3(world, camera, center),
+        color: object.style?.color,
+        pointSize: object.style?.pointSize ?? 4.5,
+        showLabel: object.style?.showLabel !== false,
       });
       continue;
     }
@@ -265,7 +282,14 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       if (!first || !second) continue;
       const from = projectPoint3(first, camera, center);
       const to = projectPoint3(second, camera, center);
-      edges.push({ id: object.id, from, to, depth: (from.depth + to.depth) / 2 });
+      edges.push({
+        id: object.id,
+        from,
+        to,
+        depth: (from.depth + to.depth) / 2,
+        color: object.style?.color,
+        lineWidth: object.style?.lineWidth,
+      });
       continue;
     }
     if (isFace3D(object)) {
@@ -275,7 +299,15 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       const depth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length;
       const normal = polygonNormal3(worldPoints);
       const light = normal ? 0.55 + Math.abs(dot3(normal, lightDirection)) * 0.45 : 0.7;
-      faces.push({ id: object.id, color: object.color, points: projected, depth, light });
+      faces.push({
+        id: object.id,
+        color: object.style?.color || object.color,
+        points: projected,
+        depth,
+        light,
+        lineWidth: object.style?.lineWidth ?? 1.4,
+        fillOpacity: object.style?.fillOpacity ?? palette.faceOpacity,
+      });
       continue;
     }
     if (isMeasure3D(object)) {
@@ -306,6 +338,8 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
         x: projected.screenX,
         y: projected.screenY,
         depth: projected.depth,
+        color: object.style?.color,
+        showLabel: object.style?.showLabel !== false,
       });
     }
   }
@@ -323,22 +357,45 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       else ctx.lineTo(point.screenX, point.screenY);
     });
     ctx.closePath();
-    ctx.fillStyle = hexWithAlpha(shadeColor(face.color, face.light), palette.faceOpacity);
+    ctx.fillStyle = hexWithAlpha(shadeColor(face.color, face.light), face.fillOpacity);
     ctx.fill();
+    if (selected) {
+      ctx.strokeStyle = hexWithAlpha(palette.selection, 0.34);
+      ctx.lineWidth = face.lineWidth + 6;
+      ctx.stroke();
+    }
     ctx.strokeStyle = selected ? palette.selection : hexWithAlpha(face.color, 0.9);
-    ctx.lineWidth = selected ? 2.4 : 1.4;
+    ctx.lineWidth = selected ? face.lineWidth + 1.2 : face.lineWidth;
     ctx.stroke();
+    if (selected) {
+      for (const point of face.points) {
+        ctx.beginPath();
+        ctx.arc(point.screenX, point.screenY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = palette.background;
+        ctx.fill();
+        ctx.strokeStyle = palette.selection;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
   }
 
   for (const edge of edges) {
     const selected = edge.id === selectedId;
     const pending = pendingSet.has(edge.id);
-    ctx.strokeStyle = selected ? palette.selection : pending ? palette.draft : palette.line;
-    ctx.lineWidth = selected || pending ? 2.6 : 1.8;
-    ctx.setLineDash(pending ? [6, 4] : []);
+    const baseColor = edge.color || palette.line;
+    const baseWidth = edge.lineWidth ?? 1.8;
     ctx.beginPath();
     ctx.moveTo(edge.from.screenX, edge.from.screenY);
     ctx.lineTo(edge.to.screenX, edge.to.screenY);
+    ctx.setLineDash(pending ? [6, 4] : []);
+    if (selected) {
+      ctx.strokeStyle = hexWithAlpha(palette.selection, 0.32);
+      ctx.lineWidth = baseWidth + 7;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = selected ? palette.selection : pending ? palette.draft : baseColor;
+    ctx.lineWidth = selected ? baseWidth + 1.2 : pending ? baseWidth + 0.8 : baseWidth;
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -346,17 +403,29 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   for (const point of points) {
     const selected = point.id === selectedId;
     const pending = pendingSet.has(point.id);
-    const radius = selected ? 6 : pending ? 6.5 : 4.5;
+    const radius = selected ? point.pointSize + 1.5 : point.pointSize;
+    if (selected) {
+      ctx.beginPath();
+      ctx.arc(point.projected.screenX, point.projected.screenY, radius + 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = hexWithAlpha(palette.selection, 0.26);
+      ctx.fill();
+    }
     ctx.beginPath();
     ctx.arc(point.projected.screenX, point.projected.screenY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = point.free ? palette.pointFill : palette.dependentPoint;
+    ctx.fillStyle = point.color
+      ? hexWithAlpha(point.color, 0.65)
+      : point.free
+        ? palette.pointFill
+        : palette.dependentPoint;
     ctx.fill();
     ctx.lineWidth = selected || pending ? 2.4 : 1.5;
-    ctx.strokeStyle = selected || pending ? palette.selection : palette.point;
+    ctx.strokeStyle = selected || pending ? palette.selection : point.color || palette.point;
     ctx.stroke();
-    ctx.fillStyle = palette.text;
-    ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText(point.label, point.projected.screenX + 8, point.projected.screenY - 8);
+    if (point.showLabel) {
+      ctx.fillStyle = palette.text;
+      ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText(point.label, point.projected.screenX + radius + 4, point.projected.screenY - radius - 4);
+    }
   }
 
   if (draftPoint) {
@@ -392,8 +461,15 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     ctx.globalAlpha = 0.86;
     ctx.fillRect(measure.x - 6, measure.y - 14, width, 20);
     ctx.globalAlpha = 1;
-    ctx.fillStyle = selected ? palette.selection : palette.measurement;
-    ctx.fillText(measure.label, measure.x, measure.y);
+    if (selected) {
+      ctx.strokeStyle = palette.selection;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(measure.x - 6, measure.y - 14, width, 20);
+    }
+    if (measure.showLabel) {
+      ctx.fillStyle = selected ? palette.selection : measure.color || palette.measurement;
+      ctx.fillText(measure.label, measure.x, measure.y);
+    }
   }
 }
 
@@ -404,6 +480,7 @@ export function GeoCanvas3D({
   selectedId,
   palette,
   showGrid,
+  fullscreen = false,
   onShowGridChange,
   onPointPicked,
   onFaceComplete,
@@ -613,7 +690,10 @@ export function GeoCanvas3D({
   return (
     <div
       ref={containerRef}
-      className="relative h-[62vh] min-h-[420px] w-full overflow-hidden rounded-xl border border-ink-100 bg-paper"
+      className={cn(
+        "relative w-full overflow-hidden rounded-xl border border-ink-100 bg-paper",
+        fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+      )}
       data-testid="geo-canvas-3d-container"
     >
       <canvas

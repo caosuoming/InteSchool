@@ -243,4 +243,66 @@ describe("MyResourcesPage material toolbar", () => {
     await waitFor(() => expect(materialService.listMaterials).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /数学实验/ })).not.toBeInTheDocument();
   });
+
+  it("shows saved math lab materials with a summary and opens them in the lab", async () => {
+    useAuthStore.setState({ teacher: teacherWithSubject("数学"), loading: false });
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: {
+        objects: [
+          { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+          { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 0, parents: [], visible: true },
+        ],
+      },
+      geometry3d: { objects: [] },
+    });
+    vi.mocked(materialService.listMaterials).mockResolvedValue([
+      {
+        id: "mat-lab-1",
+        teacherId: "teacher-1",
+        schoolId: "school-1",
+        title: "中位线实验",
+        description: "课堂演示",
+        chapterIds: [],
+        knowledgePointIds: [],
+        grade: "高一",
+        schoolYear: "2026-2027",
+        semester: "上学期",
+        type: "mathLab",
+        content,
+        tags: ["数学实验"],
+        subject: "数学",
+        createdAt: "2026-09-01T00:00:00.000Z",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ] as never);
+    renderMaterialLibrary();
+    expect(await screen.findByText("中位线实验")).toBeInTheDocument();
+    // 卡片展示对象数量摘要，而不是原始 JSON
+    expect(screen.getAllByText(/平面几何 2 个对象/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/"version"/)).not.toBeInTheDocument();
+
+    vi.mocked(materialService.getMaterial).mockResolvedValue({
+      id: "mat-lab-1",
+      teacherId: "teacher-1",
+      schoolId: "school-1",
+      title: "中位线实验",
+      chapterIds: [],
+      knowledgePointIds: [],
+      grade: "高一",
+      schoolYear: "2026-2027",
+      semester: "上学期",
+      type: "mathLab",
+      content,
+      tags: ["数学实验"],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    } as never);
+    fireEvent.click(screen.getByRole("button", { name: /打开数学实验/ }));
+    expect(await screen.findByTestId("math-lab-2d-panel")).toBeInTheDocument();
+    expect(screen.getByText("正在编辑素材：中位线实验")).toBeInTheDocument();
+    expect(materialService.getMaterial).toHaveBeenCalledWith("mat-lab-1");
+  });
 });

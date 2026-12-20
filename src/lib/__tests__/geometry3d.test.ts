@@ -28,11 +28,13 @@ import {
   polygonCentroid3,
   polygonNormal3,
   projectPoint3,
+  renameSolidObject,
   resolvePoint3,
   rotateCamera,
   scale3,
   screenDeltaToWorld,
   screenToPlaneZ,
+  setSolidStyle,
   setSolidVisible,
   solidObjectValue,
   solidPoints,
@@ -414,5 +416,40 @@ describe("geometry3d tools", () => {
     expect(isSolidSelectable(faceObject)).toBe(true);
     expect(isSolidSelectable(null)).toBe(false);
     expect(measureAnchorLabel(angle.document, faceObject)).toContain("边形面");
+  });
+});
+
+describe("geometry3d object style & rename", () => {
+  it("updates solid styles and mirrors face color", () => {
+    const cuboid = addCuboid({ objects: [] });
+    const face = cuboid.document.objects.find((object) => isFace3D(object))!;
+    const styled = setSolidStyle(cuboid.document, face.id, { color: "#112233", fillOpacity: 0.6, lineWidth: 3 });
+    const target = styled.objects.find((object) => object.id === face.id);
+    expect(isFace3D(target!) && target!.color).toBe("#112233");
+    expect(target?.style).toEqual({ color: "#112233", fillOpacity: 0.6, lineWidth: 3 });
+
+    // 相同补丁不产生新文档，未知对象不改变文档
+    expect(setSolidStyle(styled, face.id, { color: "#112233", fillOpacity: 0.6, lineWidth: 3 })).toBe(styled);
+    expect(setSolidStyle(styled, "missing", { color: "#00ff00" })).toBe(styled);
+
+    // 顶点样式不影响坐标
+    const point = cuboid.document.objects.find((object) => isPoint3D(object))!;
+    const pointStyled = setSolidStyle(styled, point.id, { pointSize: 12, showLabel: false });
+    expect(pointStyled.objects.find((object) => object.id === point.id)?.style)
+      .toEqual({ pointSize: 12, showLabel: false });
+    expect(resolvePoint3(pointStyled, point.id)).toEqual(resolvePoint3(cuboid.document, point.id));
+  });
+
+  it("renames solid objects with duplicate guards", () => {
+    const cuboid = addCuboid({ objects: [] });
+    const point = cuboid.document.objects.find((object) => isPoint3D(object))!;
+    const face = cuboid.document.objects.find((object) => isFace3D(object))!;
+    const renamed = renameSolidObject(cuboid.document, face.id, "底面");
+    expect(renamed.objects.find((object) => object.id === face.id)?.label).toBe("底面");
+
+    expect(renameSolidObject(renamed, face.id, "  ")).toBe(renamed);
+    expect(renameSolidObject(renamed, face.id, point.label)).toBe(renamed);
+    expect(renameSolidObject(renamed, "missing", "X")).toBe(renamed);
+    expect(renameSolidObject(renamed, face.id, "底面")).toBe(renamed);
   });
 });

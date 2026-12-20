@@ -1,4 +1,7 @@
 import { compileExpression, formatNumber } from "./expression";
+import { mergeGeoStyle, normalizeObjectLabel, type GeoStyle } from "./geometry-style";
+
+export type { GeoStyle } from "./geometry-style";
 
 export interface Vec2 {
   x: number;
@@ -20,6 +23,7 @@ export interface PointObject {
   parents: string[];
   branch?: number;
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface LinearObject {
@@ -29,6 +33,7 @@ export interface LinearObject {
   kind: LinearKind;
   parents: string[];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface CircleObject {
@@ -37,6 +42,7 @@ export interface CircleObject {
   label: string;
   parents: [string, string];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface PolygonObject {
@@ -45,6 +51,7 @@ export interface PolygonObject {
   label: string;
   parents: string[];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface MeasurementObject {
@@ -53,6 +60,7 @@ export interface MeasurementObject {
   label: string;
   parents: string[];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface FunctionObject {
@@ -61,6 +69,7 @@ export interface FunctionObject {
   label: string;
   expression: string;
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export type GeoObject =
@@ -744,6 +753,43 @@ export function setObjectVisible(
   return {
     objects: document.objects.map((object) =>
       object.id === objectId ? { ...object, visible } : object,
+    ),
+  };
+}
+
+/** 更新对象样式（颜色 / 线宽 / 点大小 / 填充透明度 / 标签显示）。 */
+export function setObjectStyle(
+  document: GeoDocument,
+  objectId: string,
+  patch: unknown,
+): GeoDocument {
+  let changed = false;
+  const objects = document.objects.map((object) => {
+    if (object.id !== objectId) return object;
+    const style = mergeGeoStyle(object.style, patch);
+    if (JSON.stringify(style) === JSON.stringify(object.style || {})) return object;
+    changed = true;
+    return { ...object, style } as GeoObject;
+  });
+  return changed ? { objects } : document;
+}
+
+/** 重命名对象标签；空值或与现有其他对象重名时返回原文档。 */
+export function renameObject(
+  document: GeoDocument,
+  objectId: string,
+  label: string,
+): GeoDocument {
+  const next = normalizeObjectLabel(label);
+  if (!next) return document;
+  const target = document.objects.find((object) => object.id === objectId);
+  if (!target || target.label === next) return document;
+  if (document.objects.some((object) => object.id !== objectId && object.label === next)) {
+    return document;
+  }
+  return {
+    objects: document.objects.map((object) =>
+      object.id === objectId ? { ...object, label: next } : object,
     ),
   };
 }

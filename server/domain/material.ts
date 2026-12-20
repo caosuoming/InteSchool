@@ -70,6 +70,45 @@ export interface MaterialInput {
   tags: string[];
 }
 
+/** 数学实验素材的 content 上限（序列化后的 2D/3D 文档 JSON）。 */
+export const MATH_LAB_CONTENT_LIMIT = 2_000_000;
+/** 当前支持的数学实验快照版本号上限，与前端 MATH_LAB_EXPERIMENT_VERSION 保持一致。 */
+export const MATH_LAB_VERSION_LIMIT = 1;
+
+/**
+ * 校验数学实验素材内容：必须是可解析的实验快照（kind=mathLab、version 合法、
+ * 两个维度的 objects 均为数组），且序列化体积不超过上限。
+ * 详细字段清洗由前端 src/lib/math-lab-material.ts 负责，服务端只做安全边界校验。
+ */
+export function assertMathLabContent(content: unknown): void {
+  if (typeof content !== "string" || content.length === 0) {
+    throw new Error("数学实验素材缺少实验内容");
+  }
+  if (content.length > MATH_LAB_CONTENT_LIMIT) {
+    throw new Error("数学实验素材内容过大，请减少对象数量");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    throw new Error("数学实验素材内容不合法");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("数学实验素材内容不合法");
+  }
+  const snapshot = parsed as Record<string, unknown>;
+  const version = snapshot.version;
+  if (snapshot.kind !== "mathLab"
+    || typeof version !== "number" || !Number.isFinite(version) || version < 1 || version > MATH_LAB_VERSION_LIMIT) {
+    throw new Error("数学实验素材内容不合法");
+  }
+  const dimension = (value: unknown) => Boolean(value) && typeof value === "object"
+    && Array.isArray((value as { objects?: unknown }).objects);
+  if (!dimension(snapshot.geometry2d) || !dimension(snapshot.geometry3d)) {
+    throw new Error("数学实验素材内容不合法");
+  }
+}
+
 export const materialService = {
   async listMaterials(filter: ResourceFilter = {}): Promise<Material[]> {
     await delay(300);
@@ -92,6 +131,7 @@ export const materialService = {
     await delay(400);
     maybeThrowError();
     assertResourceCapacity(teacherId, "material");
+    if (input.type === "mathLab") assertMathLabContent(input.content);
     const now = new Date().toISOString();
     const material: Material = {
       id: genId("mat"),
@@ -129,6 +169,10 @@ export const materialService = {
     db.update("materials", (list) =>
       list.map((m) => {
         if (m.id === id) {
+          const nextType = patch.type ?? m.type;
+          if (nextType === "mathLab" && (patch.content !== undefined || m.type !== "mathLab")) {
+            assertMathLabContent(patch.content ?? m.content);
+          }
           updated = {
             ...m,
             ...patch,
