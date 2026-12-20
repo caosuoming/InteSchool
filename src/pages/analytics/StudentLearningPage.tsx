@@ -33,6 +33,8 @@ import {
 import { applyChapterPlacement, buildChapterMastery, type ChapterPlacement } from "./student-learning-chapters";
 import { ChapterMasteryCard } from "./ChapterMasteryCard";
 import { StudentDirectoryQuestionsModal, type StudentQuestionDirectory } from "./StudentDirectoryQuestionsModal";
+import { useSiblingClassRoster } from "@/hooks/useSiblingClassRoster";
+import { siblingStudentIdsFromRoster } from "@/lib/sibling-class-roster";
 import {
   loadStudentLearningPlacementPreferences,
   saveStudentLearningPlacementPreferences,
@@ -134,6 +136,11 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   const [classAvgMastery, setClassAvgMastery] = useState<KnowledgeMastery[]>([]);
   const [showComparison, setShowComparison] = useState(true);
   const [activeDirectory, setActiveDirectory] = useState<StudentQuestionDirectory | null>(null);
+  // “未做题 + 兄弟班级做过”：默认不选，勾选后按需加载兄弟班级做过的题目。
+  const [excludeSiblingClassDone, setExcludeSiblingClassDone] = useState(false);
+  const [siblingClassDoneQuestionIds, setSiblingClassDoneQuestionIds] = useState<Set<string>>(new Set());
+  const [siblingClassDoneLoading, setSiblingClassDoneLoading] = useState(false);
+  const loadSiblingRoster = useSiblingClassRoster(schoolId);
   const [collapsedKnowledgePointIds, setCollapsedKnowledgePointIds] = useState<Set<string>>(new Set());
   const placementStorageKey = studentLearningPlacementStorageKey(teacher?.id || "anonymous", schoolId);
   const [knowledgePointPlacements, setKnowledgePointPlacements] = useState<Record<string, KnowledgePointPlacement>>(
@@ -220,8 +227,14 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       masteryView,
       expandedSelectedChapterIds,
       expandedSelectedKnowledgePointIds,
+      excludeSiblingClassDone && siblingClassDoneQuestionIds.size > 0
+        ? siblingClassDoneQuestionIds
+        : undefined,
     ),
-    [allQuestions, answerDetails, expandedSelectedChapterIds, expandedSelectedKnowledgePointIds, masteryView],
+    [
+      allQuestions, answerDetails, expandedSelectedChapterIds, expandedSelectedKnowledgePointIds,
+      masteryView, excludeSiblingClassDone, siblingClassDoneQuestionIds,
+    ],
   );
 
   useEffect(() => {
@@ -343,6 +356,44 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     return () => { cancelled = true; };
   }, [selection, schoolId, studentsByClass, dateRange]);
 
+  // 切换目录或重新打开弹窗时，“兄弟班级做过”回到默认不选。
+  useEffect(() => {
+    setExcludeSiblingClassDone(false);
+  }, [activeDirectory?.view, activeDirectory?.id]);
+
+  // 勾选“兄弟班级做过”后，按同校同年级其它班级加载他们做过的题目，用于排除未做题。
+  useEffect(() => {
+    if (!excludeSiblingClassDone || trackingStudentIds.length === 0) {
+      setSiblingClassDoneQuestionIds(new Set());
+      setSiblingClassDoneLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSiblingClassDoneLoading(true);
+    void (async () => {
+      try {
+        const roster = await loadSiblingRoster();
+        if (cancelled) return;
+        const knownStudents = Object.values(studentsByClass)
+          .flat()
+          .map((student) => ({ id: student.id, classId: student.classId }));
+        const siblingIds = siblingStudentIdsFromRoster(trackingStudentIds, knownStudents, roster);
+        if (cancelled) return;
+        if (siblingIds.length === 0) {
+          setSiblingClassDoneQuestionIds(new Set());
+          return;
+        }
+        const answeredIds = await analyticsService.getAnsweredQuestionIds(siblingIds, dateRange);
+        if (!cancelled) setSiblingClassDoneQuestionIds(answeredIds);
+      } catch {
+        if (!cancelled) setSiblingClassDoneQuestionIds(new Set());
+      } finally {
+        if (!cancelled) setSiblingClassDoneLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [excludeSiblingClassDone, trackingStudentIds, studentsByClass, dateRange, loadSiblingRoster]);
+
   const trackingOpen = activeDirectory !== null;
   useEffect(() => {
     if (!trackingOpen) return;
@@ -401,6 +452,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
 
   const selectClass = (cls: AnyClass) => {
     setActiveDirectory(null);
+    setExcludeSiblingClassDone(false);
     setSelection({
       type: "class",
       classId: cls.id,
@@ -413,6 +465,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
 
   const selectStudent = (cls: AnyClass, student: Student) => {
     setActiveDirectory(null);
+    setExcludeSiblingClassDone(false);
     setSelection({
       type: "student",
       classId: cls.id,
@@ -1106,6 +1159,9 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
         answeredDetails={filteredAnswerDetails}
         unansweredQuestions={unansweredQuestions}
         loadingQuestions={loadingQuestions}
+        siblingClassDoneLoading={siblingClassDoneLoading}
+        excludeSiblingClassDone={excludeSiblingClassDone}
+        onSiblingClassDoneChange={setExcludeSiblingClassDone}
         tracking={!loading && activeDirectory && (
           <LearningTrackingPanel
             directory={loading ? null : activeDirectory}

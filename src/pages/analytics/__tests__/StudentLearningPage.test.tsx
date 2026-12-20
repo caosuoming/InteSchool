@@ -13,6 +13,8 @@ vi.mock("@/services/class", () => ({
   classService: {
     listMyClasses: vi.fn(),
     listStudentsByClass: vi.fn(),
+    listSchoolClasses: vi.fn(),
+    listResourceStudentChoices: vi.fn(),
   },
 }));
 
@@ -36,6 +38,7 @@ vi.mock("@/services/analytics", () => ({
     getSameGradeTypeAverage: vi.fn(),
     getPrevGradeBestClass: vi.fn(),
     getClassAverageMastery: vi.fn(),
+    getAnsweredQuestionIds: vi.fn(),
   },
 }));
 
@@ -98,6 +101,8 @@ describe("StudentLearningPage", () => {
 
     vi.mocked(classService.listMyClasses).mockResolvedValue([schoolClass]);
     vi.mocked(classService.listStudentsByClass).mockResolvedValue([]);
+    vi.mocked(classService.listSchoolClasses).mockResolvedValue([]);
+    vi.mocked(classService.listResourceStudentChoices).mockResolvedValue([]);
     vi.mocked(settingsService.listClassTypes).mockResolvedValue([]);
     vi.mocked(knowledgeService.listChapters).mockResolvedValue([
       { id: "book-1", schoolId: "school-1", parentId: null, name: "苏教必修第一册", order: 1, level: 0 },
@@ -136,6 +141,7 @@ describe("StudentLearningPage", () => {
     vi.mocked(analyticsService.getSameGradeTypeAverage).mockResolvedValue([]);
     vi.mocked(analyticsService.getPrevGradeBestClass).mockResolvedValue(null);
     vi.mocked(analyticsService.getClassAverageMastery).mockResolvedValue([]);
+    vi.mocked(analyticsService.getAnsweredQuestionIds).mockResolvedValue(new Set());
     vi.mocked(questionService.listQuestions).mockResolvedValue([]);
   });
 
@@ -352,4 +358,85 @@ describe("StudentLearningPage", () => {
     expect(screen.getAllByText(/历史记录题/)).toHaveLength(2);
   });
 
+  it("excludes sibling-class answered questions from the unanswered tab only after opting in", async () => {
+    const siblingClass: SchoolClass = {
+      id: "class-2",
+      type: "school",
+      schoolId: "school-1",
+      name: "高一（2）班",
+      grade: "高一",
+      gradeId: "grade-gaoyi",
+      gradeYear: 2026,
+      studentCount: 1,
+      createdBy: "teacher-1",
+      createdAt: "2026-08-01T00:00:00.000Z",
+    };
+    const ownClass: SchoolClass = { ...schoolClass, gradeId: "grade-gaoyi", gradeYear: 2026 };
+    const otherGradeClass: SchoolClass = {
+      ...schoolClass,
+      id: "class-3",
+      name: "高二（1）班",
+      grade: "高二",
+      gradeId: "grade-gaoer",
+      gradeYear: 2025,
+    };
+    vi.mocked(classService.listMyClasses).mockResolvedValue([ownClass]);
+    vi.mocked(classService.listSchoolClasses).mockResolvedValue([ownClass, siblingClass, otherGradeClass]);
+    vi.mocked(classService.listStudentsByClass).mockResolvedValue([
+      {
+        id: "student-1", name: "甲", studentNo: "1", classId: "class-1",
+        schoolId: "school-1", grade: "高一", status: "active",
+      },
+    ]);
+    vi.mocked(classService.listResourceStudentChoices).mockResolvedValue([
+      { id: "student-1", name: "甲", classId: "class-1", schoolId: "school-1", grade: "高一" },
+      { id: "student-2", name: "乙", classId: "class-2", schoolId: "school-1", grade: "高一" },
+      { id: "student-3", name: "丙", classId: "class-3", schoolId: "school-1", grade: "高二" },
+    ]);
+    const ownDoneQuestion = makeQuestion("q-own-done", "本班已做题", ["chapter-1"], ["point-1"]);
+    const siblingDoneQuestion = makeQuestion("q-sibling-done", "兄弟班已做题", ["chapter-1"], ["point-1"]);
+    const freshQuestion = makeQuestion("q-fresh", "大家都未做题", ["chapter-1"], ["point-1"]);
+    vi.mocked(questionService.listQuestions).mockResolvedValue([
+      ownDoneQuestion, siblingDoneQuestion, freshQuestion,
+    ]);
+    vi.mocked(analyticsService.getStudentAnswerDetails).mockResolvedValue([
+      {
+        question: ownDoneQuestion,
+        record: {
+          id: "record-own", studentId: "student-1", questionId: ownDoneQuestion.id,
+          lectureId: "lecture-1", isCorrect: true, score: "correct",
+          answeredAt: "2026-08-20T00:00:00.000Z",
+        },
+      },
+    ]);
+    vi.mocked(analyticsService.getAnsweredQuestionIds).mockImplementation(async (ids) => (
+      ids.includes("student-2") ? new Set(["q-sibling-done"]) : new Set(["q-own-done"])
+    ));
+
+    render(<StudentLearningPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看章节课目录 苏教必修第一册" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /未做题/ }));
+
+    const checkbox = await screen.findByRole("checkbox", { name: "兄弟班级做过" });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByRole("tab", { name: /未做题（2）/ })).toBeInTheDocument();
+    expect(screen.getByText("兄弟班已做题")).toBeInTheDocument();
+    expect(analyticsService.getAnsweredQuestionIds).not.toHaveBeenCalled();
+
+    fireEvent.click(checkbox);
+
+    await waitFor(() => {
+      expect(analyticsService.getAnsweredQuestionIds).toHaveBeenCalledWith(["student-2"], undefined);
+      expect(screen.getByRole("tab", { name: /未做题（1）/ })).toBeInTheDocument();
+    });
+    expect(screen.queryByText("兄弟班已做题")).not.toBeInTheDocument();
+    expect(screen.getByText("大家都未做题")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "兄弟班级做过" }));
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /未做题（2）/ })).toBeInTheDocument();
+    });
+    expect(screen.getByText("兄弟班已做题")).toBeInTheDocument();
+  });
 });
