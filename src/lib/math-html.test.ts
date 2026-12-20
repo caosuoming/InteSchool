@@ -35,6 +35,18 @@ describe("renderMathHtml", () => {
       "data-latex", String.raw`\begin{cases}x=1\\y=2\end{cases}`,
     );
   });
+  it("renders historical superscript-arrow single-letter vectors with a centered arrow", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMathHtml("已知向量 ${a}^{\\rightarrow }$ 与 ${b}^{→}$。");
+    const formulas = Array.from(container.querySelectorAll<HTMLElement>(".katex-formula"));
+    expect(formulas.map((formula) => formula.dataset.latex)).toEqual([
+      String.raw`\vec{a}`,
+      String.raw`\vec{b}`,
+    ]);
+    expect(formulas.every((formula) => formula.querySelector(".katex-accent"))).toBe(true);
+    expect(container.querySelector(".katex-error")).toBeNull();
+  });
+
   it("renders inline formulas in plain question text", () => {
     const container = document.createElement("div");
     container.innerHTML = renderMathHtml("已知 $x^2+y^2=1$，求 $x+y$。");

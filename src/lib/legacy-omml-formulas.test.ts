@@ -143,6 +143,16 @@ n\cdot\overrightarrow{AB}=4\sqrt{3}x=0,
       .toBe(String.raw`$p\nRightarrow q$`);
   });
 
+  it("centers historical single-letter vector arrows stored as superscripts", () => {
+    expect(
+      normalizeLegacyOmmlMathText("已知向量 ${a}^{\\rightarrow }$ 与 ${b}^{→}$，且 ${0}^{\\rightarrow}$。"),
+    ).toBe(String.raw`已知向量 $\vec{a}$ 与 $\vec{b}$，且 $\vec{0}$。`);
+    expect(normalizeLegacyOmmlMathText("反向向量 ${a}^{\\leftarrow }$。"))
+      .toBe(String.raw`反向向量 $\overleftarrow{a}$。`);
+    expect(normalizeLegacyOmmlMathText("${x}^{2}+{e}^{x}$"))
+      .toBe("${x}^{2}+{e}^{x}$");
+  });
+
   it("recovers an unwrapped parenthesized equation without modifying regular prose", () => {
     const source = String.raw`所以\left(k-n\right)^{2}=0，即 k=n。`;
     expect(normalizeLegacyOmmlMathText(source))

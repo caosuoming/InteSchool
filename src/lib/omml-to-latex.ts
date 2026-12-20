@@ -633,10 +633,26 @@ function hasMathAncestor(element: Element, localName: string): boolean {
 
 const RIGHT_VECTOR_GLYPHS = new Set(["→", "⃗", "⟶", "⇀"]);
 const LEFT_VECTOR_GLYPHS = new Set(["←", "⃖", "⟵", "↼"]);
+const SINGLE_LETTER_VECTOR_PATTERN =
+  /^\{?([A-Za-z0-9])\}?((?:_(?:\{[^{}]*\}|[A-Za-z0-9]+)|\^(?:\{[^{}]*\}|[A-Za-z0-9]+))*)$/;
 
-function spanningVectorAccent(glyph: string, body: string): string | null {
-  if (RIGHT_VECTOR_GLYPHS.has(glyph)) return `\\overrightarrow{${body}}`;
-  if (LEFT_VECTOR_GLYPHS.has(glyph)) return `\\overleftarrow{${body}}`;
+type VectorArrowDirection = "right" | "left";
+
+function vectorArrowDirection(value: string): VectorArrowDirection | null {
+  const normalized = value.trim().replace(/\s+/g, "").replace(/\\\\+/g, "\\");
+  if (
+    RIGHT_VECTOR_GLYPHS.has(normalized)
+    || /^\\(?:long)?rightarrow$/.test(normalized)
+    || /^\\(?:to|vec)$/.test(normalized)
+  ) {
+    return "right";
+  }
+  if (
+    LEFT_VECTOR_GLYPHS.has(normalized)
+    || /^\\(?:long)?leftarrow$/.test(normalized)
+  ) {
+    return "left";
+  }
   return null;
 }
 
@@ -650,16 +666,33 @@ function isPointPair(body: string): boolean {
   return /^[A-Z]{2}$/.test(labels);
 }
 
+function singleLetterVector(body: string): { letter: string; suffix: string } | null {
+  const match = SINGLE_LETTER_VECTOR_PATTERN.exec(body.trim());
+  if (!match) return null;
+  return { letter: match[1], suffix: match[2] };
+}
+
+function vectorAccentFromDirection(direction: VectorArrowDirection, body: string): string {
+  const single = singleLetterVector(body);
+  if (single) {
+    const accent = direction === "right" ? "\\vec" : "\\overleftarrow";
+    return `${accent}{${single.letter}}${single.suffix}`;
+  }
+  return direction === "right"
+    ? `\\overrightarrow{${body}}`
+    : `\\overleftarrow{${body}}`;
+}
+
+function spanningVectorAccent(glyph: string, body: string): string | null {
+  const direction = vectorArrowDirection(glyph);
+  return direction ? vectorAccentFromDirection(direction, body) : null;
+}
+
 function vectorLimitAccent(limit: string, body: string): string | null {
-  if (!isPointPair(body)) return null;
-  const normalized = limit.trim();
-  if (/^\\(?:long)?rightarrow$/.test(normalized) || RIGHT_VECTOR_GLYPHS.has(normalized)) {
-    return spanningVectorAccent("→", body);
-  }
-  if (/^\\(?:long)?leftarrow$/.test(normalized) || LEFT_VECTOR_GLYPHS.has(normalized)) {
-    return spanningVectorAccent("←", body);
-  }
-  return null;
+  const direction = vectorArrowDirection(limit);
+  if (!direction) return null;
+  if (!singleLetterVector(body) && !isPointPair(body)) return null;
+  return vectorAccentFromDirection(direction, body);
 }
 
 /**
@@ -672,9 +705,6 @@ function convertAcc(el: Element): string {
   const chr = chrEl?.getAttribute("m:val") || chrEl?.getAttribute("val") || "⃗";
 
   const e = getMathChild(el, "e");
-  if (chr === "⃗" && /^[A-Za-z0-9]$/.test(e)) {
-    return `\\vec{${e}}`;
-  }
   const vectorAccent = spanningVectorAccent(chr, e);
   if (vectorAccent) return vectorAccent;
   const accent = mapAccent(chr);
