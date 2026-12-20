@@ -73,10 +73,12 @@ export function filterUnansweredQuestions(
   view: StudentQuestionDirectoryView,
   selectedChapterIds: ReadonlySet<string>,
   selectedKnowledgePointIds: ReadonlySet<string>,
+  excludedQuestionIds?: ReadonlySet<string>,
 ): Question[] {
   const answeredQuestionIds = new Set(details.map((detail) => detail.record.questionId));
   return questions.filter((question) => (
     !answeredQuestionIds.has(question.id)
+    && !excludedQuestionIds?.has(question.id)
     && questionMatchesSelectedDirectories(
       question,
       view,

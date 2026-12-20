@@ -54,6 +54,8 @@ import { getQuestionOptionGridColumns } from "@/lib/question-option-layout";
 import { inferScore } from "@/services/analytics";
 import { generateQuestionDocx } from "@/lib/docx";
 import { treeNameMap } from "@/lib/basket-audience";
+import { useSiblingClassRoster } from "@/hooks/useSiblingClassRoster";
+import { siblingStudentIdsFromRoster, type SiblingClassRoster } from "@/lib/sibling-class-roster";
 import { QuestionStudentUsage } from "./QuestionStudentUsage";
 
 const QuestionDetail = lazy(() => import("@/components/question/QuestionDetail"));
@@ -298,7 +300,22 @@ export default function QuestionBankPage({
     [pendingQuestionAssignments],
   );
   const [excludeDone, setExcludeDone] = useState(true);
+  const [excludeSiblingDone, setExcludeSiblingDone] = useState(false);
+  const [siblingRoster, setSiblingRoster] = useState<SiblingClassRoster | null>(null);
   const [showDoneOnly, setShowDoneOnly] = useState(false);
+  const loadSiblingRoster = useSiblingClassRoster(teacher?.schoolId);
+  // 兄弟班级排除只在“自动排除做过和待做的题目”生效时启用，默认不选。
+  const siblingDoneFilterActive = mode === "use" && excludeDone && !showDoneOnly
+    && excludeSiblingDone && selectedStudentIds.length > 0;
+  // 兄弟班级学生 ID：仅在勾选“兄弟班级做过的题”且排除做过题生效时使用。
+  const siblingStudentIds = useMemo(() => {
+    if (!siblingRoster || !siblingDoneFilterActive) return [];
+    const knownStudents = [
+      ...students.map((item) => ({ id: item.id, classId: item.classId })),
+      ...(resourceStudents || []).map((item) => ({ id: item.id, classId: item.classId })),
+    ];
+    return siblingStudentIdsFromRoster(selectedStudentIds, knownStudents, siblingRoster);
+  }, [siblingRoster, siblingDoneFilterActive, selectedStudentIds, students, resourceStudents]);
   const [timeRangeKey, setTimeRangeKey] = useState<TimeRangeKey>("all");
   const dateRange = useMemo(() => getDateRange(timeRangeKey), [timeRangeKey]);
 
@@ -390,13 +407,17 @@ export default function QuestionBankPage({
       const doneOnly = mode === "use" && showDoneOnly && selectedStudentIds.length > 0;
       const answeredOnlyIds = doneOnly ? new Set(await analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange)) : null;
       if (mode === "use" && !doneOnly && excludeDone && selectedStudentIds.length > 0) {
-        const [answeredIds, pendingAssignments] = await Promise.all([
+        const [answeredIds, pendingAssignments, siblingAnsweredIds] = await Promise.all([
           analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange, true),
           analyticsService.listPendingQuestionAssignments(selectedStudentIds),
+          siblingStudentIds.length > 0
+            ? analyticsService.getAnsweredQuestionIds(siblingStudentIds, dateRange, true)
+            : Promise.resolve(new Set<string>()),
         ]);
         excludeIds = Array.from(new Set([
           ...answeredIds,
           ...pendingAssignments.map((item) => item.questionId),
+          ...siblingAnsweredIds,
         ]));
       }
 
@@ -469,7 +490,7 @@ export default function QuestionBankPage({
     teacher, submittedKeyword, searchFields, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors, chapterLogic, knowledgeLogic, methodLogic, errorLogic,
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
-    selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, sortKey, trainingStatus, dateRange,
+    selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, siblingStudentIds, sortKey, trainingStatus, dateRange,
     currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort,
   ]);
 
@@ -575,6 +596,19 @@ export default function QuestionBankPage({
     });
     return () => { cancelled = true; };
   }, [teacher, selectedStudentIds.length, showStudentPicker]);
+
+  // 勾选“兄弟班级做过的题”时，按同校同年级其它班级加载兄弟班级学生 ID。
+  useEffect(() => {
+    if (!siblingDoneFilterActive) {
+      setSiblingRoster(null);
+      return;
+    }
+    let cancelled = false;
+    void loadSiblingRoster()
+      .then((roster) => { if (!cancelled) setSiblingRoster(roster); })
+      .catch(() => { if (!cancelled) setSiblingRoster(null); });
+    return () => { cancelled = true; };
+  }, [siblingDoneFilterActive, loadSiblingRoster]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1361,20 +1395,37 @@ export default function QuestionBankPage({
                     已针对 <span className="font-medium text-ink-900">{selectedStudentIds.length} 名学生</span> 优化排序
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap items-start gap-3">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" checked={showDoneOnly} onChange={(e) => { setShowDoneOnly(e.target.checked); if (e.target.checked) setExcludeDone(false); }} />
+                  <input type="checkbox" checked={showDoneOnly} onChange={(e) => { setShowDoneOnly(e.target.checked); if (e.target.checked) { setExcludeDone(false); setExcludeSiblingDone(false); } }} />
                   做过的题目
                 </label>
+                <div className="flex flex-col gap-1.5">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
                     type="checkbox"
                     checked={excludeDone}
-                    onChange={(e) => { setExcludeDone(e.target.checked); if (e.target.checked) setShowDoneOnly(false); }}
+                    onChange={(e) => { setExcludeDone(e.target.checked); if (e.target.checked) setShowDoneOnly(false); else setExcludeSiblingDone(false); }}
                     className="w-4 h-4 rounded border-ink-300 text-gold-500 focus:ring-gold-500"
                   />
                   <span className="text-ink-600">自动排除做过和待做的题目</span>
                 </label>
+                {excludeDone && (
+                  <label
+                    className="flex items-center gap-1.5 text-xs cursor-pointer pl-6"
+                    title="同时排除同校同年级兄弟班级学生做过的题目"
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label="兄弟班级做过的题"
+                      checked={excludeSiblingDone}
+                      onChange={(e) => setExcludeSiblingDone(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-ink-300 text-gold-500 focus:ring-gold-500"
+                    />
+                    <span className="text-ink-600">兄弟班级做过的题</span>
+                  </label>
+                )}
+                </div>
                 </div>
               </div>
             )}

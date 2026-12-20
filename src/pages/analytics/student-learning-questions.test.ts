@@ -118,4 +118,29 @@ describe("student learning question filters", () => {
       new Set(),
     ).map((item) => item.id)).toEqual(["q-other"]);
   });
+
+  it("drops questions answered by sibling classes when exclusion ids are provided", () => {
+    const unseen = question("q-unseen", ["chapter-root"], ["kp-root"]);
+    const siblingDone = question("q-sibling", ["chapter-root"], ["kp-root"]);
+    const selectedChapters = expandedChapterSelection(chapters, new Set(["chapter-root"]));
+    const questions = [unseen, siblingDone];
+
+    expect(filterUnansweredQuestions(
+      questions,
+      answerDetails,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      new Set(["q-sibling"]),
+    ).map((item) => item.id)).toEqual(["q-unseen"]);
+
+    expect(filterUnansweredQuestions(
+      questions,
+      answerDetails,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      new Set(),
+    ).map((item) => item.id)).toEqual(["q-unseen", "q-sibling"]);
+  });
 });

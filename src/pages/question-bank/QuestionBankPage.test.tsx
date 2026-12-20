@@ -128,6 +128,8 @@ vi.mock("@/services/class", () => ({
   classService: {
     listMyClasses: vi.fn(),
     listMyStudents: vi.fn(),
+    listSchoolClasses: vi.fn(),
+    listResourceStudentChoices: vi.fn(),
   },
 }));
 
@@ -220,6 +222,8 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(basketService.updateQuestionBaskets).mockResolvedValue({ addedBasketIds: [], removedBasketIds: [] });
     vi.mocked(classService.listMyClasses).mockResolvedValue([]);
     vi.mocked(classService.listMyStudents).mockResolvedValue([]);
+    vi.mocked(classService.listSchoolClasses).mockResolvedValue([]);
+    vi.mocked(classService.listResourceStudentChoices).mockResolvedValue([]);
     vi.mocked(prepService.getUsedQuestionIds).mockResolvedValue([]);
     vi.mocked(quotaService.getQuota).mockResolvedValue(null as never);
     vi.mocked(analyticsService.getSchoolQuestionStats).mockResolvedValue([]);
@@ -1209,5 +1213,71 @@ describe("QuestionBankPage personal resource scope", () => {
     });
 
     await waitFor(() => expect(screen.queryByText(/校得分率/)).not.toBeInTheDocument());
+  });
+
+  it("excludes sibling-class answered questions only when the sub-checkbox is selected", async () => {
+    const students: Student[] = [
+      { id: "student-a", name: "甲", studentNo: "1", schoolId: "school-2", classId: "class-1", grade: "高一", status: "active" },
+      { id: "student-b", name: "乙", studentNo: "2", schoolId: "school-2", classId: "class-2", grade: "高一", status: "active" },
+      { id: "student-c", name: "丙", studentNo: "3", schoolId: "school-2", classId: "class-2", grade: "高一", status: "active" },
+    ];
+    const classes: SchoolClass[] = ["class-1", "class-2", "class-3"].map((id, index) => ({
+      id, type: "school", schoolId: "school-2", name: `高一（${index + 1}）班`,
+      grade: "高一", gradeId: "grade-gaoyi", gradeYear: 2026, studentCount: 1,
+      createdBy: "teacher-1", createdAt: "2026-09-01T00:00:00.000Z",
+    }));
+    const otherGradeClass: SchoolClass = {
+      id: "class-grade2", type: "school", schoolId: "school-2", name: "高二（1）班",
+      grade: "高二", gradeId: "grade-gaoer", gradeYear: 2025, studentCount: 1,
+      createdBy: "teacher-1", createdAt: "2026-09-01T00:00:00.000Z",
+    };
+    vi.mocked(classService.listMyStudents).mockResolvedValue(students);
+    vi.mocked(classService.listMyClasses).mockResolvedValue(classes);
+    vi.mocked(classService.listSchoolClasses).mockResolvedValue([...classes, otherGradeClass]);
+    vi.mocked(classService.listResourceStudentChoices).mockResolvedValue(
+      [...students, { id: "student-d", name: "丁", classId: "class-grade2", schoolId: "school-2", grade: "高二" }],
+    );
+    vi.mocked(analyticsService.getAnsweredQuestionIds).mockImplementation(async (ids) => (
+      ids.includes("student-a") ? new Set(["q-own"])
+        : new Set(["q-sibling", "q-sibling-same"])
+    ));
+
+    render(<MemoryRouter><QuestionBankPage studentIds={["student-a"]} hideStudentPicker /></MemoryRouter>);
+
+    const siblingCheckbox = await screen.findByRole("checkbox", { name: "兄弟班级做过的题" });
+    expect(siblingCheckbox).not.toBeChecked();
+    await waitFor(() => expect(analyticsService.getAnsweredQuestionIds).toHaveBeenCalledWith(["student-a"], undefined, true));
+    expect(vi.mocked(questionService.listQuestionPage).mock.calls.at(-1)?.[0].excludeQuestionIds)
+      .not.toContain("q-sibling");
+
+    fireEvent.click(siblingCheckbox);
+
+    await waitFor(() => {
+      expect(analyticsService.getAnsweredQuestionIds).toHaveBeenCalledWith(
+        ["student-b", "student-c"],
+        undefined,
+        true,
+      );
+      expect(vi.mocked(questionService.listQuestionPage).mock.calls.at(-1)?.[0].excludeQuestionIds)
+        .toEqual(expect.arrayContaining(["q-own", "q-sibling", "q-sibling-same"]));
+    });
+
+    // 取消“自动排除”后子选项随之下线，不再排除做过题。
+    fireEvent.click(screen.getByRole("checkbox", { name: "自动排除做过和待做的题目" }));
+    expect(screen.queryByRole("checkbox", { name: "兄弟班级做过的题" })).not.toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(questionService.listQuestionPage).mock.calls.at(-1)?.[0].excludeQuestionIds)
+      .toEqual([]));
+  });
+
+  it("hides the sibling-class checkbox and never queries sibling answers when no student is selected", async () => {
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [], total: 0 });
+
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenCalled());
+    expect(screen.queryByRole("checkbox", { name: "兄弟班级做过的题" })).not.toBeInTheDocument();
+    expect(classService.listSchoolClasses).not.toHaveBeenCalled();
+    expect(classService.listResourceStudentChoices).not.toHaveBeenCalled();
+    expect(analyticsService.getAnsweredQuestionIds).not.toHaveBeenCalled();
   });
 });

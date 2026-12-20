@@ -57,6 +57,12 @@ interface StudentDirectoryQuestionsModalProps {
   answeredDetails: StudentAnswerDetail[];
   unansweredQuestions: Question[];
   loadingQuestions: boolean;
+  /** 兄弟班级做题情况的加载状态，仅用于勾选后的轻量提示。 */
+  siblingClassDoneLoading?: boolean;
+  /** 是否已勾选“兄弟班级做过”；由上层持有状态，应与 `unansweredQuestions` 的过滤保持一致。 */
+  excludeSiblingClassDone?: boolean;
+  /** 勾选或取消“兄弟班级做过”时通知上层，以便按需加载兄弟班级题目。 */
+  onSiblingClassDoneChange?: (checked: boolean) => void;
   tracking?: ReactNode;
   onPlacementChange: (placement: LearningTreePlacement) => void;
   onClose: () => void;
@@ -68,6 +74,9 @@ export function StudentDirectoryQuestionsModal({
   answeredDetails,
   unansweredQuestions,
   loadingQuestions,
+  siblingClassDoneLoading = false,
+  excludeSiblingClassDone = false,
+  onSiblingClassDoneChange,
   tracking,
   onPlacementChange,
   onClose,
@@ -227,40 +236,63 @@ export function StudentDirectoryQuestionsModal({
           <div className="flex justify-center py-10">
             <Spinner size={20} />
           </div>
-        ) : unansweredQuestions.length === 0 ? (
-          <div className="py-10 text-center text-sm text-ink-400">该目录下暂无未做题</div>
         ) : (
-          <div className="space-y-2">
-            {unansweredQuestions.map((question) => {
-              const rowKey = `unanswered:${question.id}`;
-              return (
-                <div
-                  key={question.id}
-                  className="rounded-lg border border-ink-100 p-3 transition-colors hover:bg-mist/30"
-                >
-                  <div className="mb-1 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant="default">{questionTypeLabel[question.type] || question.type}</Badge>
-                      <span className="text-[10px] text-ink-400">
-                        难度：{"★".repeat(question.difficulty)}
-                      </span>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-mist/40 px-3 py-2">
+              <label className="flex items-center gap-2 text-xs cursor-pointer" title="排除同校同年级兄弟班级学生做过的题目">
+                <input
+                  type="checkbox"
+                  aria-label="兄弟班级做过"
+                  checked={excludeSiblingClassDone}
+                  onChange={(event) => {
+                    onSiblingClassDoneChange?.(event.target.checked);
+                  }}
+                  className="w-3.5 h-3.5 rounded border-ink-300 text-gold-500 focus:ring-gold-500"
+                />
+                <span className="text-ink-600">兄弟班级做过</span>
+              </label>
+              {excludeSiblingClassDone && siblingClassDoneLoading && (
+                <span className="flex items-center gap-1 text-xs text-ink-400">
+                  <Spinner size={12} /> 正在加载兄弟班级做题情况
+                </span>
+              )}
+            </div>
+            {unansweredQuestions.length === 0 ? (
+              <div className="py-10 text-center text-sm text-ink-400">该目录下暂无未做题</div>
+            ) : (
+              <div className="space-y-2">
+                {unansweredQuestions.map((question) => {
+                  const rowKey = `unanswered:${question.id}`;
+                  return (
+                    <div
+                      key={question.id}
+                      className="rounded-lg border border-ink-100 p-3 transition-colors hover:bg-mist/30"
+                    >
+                      <div className="mb-1 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="default">{questionTypeLabel[question.type] || question.type}</Badge>
+                          <span className="text-[10px] text-ink-400">
+                            难度：{"★".repeat(question.difficulty)}
+                          </span>
+                        </div>
+                        <AddToBasketDropdown
+                          resourceType="question"
+                          resourceId={question.id}
+                          resourceTitle={question.stem}
+                          variant="outline"
+                          quickLabel="加入资源篮"
+                        />
+                      </div>
+                      <ExpandableQuestionContent
+                        question={question}
+                        expanded={expandedRows.has(rowKey)}
+                        onToggle={() => toggleExpanded(rowKey)}
+                      />
                     </div>
-                    <AddToBasketDropdown
-                      resourceType="question"
-                      resourceId={question.id}
-                      resourceTitle={question.stem}
-                      variant="outline"
-                      quickLabel="加入资源篮"
-                    />
-                  </div>
-                  <ExpandableQuestionContent
-                    question={question}
-                    expanded={expandedRows.has(rowKey)}
-                    onToggle={() => toggleExpanded(rowKey)}
-                  />
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
