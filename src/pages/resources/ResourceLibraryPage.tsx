@@ -75,6 +75,7 @@ const materialTypeLabel: Record<MaterialType, string> = {
   link: "链接",
   file: "文件",
   knowledgeBlock: "知识块",
+  mathLab: "数学实验",
 };
 
 export default function ResourceLibraryPage() {

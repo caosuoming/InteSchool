@@ -82,7 +82,7 @@ export function ResourceCover({ title, type, coverUrl, fileUrl, content, answerS
           <Suspense fallback={<CoverPlaceholder />}><PdfCover key={fileUrl} fileUrl={fileUrl} /></Suspense>
         ) : type === "ppt" && isUploadedFile(fileUrl) ? (
           <Suspense fallback={<CoverPlaceholder />}><PptCover key={fileUrl} fileUrl={fileUrl} /></Suspense>
-        ) : content && (type === "text" || type === "knowledgeBlock") ? (
+        ) : content && (type === "text" || type === "knowledgeBlock" || type === "mathLab") ? (
           <div className="h-full overflow-hidden bg-paper p-3 text-xs leading-relaxed text-ink-700">
             {type === "knowledgeBlock" ? <MathHtml>{content}</MathHtml> : content}
           </div>

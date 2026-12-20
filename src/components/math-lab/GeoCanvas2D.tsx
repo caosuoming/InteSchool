@@ -48,6 +48,8 @@ interface GeoCanvas2DProps {
   selectedId: string | null;
   palette: MathLabPalette;
   showGrid: boolean;
+  /** 全屏（或页面内最大化）时让画布占满可用高度。 */
+  fullscreen?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onToolClick: (payload: GeoCanvas2DClickPayload) => void;
   onSelectObject: (id: string | null) => void;
@@ -175,6 +177,79 @@ function drawGrid(
   ctx.fillText("y", origin.x + 8, 14);
 }
 
+interface ResolvedObjectStyle {
+  color: string;
+  lineWidth: number;
+  pointSize: number;
+  fillOpacity: number | undefined;
+  showLabel: boolean;
+  halo: boolean;
+}
+
+function resolveObjectStyle(
+  object: GeoObject,
+  palette: MathLabPalette,
+  selected: boolean,
+): ResolvedObjectStyle {
+  const style = object.style || {};
+  const fallbackColor = object.type === "function"
+    ? palette.circle
+    : isPolygon(object)
+      ? palette.polygonStroke
+      : isCircle(object)
+        ? palette.circle
+        : isLinear(object)
+          ? palette.line
+          : isPoint(object)
+            ? palette.point
+            : palette.measurement;
+  const fallbackLineWidth = isPolygon(object) ? 1.8 : 2;
+  const fallbackPointSize = 4.5;
+  const fallbackFillOpacity = isPolygon(object) ? 0.16 : undefined;
+  return {
+    color: style.color || fallbackColor,
+    lineWidth: style.lineWidth ?? fallbackLineWidth,
+    pointSize: style.pointSize ?? fallbackPointSize,
+    fillOpacity: style.fillOpacity ?? fallbackFillOpacity,
+    showLabel: style.showLabel !== false,
+    halo: selected,
+  };
+}
+
+/** 选中光晕：同一条路径上先描一层半透明粗线，再描主体，保证选中状态醒目。 */
+function strokeWithSelection(
+  ctx: CanvasRenderingContext2D,
+  palette: MathLabPalette,
+  color: string,
+  lineWidth: number,
+  selected: boolean,
+) {
+  if (selected) {
+    ctx.strokeStyle = hexWithAlpha(palette.selection, 0.32);
+    ctx.lineWidth = lineWidth + 7;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = selected ? palette.selection : color;
+  ctx.lineWidth = selected ? lineWidth + 1.2 : lineWidth;
+  ctx.stroke();
+}
+
+function drawSelectionHandles(
+  ctx: CanvasRenderingContext2D,
+  palette: MathLabPalette,
+  handles: Vec2[],
+) {
+  for (const handle of handles) {
+    ctx.beginPath();
+    ctx.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = palette.background;
+    ctx.fill();
+    ctx.strokeStyle = palette.selection;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+}
+
 function drawObjects(
   ctx: CanvasRenderingContext2D,
   document: GeoDocument,
@@ -185,12 +260,12 @@ function drawObjects(
 ) {
   for (const object of document.objects) {
     if (!object.visible) continue;
+    const selected = object.id === selectedId;
+    const style = resolveObjectStyle(object, palette, selected);
     if (object.type === "function") {
       const left = (0 - transform.originX) / transform.scale;
       const right = (viewport.width - transform.originX) / transform.scale;
       const segments = functionSamples(object, left, right, 280);
-      ctx.strokeStyle = object.id === selectedId ? palette.selection : palette.circle;
-      ctx.lineWidth = object.id === selectedId ? 2.6 : 2;
       for (const segment of segments) {
         ctx.beginPath();
         segment.forEach((point, index) => {
@@ -198,11 +273,11 @@ function drawObjects(
           if (index === 0) ctx.moveTo(screen.x, screen.y);
           else ctx.lineTo(screen.x, screen.y);
         });
-        ctx.stroke();
+        strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       }
       const sampleX = left + (right - left) * 0.82;
       const sample = segmentForLabel(object, sampleX);
-      if (sample !== null) {
+      if (sample !== null && style.showLabel) {
         const screen = worldToScreen({ x: sampleX, y: sample }, transform);
         ctx.fillStyle = palette.text;
         ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -211,7 +286,8 @@ function drawObjects(
       continue;
     }
     if (isPolygon(object)) {
-      const points = polygonPoints(document, object).map((point) => worldToScreen(point, transform));
+      const worldPoints = polygonPoints(document, object);
+      const points = worldPoints.map((point) => worldToScreen(point, transform));
       if (points.length < 3) continue;
       ctx.beginPath();
       points.forEach((point, index) => {
@@ -219,11 +295,13 @@ function drawObjects(
         else ctx.lineTo(point.x, point.y);
       });
       ctx.closePath();
-      ctx.fillStyle = object.id === selectedId ? hexWithAlpha(palette.selection, 0.26) : palette.polygonFill;
+      const fillAlpha = style.fillOpacity ?? 0.16;
+      ctx.fillStyle = selected
+        ? hexWithAlpha(palette.selection, Math.min(1, fillAlpha + 0.14))
+        : hexWithAlpha(style.color, fillAlpha);
       ctx.fill();
-      ctx.strokeStyle = object.id === selectedId ? palette.selection : palette.polygonStroke;
-      ctx.lineWidth = object.id === selectedId ? 2.6 : 1.8;
-      ctx.stroke();
+      strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
+      if (selected) drawSelectionHandles(ctx, palette, points);
       continue;
     }
     if (isCircle(object)) {
@@ -231,23 +309,31 @@ function drawObjects(
       if (!circle) continue;
       const center = worldToScreen(circle.center, transform);
       const radius = circle.radius * transform.scale;
-      ctx.strokeStyle = object.id === selectedId ? palette.selection : palette.circle;
-      ctx.lineWidth = object.id === selectedId ? 2.6 : 2;
       ctx.beginPath();
       ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
-      ctx.stroke();
+      if (style.fillOpacity !== undefined && style.fillOpacity > 0) {
+        ctx.fillStyle = selected
+          ? hexWithAlpha(palette.selection, Math.min(1, style.fillOpacity + 0.14))
+          : hexWithAlpha(style.color, style.fillOpacity);
+        ctx.fill();
+      }
+      strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
+      if (selected) {
+        drawSelectionHandles(ctx, palette, [
+          center,
+          { x: center.x + radius, y: center.y },
+        ]);
+      }
       continue;
     }
     if (isLinear(object)) {
       const bounds = linearBounds(document, object, viewport, transform);
       if (!bounds) continue;
-      ctx.strokeStyle = object.id === selectedId ? palette.selection : palette.line;
-      ctx.lineWidth = object.id === selectedId ? 2.8 : 2;
       ctx.setLineDash(object.type === "line" ? [8, 5] : object.kind === "parallel" || object.kind === "perpendicular" ? [6, 4] : []);
       ctx.beginPath();
       ctx.moveTo(bounds.x1, bounds.y1);
       ctx.lineTo(bounds.x2, bounds.y2);
-      ctx.stroke();
+      strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       ctx.setLineDash([]);
       if (object.type === "ray") {
         drawArrowHead(
@@ -257,8 +343,14 @@ function drawObjects(
             x: bounds.x1 + (bounds.x2 - bounds.x1) * 0.001,
             y: bounds.y1 + (bounds.y2 - bounds.y1) * 0.001,
           },
-          object.id === selectedId ? palette.selection : palette.line,
+          selected ? palette.selection : style.color,
         );
+      }
+      if (selected && object.type === "segment") {
+        drawSelectionHandles(ctx, palette, [
+          { x: bounds.x1, y: bounds.y1 },
+          { x: bounds.x2, y: bounds.y2 },
+        ]);
       }
       continue;
     }
@@ -266,17 +358,29 @@ function drawObjects(
       const coordinates = pointById(document, object.id);
       if (!coordinates) continue;
       const screen = worldToScreen(coordinates, transform);
-      const selected = object.id === selectedId;
+      const radius = style.pointSize;
+      if (selected) {
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, radius + 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = hexWithAlpha(palette.selection, 0.26);
+        ctx.fill();
+      }
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y, selected ? 6 : 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = object.kind === "free" ? palette.pointFill : palette.dependentPoint;
+      ctx.arc(screen.x, screen.y, selected ? radius + 1.5 : radius, 0, Math.PI * 2);
+      ctx.fillStyle = object.style?.color
+        ? hexWithAlpha(object.style.color, 0.6)
+        : object.kind === "free"
+          ? palette.pointFill
+          : palette.dependentPoint;
       ctx.fill();
       ctx.lineWidth = selected ? 2.4 : 1.6;
-      ctx.strokeStyle = selected ? palette.selection : palette.point;
+      ctx.strokeStyle = selected ? palette.selection : style.color;
       ctx.stroke();
-      ctx.fillStyle = palette.text;
-      ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillText(object.label, screen.x + 8, screen.y - 8);
+      if (style.showLabel) {
+        ctx.fillStyle = palette.text;
+        ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
+        ctx.fillText(object.label, screen.x + radius + 4, screen.y - radius - 4);
+      }
       continue;
     }
     if (object.type === "length" || object.type === "angle" || object.type === "area") {
@@ -288,8 +392,8 @@ function drawObjects(
         if (first && second) {
           const a = worldToScreen(first, transform);
           const b = worldToScreen(second, transform);
-          ctx.strokeStyle = palette.measurement;
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = selected ? palette.selection : style.color;
+          ctx.lineWidth = selected ? 2 : 1;
           ctx.setLineDash([3, 3]);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -306,21 +410,23 @@ function drawObjects(
           const center = worldToScreen(vertex, transform);
           const start = Math.atan2(-(first.y - vertex.y), first.x - vertex.x);
           const end = Math.atan2(-(second.y - vertex.y), second.x - vertex.x);
-          ctx.strokeStyle = palette.measurement;
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = selected ? palette.selection : style.color;
+          ctx.lineWidth = selected ? 2.4 : 1.4;
+          ctx.setLineDash(selected ? [5, 3] : []);
           ctx.beginPath();
           ctx.arc(center.x, center.y, 26, start, end, false);
           ctx.stroke();
+          ctx.setLineDash([]);
         }
       }
       const anchor = measurementAnchor2D(document, object);
-      if (anchor) {
+      if (anchor && style.showLabel) {
         const screen = worldToScreen(anchor, transform);
         ctx.fillStyle = palette.background;
         ctx.globalAlpha = 0.82;
         ctx.fillRect(screen.x - 34, screen.y - 12, 92, 20);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = object.id === selectedId ? palette.selection : palette.measurement;
+        ctx.fillStyle = selected ? palette.selection : style.color;
         ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillText(label, screen.x - 30, screen.y + 3);
       }
@@ -388,6 +494,7 @@ export function GeoCanvas2D({
   selectedId,
   palette,
   showGrid,
+  fullscreen = false,
   onShowGridChange,
   onToolClick,
   onSelectObject,
@@ -648,7 +755,10 @@ export function GeoCanvas2D({
   return (
     <div
       ref={containerRef}
-      className="relative h-[62vh] min-h-[420px] w-full overflow-hidden rounded-xl border border-ink-100 bg-paper"
+      className={cn(
+        "relative w-full overflow-hidden rounded-xl border border-ink-100 bg-paper",
+        fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+      )}
       data-testid="geo-canvas-2d-container"
     >
       <canvas

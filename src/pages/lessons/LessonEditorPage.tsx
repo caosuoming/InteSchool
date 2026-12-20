@@ -59,6 +59,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { cn } from "@/lib/utils";
+import { mathLabExperimentSummary } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
 import { PresentationMode } from "./PresentationMode";
 import { WpsFormulaEditor } from "@/components/editor/WpsFormulaEditor";
@@ -100,6 +101,7 @@ const MATERIAL_TYPE_LABEL: Record<MaterialType, string> = {
   link: "链接",
   file: "文件",
   knowledgeBlock: "知识块",
+  mathLab: "数学实验",
 };
 
 function getPresentationReferenceSize() {
@@ -948,7 +950,10 @@ export function LessonEditorPage() {
           : undefined;
       const content = material.type === "knowledgeBlock"
         ? `${material.title}${material.content ? `\n${material.content}` : ""}`
-        : material.content || material.title;
+        : material.type === "mathLab"
+          // 数学实验素材的 content 为实验 JSON，插入课堂时仅展示标题与说明，避免出现原始 JSON。
+          ? `${material.title}${material.description ? `\n${material.description}` : ""}`
+          : material.content || material.title;
       element = {
         id: genId("element"),
         kind: "text",
@@ -2044,7 +2049,11 @@ export function LessonEditorPage() {
                       <Badge variant="ink">{MATERIAL_TYPE_LABEL[material.type]}</Badge>
                     </div>
                     {material.content && material.type !== "image" && (
-                      <div className="mt-1 line-clamp-2 text-xs leading-5 text-ink-500">{material.content}</div>
+                      <div className="mt-1 line-clamp-2 text-xs leading-5 text-ink-500">
+                        {material.type === "mathLab"
+                          ? mathLabExperimentSummary(material.content)
+                          : material.content}
+                      </div>
                     )}
                   </div>
                   <Button

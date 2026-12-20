@@ -1,4 +1,7 @@
 import { formatNumber } from "./expression";
+import { mergeGeoStyle, normalizeObjectLabel, type GeoStyle } from "./geometry-style";
+
+export type { GeoStyle } from "./geometry-style";
 
 export interface Vec3 {
   x: number;
@@ -16,6 +19,7 @@ export interface Point3D {
   z: number;
   parents: string[];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface Edge3D {
@@ -24,6 +28,7 @@ export interface Edge3D {
   label: string;
   parents: [string, string];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface Face3D {
@@ -33,6 +38,7 @@ export interface Face3D {
   parents: string[];
   color: string;
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export interface Measure3D {
@@ -41,6 +47,7 @@ export interface Measure3D {
   label: string;
   parents: string[];
   visible: boolean;
+  style?: GeoStyle;
 }
 
 export type SolidObject = Point3D | Edge3D | Face3D | Measure3D;
@@ -624,6 +631,46 @@ export function setSolidVisible(
   return {
     objects: document.objects.map((object) =>
       object.id === objectId ? { ...object, visible } : object,
+    ),
+  };
+}
+
+/** 更新立体对象样式；面对象的 color 字段同步保存，便于既有逻辑继续读取。 */
+export function setSolidStyle(
+  document: SolidDocument,
+  objectId: string,
+  patch: unknown,
+): SolidDocument {
+  let changed = false;
+  const objects = document.objects.map((object) => {
+    if (object.id !== objectId) return object;
+    const style = mergeGeoStyle(object.style, patch);
+    if (JSON.stringify(style) === JSON.stringify(object.style || {})) return object;
+    changed = true;
+    if (isFace3D(object) && style.color) {
+      return { ...object, color: style.color, style } as SolidObject;
+    }
+    return { ...object, style } as SolidObject;
+  });
+  return changed ? { objects } : document;
+}
+
+/** 重命名立体对象标签；空值或重名时返回原文档。 */
+export function renameSolidObject(
+  document: SolidDocument,
+  objectId: string,
+  label: string,
+): SolidDocument {
+  const next = normalizeObjectLabel(label);
+  if (!next) return document;
+  const target = document.objects.find((object) => object.id === objectId);
+  if (!target || target.label === next) return document;
+  if (document.objects.some((object) => object.id !== objectId && object.label === next)) {
+    return document;
+  }
+  return {
+    objects: document.objects.map((object) =>
+      object.id === objectId ? { ...object, label: next } : object,
     ),
   };
 }

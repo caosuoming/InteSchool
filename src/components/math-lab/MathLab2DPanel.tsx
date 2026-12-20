@@ -8,6 +8,8 @@ import {
   Eye,
   EyeOff,
   GitCommitHorizontal,
+  Maximize2,
+  Minimize2,
   Minus,
   MousePointer2,
   MoveUpRight,
@@ -15,6 +17,7 @@ import {
   Plus,
   Redo2,
   Ruler,
+  Save,
   Slash,
   Trash2,
   Triangle,
@@ -29,14 +32,22 @@ import { cn } from "@/lib/utils";
 import {
   addFunction,
   deleteObject,
+  isCircle,
+  isLinear,
   isPoint,
+  isPolygon,
   movePoint,
   objectValue,
+  renameObject,
+  setObjectStyle,
   setObjectVisible,
   type GeoDocument,
   type GeoObject,
   type Vec2,
 } from "@/lib/geometry2d";
+import type { GeoStyleKind, GeoStylePatch } from "@/lib/geometry-style";
+import type { MathLabFullscreenBinding } from "@/hooks/useMathLabFullscreen";
+import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
 import {
   TOOL2D_HINTS,
   TOOL2D_LABELS,
@@ -99,12 +110,43 @@ function numberKind(object: GeoObject): boolean {
     || object.type === "segment" || object.type === "polygon";
 }
 
+function objectStyleKind(object: GeoObject): GeoStyleKind {
+  if (isPoint(object)) return "point";
+  if (isLinear(object)) return "linear";
+  if (isCircle(object)) return "circle";
+  if (isPolygon(object)) return "polygon";
+  if (object.type === "function") return "function";
+  return "measure";
+}
+
+function objectKindLabel(object: GeoObject): string {
+  if (isPoint(object)) return object.kind === "free" ? "自由点" : object.kind === "midpoint" ? "中点" : "交点";
+  if (isLinear(object)) return object.type === "segment" ? "线段" : object.type === "line" ? "直线" : "射线";
+  if (isCircle(object)) return "圆";
+  if (isPolygon(object)) return "多边形";
+  if (object.type === "function") return "函数图像";
+  if (object.type === "length") return "长度";
+  if (object.type === "angle") return "角度";
+  return "面积";
+}
+
 interface MathLab2DPanelProps {
   appearance: AppearanceMode;
   initialDocument?: GeoDocument;
+  fullscreen?: MathLabFullscreenBinding;
+  onDocumentChange?: (document: GeoDocument) => void;
+  onSaveToLibrary?: () => void;
+  savingToLibrary?: boolean;
 }
 
-export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelProps) {
+export function MathLab2DPanel({
+  appearance,
+  initialDocument,
+  fullscreen,
+  onDocumentChange,
+  onSaveToLibrary,
+  savingToLibrary = false,
+}: MathLab2DPanelProps) {
   const palette = useMemo(() => mathLabPalette(appearance), [appearance]);
   const [history, setHistory] = useState<HistoryState<GeoDocument>>(
     () => createHistory(initialDocument ?? EMPTY_DOCUMENT),
@@ -118,6 +160,10 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
   const [expression, setExpression] = useState("");
   const [expressionError, setExpressionError] = useState("");
   const dragBaseRef = useRef<GeoDocument | null>(null);
+
+  useEffect(() => {
+    onDocumentChange?.(document);
+  }, [document, onDocumentChange]);
 
   useEffect(() => {
     setPendingIds([]);
@@ -238,6 +284,23 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
     applyDocument(setObjectVisible(document, objectId, !target.visible));
   }, [applyDocument, document]);
 
+  const handleStyleChange = useCallback((objectId: string, patch: GeoStylePatch) => {
+    const next = setObjectStyle(document, objectId, patch);
+    if (next === document) return;
+    setHistory((current) => commitHistory(current, next));
+    setHint("已更新对象属性");
+  }, [document]);
+
+  const handleRename = useCallback((objectId: string, label: string) => {
+    const next = renameObject(document, objectId, label);
+    if (next === document) {
+      toast.warning("名称已存在或无效，请换一个名称");
+      return;
+    }
+    setHistory((current) => commitHistory(current, next));
+    setHint("已重命名对象");
+  }, [document]);
+
   const handleDelete = useCallback((objectId: string) => {
     applyDocument(deleteObject(document, objectId));
     if (selectedId === objectId) setSelectedId(null);
@@ -294,6 +357,32 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
                 <Waypoints className="h-3.5 w-3.5" />完成多边形
               </Button>
             )}
+            {onSaveToLibrary && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onSaveToLibrary}
+                disabled={savingToLibrary}
+                title="保存到素材库"
+              >
+                <Save className="h-3.5 w-3.5" />保存到素材库
+              </Button>
+            )}
+            {fullscreen && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={fullscreen.onToggle}
+                aria-pressed={fullscreen.active}
+                aria-label={fullscreen.label}
+                title={fullscreen.label}
+              >
+                {fullscreen.active
+                  ? <Minimize2 className="h-3.5 w-3.5" />
+                  : <Maximize2 className="h-3.5 w-3.5" />}
+                {fullscreen.label}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -340,6 +429,7 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
         <GeoCanvas2D
           document={document}
           tool={tool}
+          fullscreen={Boolean(fullscreen?.active)}
           pendingIds={pendingIds}
           selectedId={selectedId}
           palette={palette}
@@ -352,7 +442,12 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
           onPointDragEnd={handlePointDragEnd}
         />
 
-        <Card className="flex max-h-[62vh] min-h-[420px] flex-col p-3">
+        <Card
+          className={cn(
+            "flex min-h-[420px] flex-col p-3",
+            fullscreen?.active ? "max-h-[calc(100vh-190px)]" : "max-h-[62vh]",
+          )}
+        >
           <div className="mb-2 flex items-center justify-between">
             <h3 className="font-serif text-sm font-semibold text-ink-900">代数区</h3>
             <span className="text-xs text-ink-400">{document.objects.length} 个对象</span>
@@ -434,17 +529,19 @@ export function MathLab2DPanel({ appearance, initialDocument }: MathLab2DPanelPr
           </div>
 
           {selectedObject && (
-            <div className="mt-2 rounded-md border border-ink-100 bg-mist/60 p-2 text-xs text-ink-600">
-              <div className="font-medium text-ink-800">已选对象：{selectedObject.label}</div>
-              <div className="mt-0.5 break-words">
-                {formatObjectValue(document, selectedObject)}
-              </div>
-              {isPoint(selectedObject) && selectedObject.kind === "free" && (
-                <div className="mt-1 text-ink-500">
-                  坐标 ({formatNumber(selectedObject.x)}, {formatNumber(selectedObject.y)})，可在画布上直接拖动。
-                </div>
-              )}
-            </div>
+            <MathLabPropertiesPanel
+              objectId={selectedObject.id}
+              label={selectedObject.label}
+              kind={objectStyleKind(selectedObject)}
+              kindLabel={objectKindLabel(selectedObject)}
+              style={selectedObject.style}
+              summary={formatObjectValue(document, selectedObject)}
+              extraHint={isPoint(selectedObject) && selectedObject.kind === "free"
+                ? `坐标 (${formatNumber(selectedObject.x)}, ${formatNumber(selectedObject.y)})，可在画布上直接拖动。`
+                : undefined}
+              onStyleChange={handleStyleChange}
+              onRename={handleRename}
+            />
           )}
         </Card>
       </div>

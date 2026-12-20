@@ -28,6 +28,8 @@ import {
   objectValue,
   pointById,
   polygonArea,
+  renameObject,
+  setObjectStyle,
   polygonCentroid,
   polygonPoints,
   refreshDocument,
@@ -560,5 +562,46 @@ describe("geometry2d tools", () => {
       transform, viewport, pendingIds: [], hitId: null, pointId: null, objectId: null,
     });
     expect(unknown.message).toBeTruthy();
+  });
+});
+
+describe("geometry2d object style & rename", () => {
+  it("updates styles per object and ignores invalid patches", () => {
+    const point = addPoint({ objects: [] }, { x: 1, y: 2 });
+    const linear = addLinear(point.document, "line", point.id, addPoint(point.document, { x: 3, y: 4 }).id);
+    const styled = setObjectStyle(linear.document, linear.id, { color: "#FF0000", lineWidth: 100 });
+    const target = styled.objects.find((object) => object.id === linear.id);
+    expect(target?.style).toEqual({ color: "#ff0000", lineWidth: 8 });
+
+    // 相同补丁不产生新文档
+    expect(setObjectStyle(styled, linear.id, { color: "#ff0000", lineWidth: 8 })).toBe(styled);
+    // 未知对象不改变文档
+    expect(setObjectStyle(styled, "missing", { color: "#00ff00" })).toBe(styled);
+    // null 恢复默认
+    const reset = setObjectStyle(styled, linear.id, { color: null });
+    expect(reset.objects.find((object) => object.id === linear.id)?.style).toEqual({ lineWidth: 8 });
+    // 样式不影响坐标解析
+    expect(pointById(reset, point.id)).toEqual({ x: 1, y: 2 });
+  });
+
+  it("renames objects while guarding blanks and duplicates", () => {
+    const first = addPoint({ objects: [] }, { x: 0, y: 0 });
+    const second = addPoint(first.document, { x: 1, y: 1 });
+    const renamed = renameObject(second.document, second.id, "  P  ");
+    expect(renamed.objects.find((object) => object.id === second.id)?.label).toBe("P");
+
+    // 空标签、重名与不存在的对象都被拒绝
+    expect(renameObject(renamed, second.id, "   ")).toBe(renamed);
+    const firstLabel = renamed.objects.find((object) => object.id === first.id)!.label;
+    expect(renameObject(renamed, second.id, firstLabel)).toBe(renamed);
+    expect(renameObject(renamed, "missing", "Z")).toBe(renamed);
+    expect(renameObject(renamed, second.id, "P")).toBe(renamed);
+  });
+
+  it("keeps styles when cloning documents", () => {
+    const point = addPoint({ objects: [] }, { x: 0, y: 0 });
+    const styled = setObjectStyle(point.document, point.id, { pointSize: 9 });
+    const cloned = cloneDocument(styled);
+    expect(cloned.objects[0].style).toEqual({ pointSize: 9 });
   });
 });

@@ -1,41 +1,231 @@
-import { useState } from "react";
-import { useNavigate } from "react-router";
-import { ArrowLeft, DraftingCompass, FlaskConical, Shapes } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import {
+  ArrowLeft,
+  DraftingCompass,
+  FlaskConical,
+  Library,
+  Shapes,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Spinner } from "@/components/ui/Spinner";
 import { useSettingsStore } from "@/stores/settings";
+import { useAuthStore } from "@/stores/auth";
+import { toast } from "@/stores/ui";
 import { cn } from "@/lib/utils";
 import { MathLab2DPanel } from "@/components/math-lab/MathLab2DPanel";
 import { MathLab3DPanel } from "@/components/math-lab/MathLab3DPanel";
+import { MathLabSaveDialog, type MathLabSavePayload } from "@/components/math-lab/MathLabSaveDialog";
+import { useMathLabFullscreen } from "@/hooks/useMathLabFullscreen";
+import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
+import { teacherResourceScopeId } from "@/lib/personal-resource-scope";
+import { materialService } from "@/services/material";
+import {
+  MATH_LAB_MATERIAL_TAG,
+  MATH_LAB_MATERIAL_TYPE,
+  createMathLabSnapshot,
+  mathLabExperimentSummary,
+  parseMathLabExperiment,
+  serializeMathLabExperiment,
+  type MathLabExperimentSnapshot,
+} from "@/lib/math-lab-material";
+import type { GeoDocument } from "@/lib/geometry2d";
+import type { SolidDocument } from "@/lib/geometry3d";
 
 type MathLabTab = "2d" | "3d";
 
 export default function MathLabPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const appearanceMode = useSettingsStore((state) => state.appearanceMode);
+  const { teacher } = useAuthStore();
+  const resourceScopeId = teacher ? teacherResourceScopeId(teacher) : undefined;
+  const {
+    gradeOptions, schoolYearOptions, defaultGrade, defaultSchoolYear, defaultSemester,
+  } = useSchoolResourceOptions(resourceScopeId);
+  const fullscreen = useMathLabFullscreen();
+
+  const materialId = searchParams.get("material");
   const [tab, setTab] = useState<MathLabTab>("2d");
+  const [document2d, setDocument2d] = useState<GeoDocument>({ objects: [] });
+  const [document3d, setDocument3d] = useState<SolidDocument>({ objects: [] });
+  const [loadingMaterial, setLoadingMaterial] = useState(Boolean(materialId));
+  const [savedMaterialId, setSavedMaterialId] = useState<string | null>(materialId);
+  const [savedTitle, setSavedTitle] = useState("");
+  const [savedDescription, setSavedDescription] = useState("");
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** 载入素材后递增，用于重置画布面板的撤销历史。 */
+  const [panelGeneration, setPanelGeneration] = useState(0);
+
+  // 载入已保存的数学实验素材，继续编辑。
+  useEffect(() => {
+    if (!materialId) return;
+    let active = true;
+    setLoadingMaterial(true);
+    materialService.getMaterial(materialId).then((material) => {
+      if (!active) return;
+      if (!material || material.type !== MATH_LAB_MATERIAL_TYPE) {
+        throw new Error("数学实验素材不存在或已删除");
+      }
+      const snapshot = parseMathLabExperiment(material.content);
+      if (!snapshot) throw new Error("数学实验素材内容无法解析");
+      setDocument2d(snapshot.geometry2d);
+      setDocument3d(snapshot.geometry3d);
+      setTab(snapshot.tab);
+      setSavedTitle(material.title);
+      setSavedDescription(material.description || "");
+      setSavedMaterialId(material.id);
+      setPanelGeneration((current) => current + 1);
+    }).catch((cause) => {
+      if (!active) return;
+      toast.error("加载数学实验失败", cause instanceof Error ? cause.message : undefined);
+    }).finally(() => {
+      if (active) setLoadingMaterial(false);
+    });
+    return () => { active = false; };
+  }, [materialId]);
+
+  const snapshot = useMemo<MathLabExperimentSnapshot>(() => createMathLabSnapshot({
+    tab,
+    geometry2d: document2d,
+    geometry3d: document3d,
+  }), [document2d, document3d, tab]);
+
+  const summary = useMemo(() => mathLabExperimentSummary(serializeMathLabExperiment(snapshot)), [snapshot]);
 
   const tabs: { key: MathLabTab; label: string; description: string; icon: typeof Shapes }[] = [
     { key: "2d", label: "平面几何", description: "点、线、圆、多边形与函数作图", icon: DraftingCompass },
     { key: "3d", label: "立体几何", description: "顶点、棱、面与空间度量", icon: Shapes },
   ];
 
+  const fullscreenBinding = useMemo(() => ({
+    active: fullscreen.isFullscreen,
+    label: fullscreen.label,
+    onToggle: fullscreen.toggle,
+  }), [fullscreen.isFullscreen, fullscreen.label, fullscreen.toggle]);
+
+  const handleOpenSaveDialog = useCallback(() => setSaveDialogOpen(true), []);
+
+  const handleSave = useCallback(async (payload: MathLabSavePayload) => {
+    if (!teacher || !resourceScopeId) {
+      toast.error("无法保存", "未获取到当前教师信息，请重新登录");
+      return;
+    }
+    if (document2d.objects.length === 0 && document3d.objects.length === 0) {
+      toast.warning("当前实验为空", "请先在画布上添加对象再保存");
+      return;
+    }
+    setSaving(true);
+    try {
+      const content = serializeMathLabExperiment(snapshot);
+      const fields = {
+        title: payload.title,
+        description: payload.description,
+        grade: payload.grade || defaultGrade,
+        schoolYear: payload.schoolYear || defaultSchoolYear,
+        semester: payload.semester,
+        content,
+      };
+      const saved = savedMaterialId
+        ? await materialService.updateMaterial(savedMaterialId, fields)
+        : await materialService.createMaterial(teacher.id, resourceScopeId, {
+            ...fields,
+            chapterIds: [],
+            knowledgePointIds: [],
+            type: MATH_LAB_MATERIAL_TYPE,
+            tags: [MATH_LAB_MATERIAL_TAG],
+          });
+      setSavedMaterialId(saved.id);
+      setSavedTitle(saved.title);
+      setSavedDescription(saved.description || "");
+      setSaveDialogOpen(false);
+      toast.success("已保存到素材库", "可在“我的资源 → 素材库”中打开继续编辑");
+    } catch (cause) {
+      toast.error("保存失败", cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    defaultGrade, defaultSchoolYear, document2d.objects.length, document3d.objects.length,
+    resourceScopeId, savedMaterialId, snapshot, teacher,
+  ]);
+
+  const handleDocument2dChange = useCallback((next: GeoDocument) => setDocument2d(next), []);
+  const handleDocument3dChange = useCallback((next: SolidDocument) => setDocument3d(next), []);
   return (
-    <div className="space-y-4" data-testid="math-lab-page">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" onClick={() => navigate("/my-resources/materials")}>
-          <ArrowLeft className="h-4 w-4" />返回素材库
-        </Button>
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-ink-900 text-gold-400">
-            <FlaskConical className="h-5 w-5" />
+    <div
+      className={cn(
+        fullscreen.isFullscreen
+          ? "fixed inset-0 z-[60] flex flex-col gap-2 overflow-auto bg-mist p-3"
+          : "space-y-4",
+      )}
+      data-testid="math-lab-page"
+      data-fullscreen={fullscreen.isFullscreen ? "true" : "false"}
+    >
+      {fullscreen.isFullscreen ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink-900 text-gold-400">
+              <FlaskConical className="h-4 w-4" />
+            </div>
+            <h1 className="font-serif text-base font-bold text-ink-900">数学实验</h1>
+            <span className="rounded bg-gold-50 px-2 py-0.5 text-[11px] font-medium text-gold-700">
+              全屏演示中
+            </span>
           </div>
-          <div>
-            <h1 className="font-serif text-xl font-bold text-ink-900">数学实验</h1>
-            <p className="text-xs text-ink-500">在线 2D 与 3D 几何作图工具，支持动态拖动与度量</p>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              variant="gold"
+              size="sm"
+              onClick={handleOpenSaveDialog}
+              disabled={saving}
+              title="保存到素材库"
+            >
+              {savedMaterialId ? "更新素材" : "保存到素材库"}
+            </Button>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="ghost" onClick={() => navigate("/my-resources/materials")}>
+            <ArrowLeft className="h-4 w-4" />返回素材库
+          </Button>
+          <div className="flex items-center gap-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-ink-900 text-gold-400">
+              <FlaskConical className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="font-serif text-xl font-bold text-ink-900">数学实验</h1>
+              <p className="text-xs text-ink-500">在线 2D 与 3D 几何作图工具，支持动态拖动与度量</p>
+            </div>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {savedMaterialId && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/my-resources/materials")}
+                title="在素材库中查看"
+              >
+                <Library className="h-4 w-4" />
+                素材库
+              </Button>
+            )}
+            <Button
+              variant="gold"
+              size="sm"
+              onClick={handleOpenSaveDialog}
+              disabled={saving || loadingMaterial}
+              title="保存到素材库"
+              data-testid="math-lab-page-save"
+            >
+              {savedMaterialId ? "更新素材" : "保存到素材库"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Card className="p-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -65,14 +255,55 @@ export default function MathLabPage() {
               </button>
             );
           })}
+          <span className="ml-auto flex items-center gap-2 text-xs text-ink-500">
+            {loadingMaterial && (<><Spinner size={14} />载入素材中…</>)}
+            {!loadingMaterial && savedMaterialId && `正在编辑素材：${savedTitle || "未命名"}`}
+            {!loadingMaterial && !savedMaterialId && summary}
+          </span>
         </div>
       </Card>
 
-      {tab === "2d" ? (
-        <MathLab2DPanel appearance={appearanceMode} />
+      {loadingMaterial ? (
+        <Card className="flex min-h-[320px] items-center justify-center gap-2 p-6 text-sm text-ink-500">
+          <Spinner size={18} />正在载入数学实验素材…
+        </Card>
+      ) : tab === "2d" ? (
+        <MathLab2DPanel
+          key={`2d-${panelGeneration}`}
+          appearance={appearanceMode}
+          initialDocument={document2d}
+          fullscreen={fullscreenBinding}
+          onDocumentChange={handleDocument2dChange}
+          onSaveToLibrary={handleOpenSaveDialog}
+          savingToLibrary={saving}
+        />
       ) : (
-        <MathLab3DPanel appearance={appearanceMode} />
+        <MathLab3DPanel
+          key={`3d-${panelGeneration}`}
+          appearance={appearanceMode}
+          initialDocument={document3d}
+          fullscreen={fullscreenBinding}
+          onDocumentChange={handleDocument3dChange}
+          onSaveToLibrary={handleOpenSaveDialog}
+          savingToLibrary={saving}
+        />
       )}
+
+      <MathLabSaveDialog
+        open={saveDialogOpen}
+        saving={saving}
+        initialTitle={savedTitle || "未命名数学实验"}
+        initialDescription={savedDescription}
+        gradeOptions={gradeOptions}
+        schoolYearOptions={schoolYearOptions}
+        defaultGrade={defaultGrade}
+        defaultSchoolYear={defaultSchoolYear}
+        defaultSemester={defaultSemester}
+        updating={Boolean(savedMaterialId)}
+        objectSummary={summary}
+        onClose={() => setSaveDialogOpen(false)}
+        onSubmit={handleSave}
+      />
     </div>
   );
 }

@@ -13,7 +13,7 @@ import {
   ShoppingCart, CheckSquare, Square, Plus, X,
   Layout, Network, LayoutGrid, List,
   Gift, Users, Pencil, Check,
-  Folder, FolderPlus, FolderMinus, ArrowUp, ArrowDown, Download,
+  Folder, FolderPlus, FolderMinus, ArrowUp, ArrowDown, Download, FlaskConical,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "@/stores/ui";
@@ -26,6 +26,10 @@ import { scannerService, type ScannerPageRecord } from "@/services/scanner";
 import { scannerSheetStatistics } from "@/lib/scanner-statistics";
 import { coursewareService } from "@/services/courseware";
 import { ResourceCover } from "@/components/resource/ResourceCover";
+import {
+  MATH_LAB_MATERIAL_TYPE,
+  mathLabExperimentSummary,
+} from "@/lib/math-lab-material";
 import { uploadFile } from "@/services/api";
 import { materialService } from "@/services/material";
 import { lectureService } from "@/services/lecture";
@@ -231,6 +235,7 @@ const materialTypeLabel: Record<MaterialType, string> = {
   link: "链接",
   file: "文件",
   knowledgeBlock: "知识块",
+  mathLab: "数学实验",
 };
 
 interface OriginalFileRowProps {
@@ -4624,7 +4629,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   key={item.id}
                   {...batchSelectionCardProps("material", item.id)}
                   cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
-                    content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
+                    content={item.type === MATH_LAB_MATERIAL_TYPE ? mathLabExperimentSummary(item.content) : item.content}
+                    onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   description={item.description}
                   meta={[
@@ -4635,7 +4641,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       ? [{ label: "讲解视频", value: item.explanationVideo?.title || "未关联" }]
                       : []),
                   ]}
-                  content={item.content}
+                  content={item.type === MATH_LAB_MATERIAL_TYPE
+                    ? mathLabExperimentSummary(item.content)
+                    : item.content}
                   updatedAt={item.updatedAt}
                   fileUrl={item.fileUrl}
                   type={item.type}
@@ -4650,6 +4658,16 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   onDelete={() => handleDelete(item.id)}
                   onRename={(title) => handleRenameResource("material", item.id, title)}
                   alwaysShowActions
+                  additionalActions={item.type === MATH_LAB_MATERIAL_TYPE
+                    ? [{
+                        key: "openMathLab",
+                        label: "打开数学实验",
+                        ariaLabel: `打开数学实验：${item.title}`,
+                        icon: <FlaskConical />,
+                        onClick: () => navigate(`/math-lab?material=${item.id}`),
+                        tone: "gold" as const,
+                      }]
+                    : []}
                 />
               ))}
             </div>

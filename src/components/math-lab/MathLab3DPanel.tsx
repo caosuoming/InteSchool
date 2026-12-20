@@ -8,12 +8,15 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Maximize2,
+  Minimize2,
   Minus,
   MousePointer2,
   Orbit,
   Plus,
   Redo2,
   Ruler,
+  Save,
   Square,
   Triangle,
   Trash2,
@@ -33,11 +36,16 @@ import {
   isFace3D,
   isMeasure3D,
   isPoint3D,
+  renameSolidObject,
+  setSolidStyle,
   setSolidVisible,
   solidObjectValue,
   type SolidDocument,
   type SolidObject,
 } from "@/lib/geometry3d";
+import type { GeoStyleKind, GeoStylePatch } from "@/lib/geometry-style";
+import type { MathLabFullscreenBinding } from "@/hooks/useMathLabFullscreen";
+import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
 import {
   TOOL3D_HINTS,
   TOOL3D_LABELS,
@@ -105,12 +113,30 @@ function solidKindLabel(object: SolidObject): string {
   return "";
 }
 
+function solidStyleKind(object: SolidObject): GeoStyleKind {
+  if (isPoint3D(object)) return "point3d";
+  if (isEdge3D(object)) return "edge3d";
+  if (isFace3D(object)) return "face3d";
+  return "measure3d";
+}
+
 interface MathLab3DPanelProps {
   appearance: AppearanceMode;
   initialDocument?: SolidDocument;
+  fullscreen?: MathLabFullscreenBinding;
+  onDocumentChange?: (document: SolidDocument) => void;
+  onSaveToLibrary?: () => void;
+  savingToLibrary?: boolean;
 }
 
-export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelProps) {
+export function MathLab3DPanel({
+  appearance,
+  initialDocument,
+  fullscreen,
+  onDocumentChange,
+  onSaveToLibrary,
+  savingToLibrary = false,
+}: MathLab3DPanelProps) {
   const palette = useMemo(() => mathLabPalette(appearance), [appearance]);
   const [history, setHistory] = useState<HistoryState<SolidDocument>>(
     () => createHistory(initialDocument ?? EMPTY_SOLID),
@@ -122,6 +148,10 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
   const [showGrid, setShowGrid] = useState(true);
   const [hint, setHint] = useState("");
   const dragBaseRef = useRef<SolidDocument | null>(null);
+
+  useEffect(() => {
+    onDocumentChange?.(document);
+  }, [document, onDocumentChange]);
 
   useEffect(() => {
     setPendingIds([]);
@@ -244,6 +274,23 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
     commit(setSolidVisible(document, objectId, !target.visible));
   }, [commit, document]);
 
+  const handleStyleChange = useCallback((objectId: string, patch: GeoStylePatch) => {
+    const next = setSolidStyle(document, objectId, patch);
+    if (next === document) return;
+    commit(next);
+    setHint("已更新对象属性");
+  }, [commit, document]);
+
+  const handleRename = useCallback((objectId: string, label: string) => {
+    const next = renameSolidObject(document, objectId, label);
+    if (next === document) {
+      toast.warning("名称已存在或无效，请换一个名称");
+      return;
+    }
+    commit(next);
+    setHint("已重命名对象");
+  }, [commit, document]);
+
   const handleDelete = useCallback((objectId: string) => {
     commit(deleteSolidObject(document, objectId));
     if (selectedId === objectId) setSelectedId(null);
@@ -321,6 +368,32 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
                 {tool === "volume" ? "计算体积" : "完成面"}
               </Button>
             )}
+            {onSaveToLibrary && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onSaveToLibrary}
+                disabled={savingToLibrary}
+                title="保存到素材库"
+              >
+                <Save className="h-3.5 w-3.5" />保存到素材库
+              </Button>
+            )}
+            {fullscreen && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={fullscreen.onToggle}
+                aria-pressed={fullscreen.active}
+                aria-label={fullscreen.label}
+                title={fullscreen.label}
+              >
+                {fullscreen.active
+                  ? <Minimize2 className="h-3.5 w-3.5" />
+                  : <Maximize2 className="h-3.5 w-3.5" />}
+                {fullscreen.label}
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={handleUndo} disabled={history.past.length === 0} title="撤销">
               <Undo2 className="h-3.5 w-3.5" />撤销
             </Button>
@@ -354,6 +427,7 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
           selectedId={selectedId}
           palette={palette}
           showGrid={showGrid}
+          fullscreen={Boolean(fullscreen?.active)}
           onShowGridChange={setShowGrid}
           onPointPicked={handlePointPicked}
           onFaceComplete={handleFaceComplete}
@@ -361,7 +435,12 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
           onPointDrag={handlePointDrag}
         />
 
-        <Card className="flex max-h-[62vh] min-h-[420px] flex-col p-3">
+        <Card
+          className={cn(
+            "flex min-h-[420px] flex-col p-3",
+            fullscreen?.active ? "max-h-[calc(100vh-190px)]" : "max-h-[62vh]",
+          )}
+        >
           <div className="mb-2 flex items-center justify-between">
             <h3 className="font-serif text-sm font-semibold text-ink-900">对象列表</h3>
             <span className="text-xs text-ink-400">
@@ -424,15 +503,19 @@ export function MathLab3DPanel({ appearance, initialDocument }: MathLab3DPanelPr
           </div>
 
           {selectedObject && (
-            <div className="mt-2 rounded-md border border-ink-100 bg-mist/60 p-2 text-xs text-ink-600">
-              <div className="font-medium text-ink-800">已选对象：{selectedObject.label}</div>
-              <div className="mt-0.5 break-words">{formatSolidValue(document, selectedObject)}</div>
-              {isPoint3D(selectedObject) && selectedObject.kind === "free" && (
-                <div className="mt-1 text-ink-500">
-                  空间坐标 ({formatNumber(selectedObject.x)}, {formatNumber(selectedObject.y)}, {formatNumber(selectedObject.z)})，可在画布上直接拖动。
-                </div>
-              )}
-            </div>
+            <MathLabPropertiesPanel
+              objectId={selectedObject.id}
+              label={selectedObject.label}
+              kind={solidStyleKind(selectedObject)}
+              kindLabel={solidKindLabel(selectedObject)}
+              style={selectedObject.style}
+              summary={formatSolidValue(document, selectedObject)}
+              extraHint={isPoint3D(selectedObject) && selectedObject.kind === "free"
+                ? `空间坐标 (${formatNumber(selectedObject.x)}, ${formatNumber(selectedObject.y)}, ${formatNumber(selectedObject.z)})，可在画布上直接拖动。`
+                : undefined}
+              onStyleChange={handleStyleChange}
+              onRename={handleRename}
+            />
           )}
 
           <div className="mt-2 flex items-center gap-2 text-xs text-ink-500">
