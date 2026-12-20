@@ -1,0 +1,307 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { MathLab2DPanel } from "@/components/math-lab/MathLab2DPanel";
+import { MathLab3DPanel } from "@/components/math-lab/MathLab3DPanel";
+import { mathLabPalette, hexWithAlpha } from "@/components/math-lab/palette";
+import type { SolidDocument } from "@/lib/geometry3d";
+import type { GeoDocument } from "@/lib/geometry2d";
+
+function installPointerEventPolyfill() {
+  if (typeof window.PointerEvent === "function") return;
+  class PointerEventPolyfill extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+    }
+  }
+  Object.defineProperty(window, "PointerEvent", {
+    value: PointerEventPolyfill,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function createFakeContext() {
+  const noop = vi.fn();
+  const context: Record<string, unknown> = {
+    setTransform: noop,
+    clearRect: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    arc: noop,
+    fill: noop,
+    stroke: noop,
+    setLineDash: noop,
+    fillText: noop,
+    measureText: vi.fn(() => ({ width: 24 })),
+    save: noop,
+    restore: noop,
+  };
+  return new Proxy(context, {
+    get(target, property) {
+      if (property in target) return target[property as string];
+      return noop;
+    },
+    set(target, property, value) {
+      target[property as string] = value;
+      return true;
+    },
+  });
+}
+
+const CENTER = { x: 480, y: 290 };
+
+function pointer(canvas: HTMLElement, type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number, extra: Record<string, unknown> = {}) {
+  fireEvent[type](canvas, { clientX: x, clientY: y, pointerId: 1, button: 0, ...extra });
+}
+
+function clickCanvas(canvas: HTMLElement, x = CENTER.x, y = CENTER.y) {
+  pointer(canvas, "pointerDown", x, y);
+  pointer(canvas, "pointerUp", x, y);
+}
+
+describe("math lab palette", () => {
+  it("returns palettes for each appearance mode", () => {
+    expect(mathLabPalette("light").background).toBe("#ffffff");
+    expect(mathLabPalette("dark").background).toBe("#17212b");
+    expect(mathLabPalette("eye-care").background).toBe("#fbfcf5");
+    expect(hexWithAlpha("#ff8000", 0.5)).toBe("rgba(255, 128, 0, 0.5)");
+    expect(hexWithAlpha("not-a-color", 0.5)).toBe("not-a-color");
+  });
+});
+
+describe("MathLab2DPanel", () => {
+  beforeEach(() => {
+    installPointerEventPolyfill();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
+  });
+
+  it("creates objects with tools, supports undo/redo, expression plotting and cleanup", () => {
+    render(<MathLab2DPanel appearance="light" />);
+    const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
+
+    // 点工具
+    fireEvent.click(screen.getByRole("button", { name: "点" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    expect(screen.getByText(/1 个对象/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("在画布上点击创建自由点");
+
+    // 线段工具：两次点击（第二次在画布另一处创建新点并连线）
+    fireEvent.click(screen.getByRole("button", { name: "线段" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    expect(screen.getByText(/已选 1 个对象/)).toBeInTheDocument();
+    clickCanvas(canvas, CENTER.x + 40, CENTER.y);
+    expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
+
+    // 撤销 / 重做
+    fireEvent.click(screen.getByRole("button", { name: /撤销/ }));
+    expect(screen.getByText(/1 个对象/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /重做/ }));
+    expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
+
+    // 函数表达式：非法与合法
+    const expressionInput = screen.getByLabelText("函数表达式");
+    fireEvent.change(expressionInput, { target: { value: "(((" } });
+    fireEvent.click(screen.getByTitle("绘制函数"));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.change(expressionInput, { target: { value: "" } });
+    fireEvent.click(screen.getByTitle("绘制函数"));
+    expect(screen.getByRole("alert")).toHaveTextContent("请输入函数表达式");
+    fireEvent.change(expressionInput, { target: { value: "y = x^2" } });
+    fireEvent.keyDown(expressionInput, { key: "Enter" });
+    expect(screen.getByText(/4 个对象/)).toBeInTheDocument();
+
+    // 隐藏 / 删除对象
+    const firstRow = screen.getAllByTestId(/^algebra-row-/)[0];
+    fireEvent.click(within(firstRow).getByRole("button", { name: /隐藏 / }));
+    expect(within(firstRow).getByRole("button", { name: /显示 / })).toBeInTheDocument();
+    fireEvent.click(within(firstRow).getByRole("button", { name: /删除 / }));
+    expect(screen.getByText(/2 个对象/)).toBeInTheDocument();
+
+    // 选中对象后显示详情
+    const rows = screen.getAllByTestId(/^algebra-row-/);
+    fireEvent.click(within(rows[0]).getByTitle("选中对象"));
+    expect(screen.getByText(/已选对象：/)).toBeInTheDocument();
+
+    // 清空
+    fireEvent.click(screen.getByRole("button", { name: /清空/ }));
+    expect(screen.getByText(/0 个对象/)).toBeInTheDocument();
+    expect(screen.getByText(/暂无对象/)).toBeInTheDocument();
+  });
+
+  it("finishes polygons, shows anchors and supports dragging free points", () => {
+    render(<MathLab2DPanel appearance="dark" />);
+    const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
+    fireEvent.click(screen.getByRole("button", { name: "多边形" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 60, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
+    expect(screen.getByText(/已选 3 个对象/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /完成多边形/ }));
+    expect(screen.getByText(/4 个对象/)).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^algebra-row-/).some((row) => row.textContent?.includes("poly1"))).toBe(true);
+
+    // 拖拽自由点：pointerDown on point, move, up
+    const firstRow = screen.getAllByTestId(/^algebra-row-/)[0];
+    fireEvent.click(within(firstRow).getByTitle("选中对象"));
+    expect(screen.getByText(/可在画布上直接拖动/)).toBeInTheDocument();
+    const before = firstRow.textContent;
+    pointer(canvas, "pointerDown", CENTER.x, CENTER.y);
+    pointer(canvas, "pointerMove", CENTER.x + 20, CENTER.y + 20);
+    pointer(canvas, "pointerUp", CENTER.x + 20, CENTER.y + 20);
+    expect(screen.getAllByTestId(/^algebra-row-/)[0].textContent).not.toBe(before);
+
+    // 度量长度：点击两个已有点（B、C）
+    fireEvent.click(screen.getByRole("button", { name: "度量长度" }));
+    clickCanvas(canvas, CENTER.x + 60, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
+    expect(screen.getByText(/5 个对象/)).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^algebra-row-/).at(-1)?.textContent).toContain("m1");
+  });
+
+  it("supports dragging the canvas pan and selecting with the move tool", () => {
+    render(<MathLab2DPanel appearance="eye-care" />);
+    const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
+    // 平移画布
+    pointer(canvas, "pointerDown", CENTER.x, CENTER.y);
+    pointer(canvas, "pointerMove", CENTER.x + 30, CENTER.y + 10);
+    pointer(canvas, "pointerUp", CENTER.x + 30, CENTER.y + 10);
+    // 移动工具点击空白取消选择
+    clickCanvas(canvas, 20, 20);
+    expect(screen.queryByText(/已选对象/)).not.toBeInTheDocument();
+    // 切换网格与缩放按钮
+    fireEvent.click(screen.getByLabelText("隐藏网格"));
+    expect(screen.getByLabelText("显示网格")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("放大画布"));
+    fireEvent.click(screen.getByLabelText("缩小画布"));
+    fireEvent.click(screen.getByLabelText("重置视图"));
+    expect(screen.getByTestId("geo-canvas-2d-container")).toBeInTheDocument();
+  });
+
+  it("starts with an initial document", () => {
+    const document: GeoDocument = {
+      objects: [
+        { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+        { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 4, parents: [], visible: true },
+        { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p1", "p2"], visible: true },
+      ],
+    };
+    render(<MathLab2DPanel appearance="light" initialDocument={document} />);
+    expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
+    expect(screen.getByText(/5 长度/)).toBeInTheDocument();
+  });
+});
+
+describe("MathLab3DPanel", () => {
+  beforeEach(() => {
+    installPointerEventPolyfill();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
+  });
+
+  it("adds preset solids and supports undo, redo, clear and row actions", () => {
+    render(<MathLab3DPanel appearance="light" />);
+    expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
+    expect(screen.getByText(/8 顶点/)).toBeInTheDocument();
+    expect(screen.getByText(/36 体积/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "添加三棱柱" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加四棱锥" }));
+    expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已创建立体图形");
+
+    fireEvent.click(screen.getByTitle("撤销"));
+    fireEvent.click(screen.getByTitle("重做"));
+
+    const rows = screen.getAllByTestId(/^solid-row-/);
+    fireEvent.click(within(rows[0]).getByTitle("选中对象"));
+    expect(screen.getByText(/已选对象：/)).toBeInTheDocument();
+    fireEvent.click(within(rows[0]).getByRole("button", { name: /隐藏 / }));
+    expect(within(rows[0]).getByRole("button", { name: /显示 / })).toBeInTheDocument();
+    fireEvent.click(within(rows[0]).getByRole("button", { name: /删除 / }));
+    fireEvent.click(screen.getByRole("button", { name: /清空/ }));
+    expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
+  });
+
+  it("creates points, edges, faces and measures on the 3D canvas", () => {
+    render(<MathLab3DPanel appearance="dark" />);
+    const canvas = screen.getByTestId("geo-canvas-3d") as HTMLCanvasElement;
+    fireEvent.click(screen.getByRole("button", { name: "顶点" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    expect(screen.getByText(/1 顶点/)).toBeInTheDocument();
+    expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已添加对象");
+
+    // 棱工具：再次点击同一位置会命中已有点，然后点击空白自动生成新点
+    fireEvent.click(screen.getByRole("button", { name: "棱" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y);
+    expect(screen.getByText(/2 顶点/)).toBeInTheDocument();
+
+    // 面工具：三顶点后完成面
+    fireEvent.click(screen.getByRole("button", { name: "面" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y);
+    clickCanvas(canvas, CENTER.x, CENTER.y - 30);
+    fireEvent.click(screen.getAllByRole("button", { name: /完成面/ }).at(-1)!);
+    expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已创建多边形面");
+
+    // 体积工具：在空白处依次创建 4 个顶点并通过“计算体积”完成
+    fireEvent.click(screen.getByRole("button", { name: "度量体积" }));
+    clickCanvas(canvas, 80, 80);
+    clickCanvas(canvas, 150, 80);
+    clickCanvas(canvas, 80, 150);
+    clickCanvas(canvas, 150, 150);
+    expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已度量体积");
+    expect(screen.getByText(/7 顶点/)).toBeInTheDocument();
+
+    // 旋转视图、缩放与网格
+    pointer(canvas, "pointerDown", 20, 20);
+    pointer(canvas, "pointerMove", 40, 30);
+    pointer(canvas, "pointerUp", 40, 30);
+    pointer(canvas, "pointerDown", 20, 20, { shiftKey: true });
+    pointer(canvas, "pointerMove", 30, 30, { shiftKey: true });
+    pointer(canvas, "pointerUp", 30, 30, { shiftKey: true });
+    fireEvent.click(screen.getByLabelText("放大三维视图"));
+    fireEvent.click(screen.getByLabelText("缩小三维视图"));
+    fireEvent.click(screen.getByLabelText("重置三维视角"));
+    fireEvent.click(screen.getByLabelText("俯视对齐"));
+    fireEvent.click(screen.getByLabelText("隐藏三维网格"));
+    expect(screen.getByLabelText("显示三维网格")).toBeInTheDocument();
+  });
+
+  it("renders an initial document and drags a point", () => {
+    const initial: SolidDocument = {
+      objects: [
+        { id: "p1", type: "point3d", label: "A", kind: "free", x: 0, y: 0, z: 0, parents: [], visible: true },
+        { id: "p2", type: "point3d", label: "B", kind: "free", x: 2, y: 0, z: 0, parents: [], visible: true },
+        { id: "e1", type: "edge3d", label: "e1", parents: ["p1", "p2"], visible: true },
+      ],
+    };
+    const Wrapper = () => {
+      const [doc, setDoc] = useState(initial);
+      const [refresh] = useState(0);
+      return (
+        <div data-refresh={refresh}>
+          <MathLab3DPanel appearance="light" initialDocument={doc} key={doc.objects.length} />
+          <button type="button" onClick={() => setDoc({ objects: [] })}>reset</button>
+        </div>
+      );
+    };
+    render(<Wrapper />);
+    expect(screen.getByText(/2 顶点/)).toBeInTheDocument();
+    const canvas = screen.getByTestId("geo-canvas-3d") as HTMLCanvasElement;
+    // 拖动顶点：先命中点再拖动
+    fireEvent.click(screen.getByRole("button", { name: "移动/旋转" }));
+    const pointScreen = screen.getByText(/2 顶点/);
+    expect(pointScreen).toBeInTheDocument();
+    pointer(canvas, "pointerDown", 200, 200);
+    pointer(canvas, "pointerMove", 220, 210);
+    pointer(canvas, "pointerUp", 220, 210);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+  });
+});
