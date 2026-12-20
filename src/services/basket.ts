@@ -46,6 +46,19 @@ export const basketService = {
     return rpcCall("basket", "addQuestion", [basketId, questionId]) as any;
   },
 
+  async listBasketsForQuestion(teacherId: string, questionId: string): Promise<Basket[]> {
+    return rpcCall("basket", "listBasketsForQuestion", [teacherId, questionId]) as any;
+  },
+
+  async updateQuestionBaskets(
+    teacherId: string,
+    questionId: string,
+    addBasketIds: string[],
+    removeBasketIds: string[],
+  ): Promise<{ addedBasketIds: string[]; removedBasketIds: string[] }> {
+    return rpcCall("basket", "updateQuestionBaskets", [teacherId, questionId, addBasketIds, removeBasketIds]) as any;
+  },
+
   async addMaterial(basketId: string, materialId: string): Promise<void> {
     return rpcCall("basket", "addMaterial", [basketId, materialId]) as any;
   },

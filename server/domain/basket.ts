@@ -1,4 +1,4 @@
-import type { Basket } from "../../src/types/index.js";
+import type { Basket, Question } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 
@@ -146,6 +146,74 @@ export const basketService = {
       return { ...defaultBasket, questionIds: [...defaultBasket.questionIds, questionId] };
     }
     return defaultBasket;
+  },
+
+  async listBasketsForQuestion(teacherId: string, questionId: string): Promise<Basket[]> {
+    await delay(150);
+    if (typeof teacherId !== "string" || typeof questionId !== "string" || !questionId.trim()) {
+      return [];
+    }
+    return db
+      .read("baskets")
+      .filter((b: Basket) => b.teacherId === teacherId && (b.questionIds || []).includes(questionId))
+      .sort((a: Basket, b: Basket) => {
+        if (a.isDefault && !b.isDefault) return -1;
+        if (!a.isDefault && b.isDefault) return 1;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+  },
+
+  async updateQuestionBaskets(
+    teacherId: string,
+    questionId: string,
+    addBasketIds: string[],
+    removeBasketIds: string[],
+  ): Promise<{ addedBasketIds: string[]; removedBasketIds: string[] }> {
+    await delay(200);
+    maybeThrowError();
+    if (typeof teacherId !== "string" || typeof questionId !== "string" || !questionId.trim()) {
+      throw new Error("参数不合法");
+    }
+    const normalize = (value: unknown) => Array.isArray(value)
+      ? Array.from(new Set(value.filter((id): id is string => typeof id === "string" && id.trim().length > 0)))
+      : [];
+    const adds = normalize(addBasketIds);
+    const removes = normalize(removeBasketIds);
+    if (adds.some((id) => removes.includes(id))) {
+      throw new Error("参数不合法");
+    }
+    const question = (db.read("questions") as Question[] | undefined)?.find((item) => item.id === questionId);
+    if (!question) throw new Error("题目不存在");
+    if (question.teacherId !== teacherId && !question.isShared) {
+      throw new Error("无权访问该资源");
+    }
+    const ownedBaskets = (db.read("baskets") as Basket[]).filter((b) => b.teacherId === teacherId);
+    const ownedIds = new Set(ownedBaskets.map((b) => b.id));
+    if ([...adds, ...removes].some((id) => !ownedIds.has(id))) {
+      throw new Error("资源篮不存在或无权操作");
+    }
+    const addSet = new Set(adds);
+    const removeSet = new Set(removes);
+    const addedBasketIds: string[] = [];
+    const removedBasketIds: string[] = [];
+    if (adds.length || removes.length) {
+      db.update("baskets", (list: Basket[]) => list.map((basket) => {
+        if (basket.teacherId !== teacherId) return basket;
+        const questionIds = basket.questionIds || [];
+        const hasQuestion = questionIds.includes(questionId);
+        const shouldAdd = addSet.has(basket.id) && !hasQuestion;
+        const shouldRemove = removeSet.has(basket.id) && hasQuestion;
+        if (!shouldAdd && !shouldRemove) return basket;
+        if (shouldAdd) addedBasketIds.push(basket.id);
+        if (shouldRemove) removedBasketIds.push(basket.id);
+        return {
+          ...basket,
+          questionIds: shouldAdd ? [...questionIds, questionId] : questionIds.filter((id) => id !== questionId),
+          updatedAt: new Date().toISOString(),
+        };
+      }));
+    }
+    return { addedBasketIds, removedBasketIds };
   },
 
   async removeQuestion(basketId: string, questionId: string): Promise<void> {

@@ -480,7 +480,8 @@ function filterAuthorizedResult(
     return filterPersonalResources(state, teacher, [result as Record<string, unknown>])[0] || null;
   }
   if (teacher && ["examPaper.listPapers", "lecture.listLectures", "courseware.listCoursewares",
-    "material.listMaterials", "resourceFolder.listFolders", "basket.listBaskets"].includes(`${service}.${method}`)
+    "material.listMaterials", "resourceFolder.listFolders", "basket.listBaskets",
+    "basket.listBasketsForQuestion"].includes(`${service}.${method}`)
     && Array.isArray(result)) {
     // Subject is persisted on new records; older records stay in the original subject.
     return filterPersonalResources(state, teacher, result as Record<string, unknown>[]);

@@ -119,6 +119,8 @@ vi.mock("@/services/basket", () => ({
   basketService: {
     listBaskets: vi.fn(),
     addQuestion: vi.fn(),
+    listBasketsForQuestion: vi.fn(),
+    updateQuestionBaskets: vi.fn(),
   },
 }));
 
@@ -214,6 +216,8 @@ describe("QuestionBankPage personal resource scope", () => {
     vi.mocked(knowledgeService.listChapters).mockResolvedValue([]);
     vi.mocked(knowledgeService.listKnowledgePoints).mockResolvedValue([]);
     vi.mocked(basketService.listBaskets).mockResolvedValue([]);
+    vi.mocked(basketService.listBasketsForQuestion).mockResolvedValue([]);
+    vi.mocked(basketService.updateQuestionBaskets).mockResolvedValue({ addedBasketIds: [], removedBasketIds: [] });
     vi.mocked(classService.listMyClasses).mockResolvedValue([]);
     vi.mocked(classService.listMyStudents).mockResolvedValue([]);
     vi.mocked(prepService.getUsedQuestionIds).mockResolvedValue([]);
@@ -422,32 +426,36 @@ describe("QuestionBankPage personal resource scope", () => {
       updatedAt: "2026-09-01T00:00:00.000Z",
     };
     vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1 });
-    vi.mocked(basketService.listBaskets).mockResolvedValue([
-      {
-        id: "basket-default",
-        teacherId: "teacher-1",
-        name: "默认资源篮",
-        isDefault: true,
-        questionIds: [],
-        materialIds: [],
-        classIds: [],
-        studentIds: [],
-        createdAt: "2026-09-01T00:00:00.000Z",
-        updatedAt: "2026-09-01T00:00:00.000Z",
-      },
-      {
-        id: "basket-other",
-        teacherId: "teacher-1",
-        name: "其他资源篮",
-        isDefault: false,
-        questionIds: [],
-        materialIds: [],
-        classIds: [],
-        studentIds: [],
-        createdAt: "2026-09-01T00:00:00.000Z",
-        updatedAt: "2026-09-01T00:00:00.000Z",
-      },
-    ]);
+    const defaultBasket = {
+      id: "basket-default",
+      teacherId: "teacher-1",
+      name: "默认资源篮",
+      isDefault: true,
+      questionIds: [],
+      materialIds: [],
+      classIds: [],
+      studentIds: [],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    };
+    const otherBasket = {
+      id: "basket-other",
+      teacherId: "teacher-1",
+      name: "其他资源篮",
+      isDefault: false,
+      questionIds: [],
+      materialIds: [],
+      classIds: [],
+      studentIds: [],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    };
+    vi.mocked(basketService.listBaskets).mockResolvedValue([defaultBasket, otherBasket]);
+    vi.mocked(basketService.listBasketsForQuestion).mockResolvedValue([{ ...defaultBasket, questionIds: [question.id] }]);
+    vi.mocked(basketService.updateQuestionBaskets).mockResolvedValue({
+      addedBasketIds: ["basket-other"],
+      removedBasketIds: [],
+    });
 
     render(
       <MemoryRouter>
@@ -457,10 +465,69 @@ describe("QuestionBankPage personal resource scope", () => {
 
     expect(await screen.findByText("无需查重的测试题")).toBeInTheDocument();
     fireEvent.click(await screen.findByTitle("选择其他资源篮"));
-    fireEvent.click(await screen.findByRole("button", { name: /其他资源篮.*点击加入此篮/ }));
 
-    await waitFor(() => expect(basketService.addQuestion).toHaveBeenCalledWith("basket-other", "question-1"));
+    // 新弹窗左侧完整展示题目，右侧资源篮可多选，已包含该题的资源篮自动勾选。
+    expect(await screen.findByText("选择资源篮")).toBeInTheDocument();
+    const defaultCheckbox = await screen.findByRole("checkbox", { name: "选择资源篮 默认资源篮" });
+    await waitFor(() => expect(defaultCheckbox).toBeChecked());
+    const otherCheckbox = screen.getByRole("checkbox", { name: "选择资源篮 其他资源篮" });
+    expect(otherCheckbox).not.toBeChecked();
+    fireEvent.click(otherCheckbox);
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+
+    await waitFor(() => expect(basketService.updateQuestionBaskets).toHaveBeenCalledWith(
+      "teacher-1",
+      "question-1",
+      ["basket-other"],
+      [],
+    ));
+    expect(basketService.addQuestion).not.toHaveBeenCalled();
     expect(prepService.checkDuplicateQuestion).not.toHaveBeenCalled();
+  });
+
+  it("shows how many baskets contain each question and lists their names on the default-add badge", async () => {
+    const question: Question = {
+      id: "question-badge",
+      teacherId: "teacher-1",
+      schoolId: "school-2",
+      type: "short",
+      stem: "资源篮角标测试题",
+      answer: "1",
+      analysis: "",
+      chapterIds: [],
+      knowledgePointIds: [],
+      difficulty: 3,
+      recommendation: 3,
+      usageCount: 0,
+      remark: "",
+      isShared: false,
+      hiddenByExamIds: [],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    };
+    vi.mocked(questionService.listQuestionPage).mockResolvedValue({ items: [question], total: 1 });
+    const defaultBasket = {
+      id: "basket-default",
+      teacherId: "teacher-1",
+      name: "默认资源篮",
+      isDefault: true,
+      questionIds: [question.id],
+      materialIds: [],
+      classIds: [],
+      studentIds: [],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    };
+    const extraBasket = { ...defaultBasket, id: "basket-extra", name: "专题强化篮", isDefault: false };
+    vi.mocked(basketService.listBaskets).mockResolvedValue([defaultBasket, extraBasket]);
+
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    const badge = await screen.findByLabelText("包含该题的资源篮（2）：默认资源篮、专题强化篮");
+    expect(badge).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: "已加入" })).toBeInTheDocument();
+    fireEvent.mouseEnter(badge);
+    const tooltip = screen.getByText("包含该题的资源篮：默认资源篮、专题强化篮");
+    expect(tooltip).toHaveAttribute("role", "tooltip");
   });
 
   it("hides disabled methods by default and does not fetch the method tree", async () => {
