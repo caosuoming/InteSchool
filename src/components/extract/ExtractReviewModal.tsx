@@ -38,7 +38,12 @@ import { renderExtractText } from "@/lib/extract-text-renderer";
 import { ensureFillBlankAnswerArea, restoreFillBlankAnswerArea } from "@/lib/fill-blank";
 import { extractUnderlinedAnswers, recoverKnowledgeInlineAnswers } from "@/lib/lesson-inline-answers";
 import { stripLeadingScoreLabels } from "@/lib/question-text-cleanup";
-import { AUTO_QUESTION_CATEGORIES, detectQuestionCategories } from "@/lib/question-category-detection";
+import {
+  AUTO_QUESTION_CATEGORIES,
+  REVIEW_QUESTION_CATEGORIES,
+  detectQuestionCategories,
+  filterReviewQuestionCategories,
+} from "@/lib/question-category-detection";
 import {
   parseDocumentBlocks,
   findMathQuestionNumberGaps,
@@ -91,7 +96,7 @@ interface ExtractReviewModalProps {
 
 type Phase = "extracting" | "review" | "confirming";
 type SolutionField = "answer" | "analysis" | "summary";
-type MergeTarget = "content" | "analysis" | "summary";
+type MergeTarget = "content" | "answer" | "analysis" | "summary";
 
 interface DuplicateCheck {
   candidate: Question;
@@ -149,11 +154,13 @@ function withDetectedQuestionCategories(blocks: DocBlock[], subject?: string): D
         categories: (block.categories || []).filter((category) => !AUTO_QUESTION_CATEGORIES.some((item) => item === category)),
       };
     }
-    const suggestedCategories = detectQuestionCategories(block, subject);
+    const suggestedCategories = filterReviewQuestionCategories(detectQuestionCategories(block, subject));
     return {
       ...block,
       suggestedCategories,
-      categories: [...new Set([...(block.categories || []), ...suggestedCategories])],
+      categories: [
+        ...new Set([...filterReviewQuestionCategories(block.categories), ...suggestedCategories]),
+      ],
     };
   });
 }
@@ -675,8 +682,10 @@ export function ExtractReviewModal({
         const updated: DocBlock = { ...b, type, status: "edited" };
         if (type === "question" && b.type !== "question") {
           updated.suggestedCategories = ["地理", "化学"].includes(subject?.trim() || "")
-            ? [] : detectQuestionCategories(updated, subject);
-          updated.categories = [...new Set([...(updated.categories || []), ...updated.suggestedCategories])];
+            ? [] : filterReviewQuestionCategories(detectQuestionCategories(updated, subject));
+          updated.categories = [
+            ...new Set([...filterReviewQuestionCategories(updated.categories), ...updated.suggestedCategories]),
+          ];
         }
         if (type === "question" && !updated.questionType) {
           updated.questionType = subject?.trim() === "化学" ? "essay" : "single";
@@ -900,7 +909,7 @@ export function ExtractReviewModal({
       merged.options = [...(prev.options || []), ...curr.options];
     }
     if (curr.answer) {
-      merged.answer = curr.answer;
+      merged.answer = target === "answer" ? append(merged.answer, curr.answer) : curr.answer;
     }
     if (curr.analysis) {
       merged.analysis = append(merged.analysis, curr.analysis);
@@ -1080,7 +1089,7 @@ export function ExtractReviewModal({
                 || GEOGRAPHY_SUBTYPES[type]![0]]
               : [])
 
-            : b.categories || [],
+            : filterReviewQuestionCategories(b.categories),
           stem,
           options: b.options?.map(opt => removeKeywords(opt, questionKeywords)),
           answer: chemistryComposite
@@ -1444,7 +1453,7 @@ export function ExtractReviewModal({
                     {block.suggestedCategories?.length ? "自动识别题类 · 请复核" : "附加题类"}
                   </div>
                   <div className="space-y-2">
-                    {AUTO_QUESTION_CATEGORIES.map((category) => (
+                    {REVIEW_QUESTION_CATEGORIES.map((category) => (
                       <label key={category} className="flex cursor-pointer items-center gap-2 text-xs text-ink-700">
                         <input
                           type="checkbox"
@@ -1563,6 +1572,7 @@ export function ExtractReviewModal({
                   className="h-8 rounded-lg border border-ink-200 bg-paper px-2 text-xs text-ink-700 outline-none focus:border-gold-400"
                 >
                   <option value="content">题干</option>
+                  <option value="answer">答案</option>
                   <option value="analysis">解析</option>
                   <option value="summary">总结</option>
                 </select>
