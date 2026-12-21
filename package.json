@@ -91,7 +91,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.5.8",
     "eslint-plugin-unused-imports": "^4.4.1",
-    "globals": "^16.0.0",
+    "globals": "^17.15.0",
     "jsdom": "^26.1.0",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3",
