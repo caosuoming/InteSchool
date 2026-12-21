@@ -81,7 +81,6 @@ interface LessonEditorInspectorProps {
   onAddImage: (file: File) => void;
   onAddLink: () => void;
   onAddMaterial: () => void;
-  onAddGeoGebra: () => void;
   onAddQuestion: () => void;
   onAddSlide: () => void;
   onSplitSlide: () => void;
@@ -229,7 +228,6 @@ export function LessonEditorInspector({
   onAddImage,
   onAddLink,
   onAddMaterial,
-  onAddGeoGebra,
   onAddQuestion,
   onAddSlide,
   onSplitSlide,
@@ -408,10 +406,6 @@ export function LessonEditorInspector({
                 <Button variant="outline" size="sm" className="h-auto flex-col gap-1 py-3" onClick={onAddMaterial} disabled={!canInsertElements}>
                   <FileBox className="h-4 w-4" />
                   素材
-                </Button>
-                <Button variant="outline" size="sm" className="h-auto flex-col gap-1 py-3" onClick={onAddGeoGebra}>
-                  <Blocks className="h-4 w-4" />
-                  插入 GGB
                 </Button>
                 <Button variant="outline" size="sm" className="h-auto flex-col gap-1 py-3" onClick={onAddQuestion}>
                   <FileQuestion className="h-4 w-4" />

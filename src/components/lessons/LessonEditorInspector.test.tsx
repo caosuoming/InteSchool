@@ -66,7 +66,6 @@ function renderInspector(overrides: Partial<ComponentProps<typeof LessonEditorIn
     onAddImage: vi.fn(),
     onAddLink: vi.fn(),
     onAddMaterial: vi.fn(),
-    onAddGeoGebra: vi.fn(),
     onAddQuestion: vi.fn(),
     onAddSlide: vi.fn(),
     onSplitSlide: vi.fn(),
@@ -95,15 +94,14 @@ describe("LessonEditorInspector", () => {
     expect(screen.getByRole("button", { name: "动画" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关联" })).toBeInTheDocument();
     expect(screen.queryByText("课后反思")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /GGB/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/插入 GGB/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "超链接" }));
     expect(props.onAddLink).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "素材" }));
     expect(props.onAddMaterial).toHaveBeenCalledOnce();
-
-    await user.click(screen.getByRole("button", { name: "插入 GGB" }));
-    expect(props.onAddGeoGebra).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "题目" }));
     expect(props.onAddQuestion).toHaveBeenCalledOnce();
