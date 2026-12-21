@@ -9,6 +9,7 @@ import {
   FileBox,
   FileQuestion,
   EyeOff,
+  FlaskConical,
   Image as ImageIcon,
   Link as LinkIcon,
   Music2,
@@ -129,6 +130,7 @@ const SLIDE_BACKGROUND_PRESETS = [
 function elementLabel(element: LessonSlideElement, index: number): string {
   if (element.kind === "webpage") return element.title || `网页 ${index + 1}`;
   if (element.kind === "geogebra") return element.title || `GeoGebra ${index + 1}`;
+  if (element.kind === "mathLab") return element.title || `数学实验 ${index + 1}`;
   if (element.kind === "image") return element.alt || `图片 ${index + 1}`;
   if (element.kind === "audio") return element.title || `音频 ${index + 1}`;
   if (element.kind === "video") return element.title || `视频 ${index + 1}`;
@@ -485,6 +487,7 @@ export function LessonEditorInspector({
                       : element.kind === "audio" ? <Music2 className="h-3.5 w-3.5" />
                       : element.kind === "video" ? <Video className="h-3.5 w-3.5" />
                       : element.kind === "geogebra" ? <Blocks className="h-3.5 w-3.5" />
+                      : element.kind === "mathLab" ? <FlaskConical className="h-3.5 w-3.5" />
                       : element.kind === "webpage" || (element.kind === "text" && element.href) ? <LinkIcon className="h-3.5 w-3.5" />
                       : <Type className="h-3.5 w-3.5" />}
                     {element.kind === "text" ? (
@@ -532,6 +535,7 @@ export function LessonEditorInspector({
             <div className="flex items-center gap-2 rounded-lg bg-mist px-3 py-2 text-sm font-medium text-ink-800">
               {selectedElement.kind === "image" ? <ImageIcon className="h-4 w-4" />
                 : selectedElement.kind === "geogebra" ? <Blocks className="h-4 w-4" />
+                : selectedElement.kind === "mathLab" ? <FlaskConical className="h-4 w-4" />
                 : selectedElement.kind === "audio" ? <Music2 className="h-4 w-4" />
                 : selectedElement.kind === "video" ? <Video className="h-4 w-4" />
                 : selectedElement.kind === "webpage" ? <LinkIcon className="h-4 w-4" />
@@ -539,6 +543,7 @@ export function LessonEditorInspector({
                 : <Type className="h-4 w-4" />}
               {selectedElement.kind === "image" ? "图片元素"
                 : selectedElement.kind === "geogebra" ? "GeoGebra 课件"
+                : selectedElement.kind === "mathLab" ? "数学实验预览"
                 : selectedElement.kind === "audio" ? "音频素材"
                 : selectedElement.kind === "video" ? "视频素材"
                 : selectedElement.kind === "webpage" ? "网页素材"
@@ -637,6 +642,20 @@ export function LessonEditorInspector({
                   value={selectedElement.title}
                   onChange={(event) => onUpdateElement({ title: event.target.value })}
                 />
+              </div>
+            ) : selectedElement.kind === "mathLab" ? (
+              <div className="space-y-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-ink-600">数学实验名称</label>
+                  <Input
+                    value={selectedElement.title}
+                    onChange={(event) => onUpdateElement({ title: event.target.value })}
+                    placeholder="数学实验"
+                  />
+                </div>
+                <div className="rounded-lg bg-mist px-2.5 py-2 text-[11px] leading-5 text-ink-500">
+                  嵌入的是只读数学实验预览，工具栏默认折叠；如需修改实验图形，请到“我的资源 → 素材库”打开数学实验编辑后重新保存该素材。
+                </div>
               </div>
             ) : (
               <div className="space-y-3">
@@ -916,6 +935,7 @@ export function LessonEditorInspector({
                     >
                       {element.kind === "image" ? <ImageIcon className="h-3.5 w-3.5" />
                         : element.kind === "geogebra" ? <Blocks className="h-3.5 w-3.5" />
+                        : element.kind === "mathLab" ? <FlaskConical className="h-3.5 w-3.5" />
                         : element.kind === "audio" ? <Music2 className="h-3.5 w-3.5" />
                         : element.kind === "video" ? <Video className="h-3.5 w-3.5" />
                         : <Type className="h-3.5 w-3.5" />}

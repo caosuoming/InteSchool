@@ -50,6 +50,10 @@ interface GeoCanvas2DProps {
   showGrid: boolean;
   /** 全屏（或页面内最大化）时让画布占满可用高度。 */
   fullscreen?: boolean;
+  /** 只读预览：禁用平移、缩放、拖动和选中，隐藏悬浮控制条。 */
+  readOnly?: boolean;
+  /** 嵌入课件等容器内铺满尺寸，不再限制最小高度。 */
+  fill?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onToolClick: (payload: GeoCanvas2DClickPayload) => void;
   onSelectObject: (id: string | null) => void;
@@ -495,6 +499,8 @@ export function GeoCanvas2D({
   palette,
   showGrid,
   fullscreen = false,
+  readOnly = false,
+  fill = false,
   onShowGridChange,
   onToolClick,
   onSelectObject,
@@ -520,8 +526,8 @@ export function GeoCanvas2D({
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         setViewport({
-          width: Math.max(320, Math.round(rect.width)),
-          height: Math.max(360, Math.round(rect.height)),
+          width: Math.max(readOnly ? 1 : 320, Math.round(rect.width)),
+          height: Math.max(readOnly ? 1 : 360, Math.round(rect.height)),
         });
       }
     };
@@ -533,7 +539,7 @@ export function GeoCanvas2D({
     }
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [readOnly]);
 
   useEffect(() => {
     setTransform((current) => ({
@@ -561,6 +567,7 @@ export function GeoCanvas2D({
   }, [viewport.height, viewport.width]);
 
   const handleWheel = useCallback((event: WheelEvent) => {
+    if (readOnly) return;
     event.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -584,14 +591,14 @@ export function GeoCanvas2D({
         originY: pointer.y + worldBefore.y * nextScale,
       };
     });
-  }, [viewport.height, viewport.width]);
+  }, [readOnly, viewport.height, viewport.width]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || readOnly) return;
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", handleWheel);
-  }, [handleWheel]);
+  }, [handleWheel, readOnly]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -636,6 +643,7 @@ export function GeoCanvas2D({
   }, [document, onSelectObject, onToolClick, tool, transform, viewport]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (readOnly) return;
     if (event.button !== undefined && event.button !== 0) return;
     const screen = localPoint(event.clientX, event.clientY);
     const pointHit = nearestPoint2D(document, screen, transform);
@@ -672,6 +680,7 @@ export function GeoCanvas2D({
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (readOnly) return;
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const screen = localPoint(event.clientX, event.clientY);
@@ -700,6 +709,7 @@ export function GeoCanvas2D({
   };
 
   const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (readOnly) return;
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -716,7 +726,7 @@ export function GeoCanvas2D({
   };
 
   const handlePointerMoveHover = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragRef.current) return;
+    if (readOnly || dragRef.current) return;
     if (tool === "move" || tool === "point") return;
     const screen = localPoint(event.clientX, event.clientY);
     setDraft((current) => ({ ...current, to: screen }));
@@ -756,8 +766,11 @@ export function GeoCanvas2D({
     <div
       ref={containerRef}
       className={cn(
-        "relative w-full overflow-hidden rounded-xl border border-ink-100 bg-paper",
-        fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+        "relative w-full overflow-hidden bg-paper",
+        fill ? "h-full w-full" : cn(
+          "rounded-xl border border-ink-100",
+          fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+        ),
       )}
       data-testid="geo-canvas-2d-container"
     >
@@ -767,18 +780,19 @@ export function GeoCanvas2D({
         aria-label="二维几何作图画布"
         role="img"
         style={{ width: viewport.width, height: viewport.height }}
-        className={cn("block touch-none select-none", cursorClass)}
-        onPointerDown={handlePointerDown}
-        onPointerMove={(event) => {
+        className={cn("block select-none", readOnly ? "cursor-default" : cn("touch-none", cursorClass))}
+        onPointerDown={readOnly ? undefined : handlePointerDown}
+        onPointerMove={readOnly ? undefined : (event) => {
           handlePointerMove(event);
           handlePointerMoveHover(event);
         }}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={() => {
+        onPointerUp={readOnly ? undefined : handlePointerUp}
+        onPointerCancel={readOnly ? undefined : handlePointerUp}
+        onPointerLeave={readOnly ? undefined : () => {
           if (!dragRef.current) setDraft({ from: null, to: null });
         }}
       />
+      {!readOnly && (
       <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-ink-100 bg-paper/95 p-1 shadow-card backdrop-blur">
         <button
           type="button"
@@ -821,9 +835,12 @@ export function GeoCanvas2D({
           <Grid2x2 className="h-4 w-4" />
         </button>
       </div>
+      )}
+      {!readOnly && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
         平移：拖动画布 · 缩放：滚轮 · 拖动自由点可实时更新依赖对象
       </div>
+      )}
     </div>
   );
 }

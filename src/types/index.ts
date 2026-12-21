@@ -3223,8 +3223,16 @@ export interface LessonSlideWebpageElement extends LessonSlideElementBase {
   backgroundColor?: string;
 }
 
+/** 嵌入课件的数学实验素材，content 为 mathLab 快照 JSON。 */
+export interface LessonSlideMathLabElement extends LessonSlideElementBase {
+  kind: "mathLab";
+  content: string;
+  title: string;
+  materialId?: string;
+}
+
 /** 可在课件画布中自由移动、缩放的元素。 */
-export type LessonSlideElement = LessonSlideTextElement | LessonSlideImageElement | LessonSlideMediaElement | LessonSlideGeoGebraElement | LessonSlideWebpageElement;
+export type LessonSlideElement = LessonSlideTextElement | LessonSlideImageElement | LessonSlideMediaElement | LessonSlideGeoGebraElement | LessonSlideWebpageElement | LessonSlideMathLabElement;
 
 /** 导入外部课件时尚未分配本地 ID 的自由画布元素。 */
 export type PptSlideImportElement =

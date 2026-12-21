@@ -55,6 +55,10 @@ interface Canvas3DProps {
   showGrid: boolean;
   /** 全屏（或页面内最大化）时让画布占满可用高度。 */
   fullscreen?: boolean;
+  /** 只读预览：仅保留拖动旋转视角，禁用编辑与悬浮控制条。 */
+  readOnly?: boolean;
+  /** 嵌入课件等容器内铺满尺寸，不再限制最小高度。 */
+  fill?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onPointPicked: (payload: Canvas3DClickPayload) => void;
   onFaceComplete: (pointIds: string[]) => void;
@@ -481,6 +485,8 @@ export function GeoCanvas3D({
   palette,
   showGrid,
   fullscreen = false,
+  readOnly = false,
+  fill = false,
   onShowGridChange,
   onPointPicked,
   onFaceComplete,
@@ -503,8 +509,8 @@ export function GeoCanvas3D({
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         setViewport({
-          width: Math.max(320, Math.round(rect.width)),
-          height: Math.max(340, Math.round(rect.height)),
+          width: Math.max(readOnly ? 1 : 320, Math.round(rect.width)),
+          height: Math.max(readOnly ? 1 : 340, Math.round(rect.height)),
         });
       }
     };
@@ -516,7 +522,7 @@ export function GeoCanvas3D({
     }
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [readOnly]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -554,7 +560,7 @@ export function GeoCanvas3D({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || readOnly) return;
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
@@ -562,7 +568,7 @@ export function GeoCanvas3D({
     };
     canvas.addEventListener("wheel", handleWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", handleWheel);
-  }, []);
+  }, [readOnly]);
 
   const center = { x: viewport.width / 2, y: viewport.height / 2 };
 
@@ -575,7 +581,7 @@ export function GeoCanvas3D({
     } catch {
       // jsdom 不实现 pointer capture
     }
-    if (tool === "move" && hit) {
+    if (!readOnly && tool === "move" && hit) {
       const point = document.objects.find((object) => object.id === hit.id);
       if (point && isPoint3D(point) && point.kind === "free") {
         dragRef.current = {
@@ -593,7 +599,7 @@ export function GeoCanvas3D({
       }
     }
     dragRef.current = {
-      kind: event.shiftKey ? "pan" : "orbit",
+      kind: !readOnly && event.shiftKey ? "pan" : "orbit",
       pointerId: event.pointerId,
       lastX: screen.x,
       lastY: screen.y,
@@ -607,7 +613,7 @@ export function GeoCanvas3D({
     const drag = dragRef.current;
     const screen = localPoint(event.clientX, event.clientY);
     if (!drag) {
-      if (tool !== "move" && tool !== "point") {
+      if (!readOnly && tool !== "move" && tool !== "point") {
         setDraftPoint(screenToPlaneZ(screen.x, screen.y, cameraRef.current, center, 0));
       }
       return;
@@ -656,7 +662,7 @@ export function GeoCanvas3D({
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (drag.moved) return;
+    if (drag.moved || readOnly) return;
     const screen = localPoint(event.clientX, event.clientY);
     const pointHit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center);
     const objectHit = hitObject3D(document, screen.x, screen.y, cameraRef.current, center);
@@ -691,8 +697,11 @@ export function GeoCanvas3D({
     <div
       ref={containerRef}
       className={cn(
-        "relative w-full overflow-hidden rounded-xl border border-ink-100 bg-paper",
-        fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+        "relative w-full overflow-hidden bg-paper",
+        fill ? "h-full w-full" : cn(
+          "rounded-xl border border-ink-100",
+          fullscreen ? "h-[calc(100vh-200px)] min-h-[520px]" : "h-[62vh] min-h-[420px]",
+        ),
       )}
       data-testid="geo-canvas-3d-container"
     >
@@ -702,13 +711,14 @@ export function GeoCanvas3D({
         aria-label="三维几何作图画布"
         role="img"
         style={{ width: viewport.width, height: viewport.height }}
-        className="block touch-none select-none cursor-grab active:cursor-grabbing"
+        className={cn("block select-none", readOnly ? "cursor-default" : "touch-none cursor-grab active:cursor-grabbing")}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onPointerLeave={() => setDraftPoint(null)}
       />
+      {!readOnly && (
       <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-ink-100 bg-paper/95 p-1 shadow-card backdrop-blur">
         <button
           type="button"
@@ -760,7 +770,8 @@ export function GeoCanvas3D({
           <Grid2x2 className="h-4 w-4" />
         </button>
       </div>
-      {canCompleteFace && (
+      )}
+      {canCompleteFace && !readOnly && (
         <div className="absolute right-3 top-3">
           <button
             type="button"
@@ -771,9 +782,11 @@ export function GeoCanvas3D({
           </button>
         </div>
       )}
+      {!readOnly && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
         拖动空白处旋转视角 · Shift 拖动平移 · 滚轮缩放 · 拖动顶点改变立体形状
       </div>
+      )}
     </div>
   );
 }
