@@ -16,6 +16,7 @@ import { detachLessonInlineImage } from "@/lib/lesson-inline-image";
 import { genId } from "@/lib/service-utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { GeoGebraEmbed } from "@/components/courseware/GeoGebraEmbed";
+import { MathLabEmbedView } from "@/components/math-lab/MathLabEmbedView";
 
 interface LessonSlideCanvasProps {
   elements?: LessonSlideElement[];
@@ -483,6 +484,13 @@ export function LessonSlideCanvas({
               <LessonMediaElement
                 element={element}
                 scheduledPlaybackEnabled={enableScheduledMediaPlayback}
+              />
+            ) : element.kind === "mathLab" ? (
+              <MathLabEmbedView
+                content={element.content}
+                title={element.title}
+                presentation={!editable}
+                className="h-full w-full"
               />
             ) : (
               editable && allowTextEditing ? (

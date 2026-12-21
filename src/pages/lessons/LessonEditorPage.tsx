@@ -57,7 +57,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { cn } from "@/lib/utils";
-import { mathLabExperimentSummary } from "@/lib/math-lab-material";
+import { mathLabExperimentSummary, parseMathLabExperiment } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
 import { PresentationMode } from "./PresentationMode";
 import { WpsFormulaEditor } from "@/components/editor/WpsFormulaEditor";
@@ -896,6 +896,26 @@ export function LessonEditorPage() {
         id: genId("element"), kind: "geogebra", src: material.fileUrl,
         title: material.title, x: 10, y: 10, width: 75, height: 75,
       };
+    } else if (material.type === "mathLab") {
+      if (!parseMathLabExperiment(material.content)) {
+        toast.error("数学实验素材内容无法解析");
+        return;
+      }
+      element = {
+        id: genId("element"),
+        kind: "mathLab",
+        content: material.content,
+        title: material.title,
+        materialId: material.id,
+        x: 12,
+        y: 10,
+        width: 68,
+        height: 68,
+        animation: "none",
+        enterAnimation: "none",
+        actionAnimation: "none",
+        exitAnimation: "none",
+      };
     } else if (material.type === "image") {
       if (!material.fileUrl) {
         toast.error("图片素材缺少可用文件");
@@ -944,10 +964,7 @@ export function LessonEditorPage() {
           : undefined;
       const content = material.type === "knowledgeBlock"
         ? `${material.title}${material.content ? `\n${material.content}` : ""}`
-        : material.type === "mathLab"
-          // 数学实验素材的 content 为实验 JSON，插入课堂时仅展示标题与说明，避免出现原始 JSON。
-          ? `${material.title}${material.description ? `\n${material.description}` : ""}`
-          : material.content || material.title;
+        : material.content || material.title;
       element = {
         id: genId("element"),
         kind: "text",

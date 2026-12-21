@@ -128,6 +128,41 @@ describe("offline lesson courseware export", () => {
     }
   });
 
+  it("renders embedded math lab experiments as readonly offline previews", async () => {
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: {
+        objects: [
+          { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+          { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 0, parents: [], visible: true },
+          { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p1", "p2"], visible: true },
+        ],
+      },
+      geometry3d: { objects: [] },
+    });
+    const { html, warnings } = await buildOfflineLessonCoursewareHtml(lesson({
+      slides: [{
+        id: "slide-math-lab",
+        type: "knowledge",
+        title: "数学实验",
+        elements: [{
+          id: "lab-1", kind: "mathLab", content, title: "中位线实验",
+          x: 10, y: 10, width: 70, height: 70,
+        }],
+      }],
+    }));
+
+    expect(warnings).toEqual([]);
+    expect(html).toContain("renderMathLabEmbed");
+    expect(html).toContain("parseMathLabSnapshot");
+    expect(html).toContain("data-toolbar-state");
+    const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1];
+    expect(script).toBeTruthy();
+    expect(() => new Function(script!)).not.toThrow();
+  });
+
   it("falls back to an offline lesson wrapper for a raw library courseware", () => {
     const courseware: Courseware = {
       id: "courseware-1",

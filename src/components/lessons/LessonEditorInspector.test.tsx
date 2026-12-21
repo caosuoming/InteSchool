@@ -139,6 +139,27 @@ describe("LessonEditorInspector", () => {
     expect(onUpdateElement).toHaveBeenCalledWith({ scheduledPlayAt: "09:35" });
   });
 
+  it("lists and configures embedded mathLab experiment elements", async () => {
+    const user = userEvent.setup();
+    const mathLab: LessonSlideElement = {
+      id: "math-1",
+      kind: "mathLab",
+      content: JSON.stringify({ version: 1, kind: "mathLab", tab: "2d", geometry2d: { objects: [] }, geometry3d: { objects: [] } }),
+      title: "中位线实验",
+      x: 10, y: 10, width: 60, height: 60,
+    };
+    const onUpdateElement = vi.fn();
+    renderInspector({ elements: [mathLab], selectedElement: mathLab, onUpdateElement });
+
+    expect(screen.getByText("中位线实验")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "属性" }));
+    expect(screen.getByText("数学实验预览")).toBeInTheDocument();
+    expect(screen.getByText(/只读数学实验预览/)).toBeInTheDocument();
+    const titleInput = screen.getByDisplayValue("中位线实验");
+    fireEvent.change(titleInput, { target: { value: "新实验名称" } });
+    expect(onUpdateElement).toHaveBeenLastCalledWith({ title: "新实验名称" });
+  });
+
   it("allows webpage backgrounds to follow the slide or use a custom color", async () => {
     const user = userEvent.setup();
     const webpage: LessonSlideElement = {

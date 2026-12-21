@@ -861,6 +861,102 @@ describe("LessonEditorPage preview query", () => {
     ]));
   });
 
+  it("inserts math lab basket materials as embeddable preview elements", async () => {
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: {
+        objects: [
+          { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+          { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 0, parents: [], visible: true },
+          { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p1", "p2"], visible: true },
+        ],
+      },
+      geometry3d: { objects: [] },
+    });
+    const mathLabMaterial = {
+      id: "material-mathlab",
+      teacherId: teacher.id,
+      schoolId: teacher.schoolId,
+      title: "中位线实验",
+      description: "课堂演示",
+      chapterIds: [],
+      knowledgePointIds: [],
+      grade: "高一",
+      schoolYear: "2026-2027",
+      semester: "上学期",
+      type: "mathLab",
+      content,
+      tags: ["数学实验"],
+    } as Material;
+    const brokenMaterial = {
+      ...mathLabMaterial,
+      id: "material-mathlab-broken",
+      title: "损坏实验",
+      content: "not-json",
+    } as Material;
+    mocks.listBaskets.mockResolvedValue([{
+      id: "basket-1",
+      teacherId: teacher.id,
+      name: "默认资源篮",
+      questionIds: [],
+      materialIds: [mathLabMaterial.id, brokenMaterial.id],
+    } as Basket]);
+    mocks.getMaterial.mockImplementation(async (materialId: string) => (
+      materialId === mathLabMaterial.id ? mathLabMaterial
+        : materialId === brokenMaterial.id ? brokenMaterial : null
+    ));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      measureText: vi.fn(() => ({ width: 24 })),
+    } as unknown as CanvasRenderingContext2D);
+
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+    expect(await screen.findByRole("textbox", { name: "课件名称" })).toHaveValue(courseware.title);
+
+    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    expect(await screen.findByRole("heading", { name: "从资源篮插入素材" })).toBeInTheDocument();
+    // 插入前即可看到对象数量摘要，而不是原始 JSON
+    expect(screen.getAllByText(/平面几何 3 个对象/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/"version"/)).not.toBeInTheDocument();
+
+    // 损坏的数学实验内容不会作为元素插入，仍停留在素材面板
+    fireEvent.click(screen.getByRole("button", { name: "插入素材：损坏实验" }));
+    expect(screen.getByRole("heading", { name: "从资源篮插入素材" })).toBeInTheDocument();
+    expect(screen.queryByTestId("math-lab-embed")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "插入素材：中位线实验" }));
+    expect(await screen.findByTestId("math-lab-embed")).toBeInTheDocument();
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
+    expect(screen.getByTestId("math-lab-embed-toolbar")).toHaveTextContent("中位线实验");
+    // 插入后呈现数学实验预览而非旧的纯文本元素
+    expect(document.querySelector("[data-math-lab-tab]")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
+    const savedSlides = mocks.updateCourseware.mock.calls.at(-1)?.[1].slides as LessonCourseware["slides"];
+    const mathLabElement = savedSlides[0].elements?.find((element) => element.kind === "mathLab");
+    expect(mathLabElement).toMatchObject({
+      kind: "mathLab",
+      title: "中位线实验",
+      materialId: "material-mathlab",
+      content,
+      width: 68,
+      height: 68,
+    });
+  });
+
   it("inserts basket materials onto the current slide and stores scheduled media playback", async () => {
     const materials = [
       {
