@@ -53,12 +53,12 @@ function clampPan(value: number) {
   return Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, value));
 }
 
-/** 网格线比原先更淡；刻度比网格线深一些，数值标签保证在纸面色上的可读对比度。 */
-const GRID_MINOR_COLOR = "rgba(72, 101, 129, 0.05)";
-const GRID_MAJOR_COLOR = "rgba(72, 101, 129, 0.09)";
-const TICK_MINOR_COLOR = "rgba(72, 101, 129, 0.26)";
-const TICK_MAJOR_COLOR = "rgba(72, 101, 129, 0.42)";
-const TICK_LABEL_COLOR = "rgba(51, 78, 104, 0.8)";
+/** 网格线很淡，仅作为书写的辅助参照；刻度线略深一点但仍低于坐标轴，刻度数字压到很低的对比度，避免干扰板书内容。 */
+const GRID_MINOR_COLOR = "rgba(72, 101, 129, 0.03)";
+const GRID_MAJOR_COLOR = "rgba(72, 101, 129, 0.05)";
+const TICK_MINOR_COLOR = "rgba(72, 101, 129, 0.22)";
+const TICK_MAJOR_COLOR = "rgba(72, 101, 129, 0.34)";
+const TICK_LABEL_COLOR = "rgba(51, 78, 104, 0.3)";
 const TICK_MINOR_LENGTH = 5;
 const TICK_MAJOR_LENGTH = 10;
 const TICK_LABEL_GAP = 9;

@@ -175,18 +175,37 @@ describe("board canvas focus view", () => {
     expect(screen.getByTestId("structure-board-origin")).toHaveTextContent("O");
   });
 
-  it("draws a thicker frame and lighter grid lines than the plain axis rules", () => {
+  it("draws a thicker frame and very faint grid lines than the plain axis rules", () => {
     render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
     const frame = screen.getByTestId("structure-board-frame");
     expect(frame.className).toContain("border-2");
     expect(frame.className).not.toContain("border-ink-300/25");
     const lines = screen.getByTestId("structure-board-grid-lines");
+    // 网格线要比上一版（0.05 / 0.09）更淡，但依然可见。
+    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.03)");
     expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.05)");
-    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.09)");
+    expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.09)");
     expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.12)");
     // 网格平铺原点必须对齐坐标原点，才能在视口内看到与刻度重合的主网格线。
     expect(lines.style.backgroundPosition).toBe(gridTileOrigin({ width: 0, height: 0 }));
     expect(lines.style.backgroundPosition).toMatch(/^[\d.]+px [\d.]+px$/);
+  });
+
+  it("keeps axis rules and very faint tick numbers", () => {
+    const { container } = render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
+    expect(screen.getByTestId("structure-board-axis-x").className).toContain("bg-ink-400/25");
+    expect(screen.getByTestId("structure-board-axis-y").className).toContain("bg-ink-400/25");
+    // 刻度数字要非常淡：透明度远低于坐标轴，也不弱化到完全不可辨。
+    const label = container.querySelector<HTMLElement>('[data-grid-tick-label="x"][data-tick-value="1"]')!;
+    const alpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(label.style.color)?.[1]);
+    expect(alpha).toBeGreaterThan(0.1);
+    expect(alpha).toBeLessThanOrEqual(0.35);
+    expect(screen.getByTestId("structure-board-origin").style.color).toBe(label.style.color);
+    // 刻度线本身仍清晰于网格线，但淡于坐标轴。
+    const major = container.querySelector<HTMLElement>('[data-grid-tick="x"][data-tick-value="1"]')!;
+    const majorAlpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(major.style.background)?.[1]);
+    expect(majorAlpha).toBeGreaterThan(alpha);
+    expect(majorAlpha).toBeLessThan(0.5);
   });
 
   it("derives axis ticks from the grid spacing with majors on every fifth line", () => {
