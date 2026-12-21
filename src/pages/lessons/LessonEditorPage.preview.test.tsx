@@ -204,11 +204,13 @@ describe("LessonEditorPage preview query", () => {
     expect(mocks.unpublishCourseware).not.toHaveBeenCalled();
   });
 
-  it("removes the GGB slide toolbar shortcut without disabling GGB elements", async () => {
+  it("removes every GGB insert entry from the lesson editor", async () => {
     renderPage("/my-lessons/lesson-courseware-1/edit");
     await screen.findByRole("button", { name: "添加页面" });
     expect(screen.queryByRole("button", { name: "插入 GGB 课件" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "插入 GGB" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /插入 GGB/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/插入 GGB/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "插入 GGB 素材" })).not.toBeInTheDocument();
   });
 
   it("reorders slides while keeping the selected slide and saves the new order", async () => {
@@ -250,22 +252,44 @@ describe("LessonEditorPage preview query", () => {
     expect(number).toHaveTextContent("2.");
   });
 
-  it("inserts a GGB element into the active slide without creating another page", async () => {
+  it("keeps existing GGB elements editable and insertable through basket materials", async () => {
     mocks.getCourseware.mockResolvedValue({
       ...courseware,
       slides: [
-        { id: "slide-1", type: "knowledge", title: "第一页", backgroundColor: "#F1F7FF" },
+        {
+          id: "slide-1",
+          type: "knowledge",
+          title: "第一页",
+          backgroundColor: "#F1F7FF",
+          elements: [
+            { id: "ggb-existing", kind: "geogebra", src: "/api/files/existing", title: "已有交互圆", x: 10, y: 10, width: 60, height: 60 },
+          ],
+        },
         { id: "slide-2", type: "question", title: "第二页" },
       ],
     });
-    mocks.listLibraryCoursewares.mockResolvedValue([{
-      id: "ggb-courseware", type: "ggb", teacherId: teacher.id, title: "交互圆",
-      fileUrl: "/api/files/circle", onlineAccessToken: "token-123",
-      fileName: "circle.ggb", content: "圆", tags: [],
-    }]);
+    const ggbMaterial = {
+      id: "material-ggb",
+      type: "file",
+      title: "交互圆",
+      content: "",
+      fileUrl: "/api/files/circle",
+      fileName: "circle.ggb",
+    } as Material;
+    mocks.listBaskets.mockResolvedValue([{
+      id: "basket-1",
+      teacherId: teacher.id,
+      name: "默认资源篮",
+      questionIds: [],
+      materialIds: [ggbMaterial.id],
+    } as Basket]);
+    mocks.getMaterial.mockResolvedValue(ggbMaterial);
+
     renderPage("/my-lessons/lesson-courseware-1/edit");
-    fireEvent.click(await screen.findByRole("button", { name: "插入 GGB" }));
-    fireEvent.click(await screen.findByRole("button", { name: "插入" }));
+    expect(await screen.findByLabelText("已有交互圆")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    await screen.findByRole("heading", { name: "从资源篮插入素材" });
+    fireEvent.click(screen.getByRole("button", { name: `插入素材：${ggbMaterial.title}` }));
     expect(screen.getByText("第 1 页，共 2 页")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
@@ -273,9 +297,11 @@ describe("LessonEditorPage preview query", () => {
     expect(slides).toHaveLength(2);
     expect(slides[0]).toMatchObject({
       backgroundColor: "#F1F7FF",
-      elements: [{ kind: "geogebra", title: "交互圆", coursewareId: "ggb-courseware", x: 12, y: 12, width: 68, height: 68 }],
+      elements: [
+        { id: "ggb-existing", kind: "geogebra", src: "/api/files/existing" },
+        { kind: "geogebra", title: "交互圆", src: "/api/files/circle", x: 10, y: 10, width: 75, height: 75 },
+      ],
     });
-    expect(slides[0].elements?.[0]).toHaveProperty("src", `${window.location.origin}/api/courseware-files/token-123`);
     expect(slides[1].elements).toBeUndefined();
   });
 
