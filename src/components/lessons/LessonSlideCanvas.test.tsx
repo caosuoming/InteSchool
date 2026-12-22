@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("LessonSlideCanvas", () => {
-  it("embeds mathLab experiment elements with a readonly preview and collapsed toolbar", () => {
+  it("embeds interactive mathLab experiment elements with a collapsed toolbar", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(mockCanvasContext() as never);
     const content = JSON.stringify({
       version: 1,
@@ -90,13 +90,14 @@ describe("LessonSlideCanvas", () => {
     );
 
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
-    expect(screen.getByTestId("math-lab-embed-toolbar")).toHaveTextContent("中位线实验");
+    expect(screen.getByTestId("math-lab-embed-toolbar").textContent?.trim()).toBe("");
+    expect(screen.queryByText("中位线实验")).not.toBeInTheDocument();
     // 编辑模式可以展开预览工具栏，同时元素仍可被选中拖动
     expect(screen.getByRole("button", { name: "展开工具栏" })).toBeInTheDocument();
     expect(screen.getByTitle("拖动调整大小")).toBeInTheDocument();
   });
 
-  it("renders mathLab elements in presentation mode without expandable toolbar", () => {
+  it("keeps mathLab elements operable during presentation", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(mockCanvasContext() as never);
     const content = JSON.stringify({
       version: 1,
@@ -118,7 +119,9 @@ describe("LessonSlideCanvas", () => {
     );
 
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
-    expect(screen.queryByRole("button", { name: "展开工具栏" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "展开工具栏" })).toBeInTheDocument();
+    // 课堂放映时同样可以直接操作画布
+    expect(screen.getByRole("button", { name: "放大三维视图" })).toBeInTheDocument();
   });
 
   it("embeds GeoGebra elements with the current slide background", () => {

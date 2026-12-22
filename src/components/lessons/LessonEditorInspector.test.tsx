@@ -154,7 +154,7 @@ describe("LessonEditorInspector", () => {
     expect(screen.getByText("中位线实验")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "属性" }));
     expect(screen.getByText("数学实验预览")).toBeInTheDocument();
-    expect(screen.getByText(/只读数学实验预览/)).toBeInTheDocument();
+    expect(screen.getByText(/可在课堂上直接选中、拖动和缩放/)).toBeInTheDocument();
     const titleInput = screen.getByDisplayValue("中位线实验");
     fireEvent.change(titleInput, { target: { value: "新实验名称" } });
     expect(onUpdateElement).toHaveBeenLastCalledWith({ title: "新实验名称" });

@@ -542,9 +542,11 @@ function drawMathLab2D(canvas,snapshot,palette){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.fillStyle=palette.background;ctx.fillRect(0,0,width,height);
   var objects=snapshot.objects2d;
-  var transform={scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
+  var view=snapshot.view;
+  var transform=view||{scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
   var toScreen=function(point){return {x:transform.originX+point.x*transform.scale,y:transform.originY-point.y*transform.scale};};
   ctx.lineWidth=1;ctx.strokeStyle=palette.gridMinor;
+  if(snapshot.gridVisible!==false){
   for(var gx=-8;gx<=8;gx++){
     var sx=transform.originX+gx*transform.scale;
     ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,height);ctx.stroke();
@@ -556,6 +558,7 @@ function drawMathLab2D(canvas,snapshot,palette){
   ctx.strokeStyle=palette.axis;ctx.lineWidth=1.2;
   ctx.beginPath();ctx.moveTo(0,transform.originY);ctx.lineTo(width,transform.originY);
   ctx.moveTo(transform.originX,0);ctx.lineTo(transform.originX,height);ctx.stroke();
+  }
   objects.forEach(function(object){
     if(!object||object.visible===false)return;
     var style=object.style||{};
@@ -653,9 +656,12 @@ function renderMathLabEmbed(element){
   if(activeTab==="2d"&&snapshot.objects2d.length===0&&snapshot.objects3d.length>0)activeTab="3d";
   if(activeTab==="3d"&&snapshot.objects3d.length===0&&snapshot.objects2d.length>0)activeTab="2d";
   var canvas=document.createElement("canvas");
-  canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block";
+  canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab";
   wrap.appendChild(canvas);
-  var palette={background:"#ffffff",gridMinor:"#eef2f7",axis:"#94a3b8",text:"#102a43",mutedText:"#64748b",line:"#243b53",point:"#b8842f"};
+  var palette={background:"#ffffff",gridMinor:"#eef2f7",axis:"#94a3b8",text:"#102a43",mutedText:"#64748b",line:"#243b53",point:"#b8842f",selection:"#b8842f",pointFill:"#ffffff",dependentPoint:"#94a3b8",polygonStroke:"#243b53",circle:"#243b53",measurement:"#475569",draft:"#b8842f"};
+  canvas.setAttribute("data-math-lab-tab",activeTab);
+  var selectedId=null;
+  var drag=null;
   var draw=function(){
     if(activeTab==="3d"){
       var ctx=canvas.getContext("2d");if(!ctx)return;
@@ -664,22 +670,145 @@ function renderMathLabEmbed(element){
       ctx.fillStyle=palette.background;ctx.fillRect(0,0,width,height);
       ctx.fillStyle=palette.text;ctx.font="12px system-ui,sans-serif";ctx.textAlign="center";
       ctx.fillText("立体几何实验 · "+snapshot.objects3d.length+" 个对象",width/2,height/2-8);
-      ctx.fillStyle=palette.mutedText;ctx.fillText("可在课件中查看只读预览（在线端支持旋转）",width/2,height/2+12);
+      ctx.fillStyle=palette.mutedText;ctx.fillText("脱机课件中可查看立体几何实验（在线端支持旋转与拖动）",width/2,height/2+12);
       return;
     }
     drawMathLab2D(canvas,snapshot,palette);
+    if(selectedId){
+      var ctx2=canvas.getContext("2d");
+      var rect2=canvas.getBoundingClientRect();
+      var width2=Math.max(1,Math.round(rect2.width||320)),height2=Math.max(1,Math.round(rect2.height||180)),dpr2=window.devicePixelRatio||1;
+      if(!ctx2)return;
+      ctx2.setTransform(dpr2,0,0,dpr2,0,0);
+      var view2=snapshot.view||{scale:Math.max(18,Math.min(width2,height2)/8),originX:width2/2,originY:height2/2};
+      for(var i=0;i<snapshot.objects2d.length;i++){
+        var object=snapshot.objects2d[i];
+        if(!object||object.id!==selectedId||object.type!=="point")continue;
+        var point=mathLabPoint2D(snapshot.objects2d,object.id);
+        if(!point)continue;
+        var sx=view2.originX+point.x*view2.scale,sy=view2.originY-point.y*view2.scale;
+        ctx2.beginPath();ctx2.arc(sx,sy,10,0,Math.PI*2);
+        ctx2.strokeStyle=palette.selection;ctx2.lineWidth=2;ctx2.stroke();
+      }
+    }
   };
+  snapshot.view=null;
+  var viewFor=function(width,height){
+    if(!snapshot.view)snapshot.view={scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
+    return snapshot.view;
+  };
+  var canvasSize=function(){
+    var rect=canvas.getBoundingClientRect();
+    return {width:Math.max(1,Math.round(rect.width||canvas.clientWidth||320)),height:Math.max(1,Math.round(rect.height||canvas.clientHeight||180))};
+  };
+  var localPoint=function(event){
+    var rect=canvas.getBoundingClientRect(),size=canvasSize();
+    return {x:(event.clientX-rect.left)*(size.width/(rect.width||size.width)),y:(event.clientY-rect.top)*(size.height/(rect.height||size.height))};
+  };
+  var updateView=function(transform){snapshot.view=transform;};
+  canvas.addEventListener("wheel",function(event){
+    if(activeTab!=="2d")return;
+    event.preventDefault();
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var factor=event.deltaY<0?1.1:1/1.1;
+    var nextScale=Math.min(240,Math.max(10,view.scale*factor));
+    var world={x:(screen.x-view.originX)/view.scale,y:(view.originY-screen.y)/view.scale};
+    updateView({scale:nextScale,originX:screen.x-world.x*nextScale,originY:screen.y+world.y*nextScale});
+    draw();
+  },{passive:false});
+  canvas.addEventListener("pointerdown",function(event){
+    if(activeTab!=="2d")return;
+    if(event.button!==undefined&&event.button!==0)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var hitPoint=null;
+    snapshot.objects2d.forEach(function(object){
+      if(!object||object.visible===false||object.type!=="point"||object.kind!=="free")return;
+      var point=mathLabPoint2D(snapshot.objects2d,object.id);if(!point)return;
+      var sx=view.originX+point.x*view.scale,sy=view.originY-point.y*view.scale;
+      if(Math.hypot(sx-screen.x,sy-screen.y)<=12)hitPoint={id:object.id,point:point};
+    });
+    drag={kind:hitPoint?"point":"pan",pointerId:event.pointerId,pointId:hitPoint?hitPoint.id:null,lastX:screen.x,lastY:screen.y,startX:screen.x,startY:screen.y,moved:false};
+    try{canvas.setPointerCapture(event.pointerId);}catch(error){}
+  });
+  canvas.addEventListener("pointermove",function(event){
+    if(activeTab!=="2d"||!drag||drag.pointerId!==event.pointerId)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var dx=screen.x-drag.lastX,dy=screen.y-drag.lastY;
+    if(Math.hypot(screen.x-drag.startX,screen.y-drag.startY)>4)drag.moved=true;
+    if(drag.kind==="point"&&drag.pointId){
+      if(!drag.moved)return;
+      var target=null;
+      snapshot.objects2d.forEach(function(object){if(object&&object.id===drag.pointId)target=object;});
+      if(target&&target.kind==="free"){
+        target.x=(screen.x-view.originX)/view.scale;
+        target.y=(view.originY-screen.y)/view.scale;
+      }
+    } else {
+      updateView({scale:view.scale,originX:view.originX+dx,originY:view.originY+dy});
+    }
+    drag.lastX=screen.x;drag.lastY=screen.y;
+    draw();
+  });
+  var endDrag=function(event){
+    if(!drag||drag.pointerId!==event.pointerId)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height);
+    if(!drag.moved){
+      var screen=localPoint(event),hitId=null;
+      snapshot.objects2d.forEach(function(object){
+        if(!object||object.visible===false||object.type!=="point")return;
+        var point=mathLabPoint2D(snapshot.objects2d,object.id);if(!point)return;
+        var sx=view.originX+point.x*view.scale,sy=view.originY-point.y*view.scale;
+        if(Math.hypot(sx-screen.x,sy-screen.y)<=12)hitId=object.id;
+      });
+      selectedId=hitId;
+      wrap.setAttribute("data-selected-id",hitId||"");
+      draw();
+    }
+    drag=null;
+  };
+  canvas.addEventListener("pointerup",endDrag);
+  canvas.addEventListener("pointercancel",endDrag);
   draw();
   requestAnimationFrame(draw);
   var toolbar=document.createElement("div");
   toolbar.className="mathlab-embed-toolbar";
-  toolbar.style.cssText="position:absolute;left:6px;top:6px;display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.92);border:1px solid #d8dee8;font-size:11px;color:#475569;z-index:2";
-  var label=document.createElement("span");
-  label.textContent=element.title||"数学实验";
-  label.style.cssText="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-  toolbar.appendChild(label);
+  toolbar.style.cssText="position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:2px;padding:3px 5px;border-radius:6px;background:rgba(255,255,255,.92);border:1px solid #d8dee8;font-size:11px;color:#475569;z-index:2";
+  wrap.setAttribute("data-math-lab-tab",activeTab);
+  var expanded=false;
+  var renderToolbar=function(){
+    toolbar.innerHTML="";
+    var toggleButton=document.createElement("button");
+    toggleButton.type="button";
+    toggleButton.setAttribute("aria-label",expanded?"折叠工具栏":"展开工具栏");
+    toggleButton.textContent=expanded?"◂":"▸";
+    toggleButton.style.cssText="border:0;background:transparent;cursor:pointer;padding:0 3px;font-size:12px;color:#475569";
+    toggleButton.addEventListener("click",function(){expanded=!expanded;wrap.setAttribute("data-toolbar-state",expanded?"expanded":"collapsed");renderToolbar();});
+    toolbar.appendChild(toggleButton);
+    if(!expanded)return;
+    var gridButton=document.createElement("button");
+    gridButton.type="button";
+    gridButton.setAttribute("aria-label",snapshot.gridVisible===false?"显示网格":"隐藏网格");
+    gridButton.setAttribute("aria-pressed",snapshot.gridVisible===false?"false":"true");
+    gridButton.textContent="网格";
+    gridButton.style.cssText="border:0;background:transparent;cursor:pointer;padding:0 4px;font-size:11px;color:#475569";
+    gridButton.addEventListener("click",function(){
+      snapshot.gridVisible=snapshot.gridVisible===false;
+      draw();renderToolbar();
+    });
+    toolbar.appendChild(gridButton);
+    var resetButton=document.createElement("button");
+    resetButton.type="button";
+    resetButton.setAttribute("aria-label","重置视图");
+    resetButton.textContent="重置";
+    resetButton.style.cssText="border:0;background:transparent;cursor:pointer;padding:0 4px;font-size:11px;color:#475569";
+    resetButton.addEventListener("click",function(){
+      snapshot.view=null;draw();
+    });
+    toolbar.appendChild(resetButton);
+  };
+  renderToolbar();
   wrap.appendChild(toolbar);
-  wrap.setAttribute("data-toolbar-state","collapsed");
+  wrap.setAttribute("data-toolbar-state",expanded?"expanded":"collapsed");
   return wrap;
 }
 function renderCoursewareSlide(slide){

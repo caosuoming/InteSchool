@@ -654,7 +654,7 @@ export function LessonEditorInspector({
                   />
                 </div>
                 <div className="rounded-lg bg-mist px-2.5 py-2 text-[11px] leading-5 text-ink-500">
-                  嵌入的是只读数学实验预览，工具栏默认折叠；如需修改实验图形，请到“我的资源 → 素材库”打开数学实验编辑后重新保存该素材。
+                  嵌入的数学实验可在课堂上直接选中、拖动和缩放，工具栏默认折叠；这些操作仅影响本次放映，如需永久修改实验图形，请到“我的资源 → 素材库”打开数学实验编辑后重新保存该素材。
                 </div>
               </div>
             ) : (
