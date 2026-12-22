@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   ArrowLeft,
   DraftingCompass,
+  Eraser,
   FlaskConical,
   Library,
+  Maximize2,
+  Minimize2,
+  Redo2,
   Shapes,
+  Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -17,6 +22,11 @@ import { cn } from "@/lib/utils";
 import { MathLab2DPanel } from "@/components/math-lab/MathLab2DPanel";
 import { MathLab3DPanel } from "@/components/math-lab/MathLab3DPanel";
 import { MathLabSaveDialog, type MathLabSavePayload } from "@/components/math-lab/MathLabSaveDialog";
+import {
+  EMPTY_MATH_LAB_PANEL_HISTORY,
+  type MathLabPanelHandle,
+  type MathLabPanelHistoryState,
+} from "@/components/math-lab/MathLabPanelHandle";
 import { useMathLabFullscreen } from "@/hooks/useMathLabFullscreen";
 import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
 import { teacherResourceScopeId } from "@/lib/personal-resource-scope";
@@ -58,6 +68,11 @@ export default function MathLabPage() {
   const [saving, setSaving] = useState(false);
   /** 载入素材后递增，用于重置画布面板的撤销历史。 */
   const [panelGeneration, setPanelGeneration] = useState(0);
+  /** 当前面板的撤销 / 重做 / 清空可用状态，由面板上报给顶部操作栏。 */
+  const [historyState, setHistoryState] = useState<MathLabPanelHistoryState>(
+    EMPTY_MATH_LAB_PANEL_HISTORY,
+  );
+  const panelActionRef = useRef<MathLabPanelHandle>(null);
 
   // 载入已保存的数学实验素材，继续编辑。
   useEffect(() => {
@@ -105,6 +120,15 @@ export default function MathLabPage() {
     label: fullscreen.label,
     onToggle: fullscreen.toggle,
   }), [fullscreen.isFullscreen, fullscreen.label, fullscreen.toggle]);
+
+  // 面板在挂载 / 历史变化时上报可用状态；切换标签页或重新载入素材时面板会以新 key 重挂载。
+  const handleHistoryStateChange = useCallback((state: MathLabPanelHistoryState) => {
+    setHistoryState(state);
+  }, []);
+
+  const handleUndo = useCallback(() => panelActionRef.current?.undo(), []);
+  const handleRedo = useCallback(() => panelActionRef.current?.redo(), []);
+  const handleClear = useCallback(() => panelActionRef.current?.clear(), []);
 
   const handleOpenSaveDialog = useCallback(() => setSaveDialogOpen(true), []);
 
@@ -154,6 +178,69 @@ export default function MathLabPage() {
 
   const handleDocument2dChange = useCallback((next: GeoDocument) => setDocument2d(next), []);
   const handleDocument3dChange = useCallback((next: SolidDocument) => setDocument3d(next), []);
+
+  // 页面级全局操作：2D / 3D 面板共用一行（顶部标签行 / 全屏标题栏），不再在各面板工具条重复。
+  const pageActions = (
+    <div
+      className="flex flex-wrap items-center gap-1"
+      data-testid="math-lab-page-actions"
+      role="group"
+      aria-label="数学实验全局操作"
+    >
+      <Button
+        variant="gold"
+        size="sm"
+        onClick={handleOpenSaveDialog}
+        disabled={saving || loadingMaterial}
+        title="保存到素材库"
+        data-testid="math-lab-page-save"
+      >
+        {savedMaterialId ? "更新素材" : "保存到素材库"}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={fullscreen.toggle}
+        aria-pressed={fullscreen.isFullscreen}
+        aria-label={fullscreen.label}
+        title={fullscreen.label}
+        data-testid="math-lab-fullscreen"
+      >
+        {fullscreen.isFullscreen
+          ? <Minimize2 className="h-3.5 w-3.5" />
+          : <Maximize2 className="h-3.5 w-3.5" />}
+        {fullscreen.label}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={handleUndo}
+        disabled={loadingMaterial || !historyState.canUndo}
+        title="撤销"
+      >
+        <Undo2 className="h-3.5 w-3.5" />撤销
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={handleRedo}
+        disabled={loadingMaterial || !historyState.canRedo}
+        title="重做"
+      >
+        <Redo2 className="h-3.5 w-3.5" />重做
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={handleClear}
+        disabled={loadingMaterial || !historyState.canClear}
+        title="清空画布"
+      >
+        <Eraser className="h-3.5 w-3.5" />清空
+      </Button>
+    </div>
+  );
+
   return (
     <div
       className={cn(
@@ -176,15 +263,7 @@ export default function MathLabPage() {
             </span>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button
-              variant="gold"
-              size="sm"
-              onClick={handleOpenSaveDialog}
-              disabled={saving}
-              title="保存到素材库"
-            >
-              {savedMaterialId ? "更新素材" : "保存到素材库"}
-            </Button>
+            {pageActions}
           </div>
         </div>
       ) : (
@@ -201,8 +280,8 @@ export default function MathLabPage() {
               <p className="text-xs text-ink-500">在线 2D 与 3D 几何作图工具，支持动态拖动与度量</p>
             </div>
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {savedMaterialId && (
+          {savedMaterialId && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -212,23 +291,13 @@ export default function MathLabPage() {
                 <Library className="h-4 w-4" />
                 素材库
               </Button>
-            )}
-            <Button
-              variant="gold"
-              size="sm"
-              onClick={handleOpenSaveDialog}
-              disabled={saving || loadingMaterial}
-              title="保存到素材库"
-              data-testid="math-lab-page-save"
-            >
-              {savedMaterialId ? "更新素材" : "保存到素材库"}
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
       )}
 
       <Card className="p-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" data-testid="math-lab-tab-row">
           {tabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.key;
@@ -255,11 +324,14 @@ export default function MathLabPage() {
               </button>
             );
           })}
-          <span className="ml-auto flex items-center gap-2 text-xs text-ink-500">
-            {loadingMaterial && (<><Spinner size={14} />载入素材中…</>)}
-            {!loadingMaterial && savedMaterialId && `正在编辑素材：${savedTitle || "未命名"}`}
-            {!loadingMaterial && !savedMaterialId && summary}
-          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-2 text-xs text-ink-500">
+              {loadingMaterial && (<><Spinner size={14} />载入素材中…</>)}
+              {!loadingMaterial && savedMaterialId && `正在编辑素材：${savedTitle || "未命名"}`}
+              {!loadingMaterial && !savedMaterialId && summary}
+            </span>
+            {!fullscreen.isFullscreen && pageActions}
+          </div>
         </div>
       </Card>
 
@@ -274,8 +346,8 @@ export default function MathLabPage() {
           initialDocument={document2d}
           fullscreen={fullscreenBinding}
           onDocumentChange={handleDocument2dChange}
-          onSaveToLibrary={handleOpenSaveDialog}
-          savingToLibrary={saving}
+          onHistoryStateChange={handleHistoryStateChange}
+          actionRef={panelActionRef}
         />
       ) : (
         <MathLab3DPanel
@@ -284,8 +356,8 @@ export default function MathLabPage() {
           initialDocument={document3d}
           fullscreen={fullscreenBinding}
           onDocumentChange={handleDocument3dChange}
-          onSaveToLibrary={handleOpenSaveDialog}
-          savingToLibrary={saving}
+          onHistoryStateChange={handleHistoryStateChange}
+          actionRef={panelActionRef}
         />
       )}
 

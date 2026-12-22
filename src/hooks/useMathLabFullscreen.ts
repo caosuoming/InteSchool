@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** 传给 2D / 3D 面板工具条的绑定数据。 */
+/** 传给 2D / 3D 面板的绑定数据，用于全屏状态与画布高度联动。 */
 export interface MathLabFullscreenBinding {
   active: boolean;
   label: string;
@@ -25,7 +25,8 @@ function browserFullscreenElement(): Element | null {
 }
 
 /**
- * 数学实验全屏控制：优先请求浏览器全屏，API 不可用或被拒绝时退化为页面内最大化；
+ * 数学实验全屏控制（页面顶部操作栏按钮与全屏标题栏共用）：
+ * 优先请求浏览器全屏，API 不可用或被拒绝时退化为页面内最大化；
  * 监听 fullscreenchange 保持按钮文案与真实状态一致（用户按 Esc 退出浏览器全屏时一并退出最大化）。
  */
 export function useMathLabFullscreen(): MathLabFullscreenController {

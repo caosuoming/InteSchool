@@ -211,6 +211,90 @@ describe("MathLabPage", () => {
     expect(screen.getByRole("button", { name: "全屏" })).toBeInTheDocument();
   });
 
+  it("renders page-level actions in the tab row and keeps them out of the 2D/3D panels", async () => {
+    renderPage();
+    const tabRow = screen.getByTestId("math-lab-tab-row");
+    const actions = within(tabRow).getByTestId("math-lab-page-actions");
+    expect(within(actions).getByTestId("math-lab-page-save")).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "全屏" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: /撤销/ })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: /重做/ })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: /清空/ })).toBeInTheDocument();
+    // 标签行中的全局操作位于“平面几何/立体几何”之后
+    const labels = within(tabRow).getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"));
+    expect(labels).toEqual(["平面几何", "立体几何"]);
+
+    const panel = screen.getByTestId("math-lab-2d-panel");
+    for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("drives undo/redo/clear from the top action bar with disabled states for both panels", () => {
+    renderPage();
+    const undo = screen.getByRole("button", { name: /撤销/ });
+    const redo = screen.getByRole("button", { name: /重做/ });
+    const clear = screen.getByRole("button", { name: /清空/ });
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+    expect(clear).toBeDisabled();
+
+    const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
+    fireEvent.click(screen.getByRole("button", { name: "点" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+    expect(screen.getAllByText(/1 个对象/).length).toBeGreaterThan(0);
+    expect(undo).toBeEnabled();
+    expect(redo).toBeDisabled();
+    expect(clear).toBeEnabled();
+
+    fireEvent.click(undo);
+    expect(screen.getAllByText(/0 个对象/).length).toBeGreaterThan(0);
+    expect(redo).toBeEnabled();
+    expect(clear).toBeDisabled();
+
+    fireEvent.click(redo);
+    expect(screen.getAllByText(/1 个对象/).length).toBeGreaterThan(0);
+    fireEvent.click(clear);
+    expect(screen.getAllByText(/0 个对象/).length).toBeGreaterThan(0);
+
+    // 3D 面板共用同一行全局操作
+    fireEvent.click(screen.getByRole("tab", { name: "立体几何" }));
+    const panel3d = screen.getByTestId("math-lab-3d-panel");
+    for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
+      expect(within(panel3d).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: /撤销/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
+    expect(screen.getByRole("button", { name: /撤销/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /撤销/ }));
+    expect(screen.getByRole("button", { name: /重做/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /重做/ }));
+    expect(screen.getByText(/8 顶点/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /清空/ }));
+    expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
+  });
+
+  it("keeps the same action bar available in fullscreen mode and preserves save state", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "全屏" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("math-lab-page")).toHaveAttribute("data-fullscreen", "true");
+    });
+    const actions = screen.getByTestId("math-lab-page-actions");
+    expect(within(actions).getByRole("button", { name: "退出全屏" })).toBeInTheDocument();
+    expect(within(actions).getByTestId("math-lab-page-save")).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: /撤销/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("math-lab-page-save"));
+    expect(await screen.findByLabelText("素材标题")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "退出全屏" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("math-lab-page")).toHaveAttribute("data-fullscreen", "false");
+    });
+    expect(within(screen.getByTestId("math-lab-tab-row")).getByTestId("math-lab-page-actions"))
+      .toBeInTheDocument();
+  });
+
   it("saves the current experiment to the material library with validation", async () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
