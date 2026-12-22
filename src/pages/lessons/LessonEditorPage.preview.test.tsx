@@ -939,8 +939,8 @@ describe("LessonEditorPage preview query", () => {
     fireEvent.click(screen.getByRole("button", { name: "插入素材：中位线实验" }));
     expect(await screen.findByTestId("math-lab-embed")).toBeInTheDocument();
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
-    expect(screen.getByTestId("math-lab-embed-toolbar")).toHaveTextContent("中位线实验");
-    // 插入后呈现数学实验预览而非旧的纯文本元素
+    expect(screen.getByTestId("math-lab-embed-toolbar").textContent?.trim()).toBe("");
+    // 插入后呈现可交互的数学实验预览而非旧的纯文本元素
     expect(document.querySelector("[data-math-lab-tab]")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));

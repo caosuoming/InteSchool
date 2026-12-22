@@ -489,7 +489,6 @@ export function LessonSlideCanvas({
               <MathLabEmbedView
                 content={element.content}
                 title={element.title}
-                presentation={!editable}
                 className="h-full w-full"
               />
             ) : (

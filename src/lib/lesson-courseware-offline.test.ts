@@ -128,7 +128,7 @@ describe("offline lesson courseware export", () => {
     }
   });
 
-  it("renders embedded math lab experiments as readonly offline previews", async () => {
+  it("renders embedded math lab experiments as interactive offline previews", async () => {
     const content = JSON.stringify({
       version: 1,
       kind: "mathLab",
@@ -158,9 +158,77 @@ describe("offline lesson courseware export", () => {
     expect(html).toContain("renderMathLabEmbed");
     expect(html).toContain("parseMathLabSnapshot");
     expect(html).toContain("data-toolbar-state");
+    // 脱机课件中的数学实验同样可操作：左侧折叠工具栏、可选中与缩放
+    expect(html).toContain("展开工具栏");
+    expect(html).toContain("折叠工具栏");
+    expect(html).toContain("重置视图");
+    expect(html).toContain("data-selected-id");
+    expect(html).toContain("addEventListener(\"wheel\"");
+    expect(html).toContain("addEventListener(\"pointerdown\"");
     const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1];
     expect(script).toBeTruthy();
     expect(() => new Function(script!)).not.toThrow();
+  });
+
+  it("mounts the offline math lab toolbar collapsed and toggles it without showing the file name", async () => {
+    const noop = vi.fn();
+    const context = new Proxy({ measureText: () => ({ width: 10 }) } as Record<string, unknown>, {
+      get: (target, property) => (property in target ? target[property as string] : noop),
+      set: (target, property, value) => {
+        target[property as string] = value;
+        return true;
+      },
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(context as never);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: {
+        objects: [
+          { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+          { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 0, parents: [], visible: true },
+        ],
+      },
+      geometry3d: { objects: [] },
+    });
+    try {
+      const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+        slides: [{
+          id: "slide-math-lab",
+          type: "knowledge",
+          title: "数学实验",
+          elements: [{
+            id: "lab-1", kind: "mathLab", content, title: "中位线实验",
+            x: 10, y: 10, width: 70, height: 70,
+          }],
+        }],
+      }));
+      const bodyHtml = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+      const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+      document.body.innerHTML = bodyHtml;
+      new Function(script)();
+
+      const wrap = document.querySelector(".mathlab-embed");
+      expect(wrap).not.toBeNull();
+      expect(wrap?.getAttribute("data-toolbar-state")).toBe("collapsed");
+      const toolbar = wrap?.querySelector(".mathlab-embed-toolbar");
+      expect(toolbar).not.toBeNull();
+      expect(toolbar?.textContent ?? "").not.toContain("中位线实验");
+      const toggle = toolbar?.querySelector("button");
+      expect(toggle?.getAttribute("aria-label")).toBe("展开工具栏");
+      toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(wrap?.getAttribute("data-toolbar-state")).toBe("expanded");
+      expect(wrap?.querySelector(".mathlab-embed-toolbar")?.textContent ?? "").toContain("网格");
+      // 画布支持滚轮缩放与指针操作
+      expect(getContext).toHaveBeenCalled();
+      expect(raf).toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+      raf.mockRestore();
+    }
   });
 
   it("falls back to an offline lesson wrapper for a raw library courseware", () => {
