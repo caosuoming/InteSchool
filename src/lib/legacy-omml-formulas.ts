@@ -1,3 +1,6 @@
+// 该文件同时被 server 端 NodeNext 构建引用，相对导入必须带 .js 扩展名。
+import { stripRichMarkupForLatex, stripRichMarkupInFormulas } from "./latex-rich-markup.js";
+
 const LEGACY_DOUBLE_STRUCK_PATTERN = /\\mathbb\{([CQN])\}/g;
 const LEGACY_UNICODE_DELIMITER_PATTERN = /\\(left|right)([‖∥∣])/g;
 const LEGACY_REDUNDANT_CASES_WRAPPER_PATTERN =
@@ -92,7 +95,7 @@ function restoreBareMath(text: string): string {
     return restoreBareMath(text.slice(0, unmatchedDollar)) + text.slice(unmatchedDollar);
   }
   return text.replace(BARE_LEGACY_MATH_PATTERN,
-    (source) => `$${normalizeOmmlLatexStructures(source)}$`);
+    (source) => `$${stripRichMarkupForLatex(normalizeOmmlLatexStructures(source))}$`);
 }
 
 const LABEL_CONTEXT_PATTERN =
@@ -164,13 +167,16 @@ export function normalizeLegacyOmmlMathText(text: string): string {
     const contextEnd = Math.min(arcNormalized.length, offset + full.length + 24);
     const surroundingText = arcNormalized.slice(contextStart, contextEnd);
     const normalized = normalizeLegacyOmmlLatex(latex, surroundingText);
-    return `${delimiter}${normalized}${delimiter}`;
+    // 拆解产物可能把变量写成了 <i class="math-variable">，公式内部必须先还原成纯 LaTeX。
+    return `${delimiter}${stripRichMarkupForLatex(normalized)}${delimiter}`;
   });
 
-  // Keep already-delimited formulas intact. Only recover known legacy OMML
-  // structures from the intervening plain text, not arbitrary backslashes.
-  return wrapUnmarkedCases(normalized.replace(LEGACY_REDUNDANT_CASES_DELIMITER_PATTERN, "$1"))
+  // 拆解产物可能把变量写成 <i class="math-variable">，
+  // \(…\) / \[…\] 形式的公式同样需要还原成纯 LaTeX。
+  return stripRichMarkupInFormulas(
+    wrapUnmarkedCases(normalized.replace(LEGACY_REDUNDANT_CASES_DELIMITER_PATTERN, "$1"))
     .split(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|<(?:code|pre|script|style)\b[^>]*>[\s\S]*?<\/(?:code|pre|script|style)\s*>)/g)
     .map((segment) => segment.startsWith("$") || segment.startsWith("\\(") || segment.startsWith("\\[") || /^<(code|pre|script|style)\b/i.test(segment) ? segment : restoreBareMath(segment))
-    .join("");
+    .join(""),
+  );
 }
