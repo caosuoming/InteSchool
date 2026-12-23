@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { readAnswerSheetQr } from "@/lib/scanner-qr";
 import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
 import { buildAnswerSheetQrPayload } from "@/lib/answer-sheet";
+import { openPage } from "@/lib/navigation";
 import { schoolService } from "@/services/school";
 import { SCANNER_DEVICE_KEY, SCANNER_SCHOOL_KEY, scannerService, type PublishedScannerSheet, type ScannerDevice } from "@/services/scanner";
 import type { School, Student } from "@/types";
@@ -28,6 +29,8 @@ interface ScannedImage {
 export default function ScannerPage() {
   const navigate = useNavigate();
   const teacher = useAuthStore((state) => state.teacher);
+  const refreshSession = useAuthStore((state) => state.refresh);
+  const [checkingSession, setCheckingSession] = useState(false);
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState(() => localStorage.getItem(SCANNER_SCHOOL_KEY) || "");
   const [selection, setSelection] = useState("");
@@ -113,6 +116,11 @@ export default function ScannerPage() {
       if (!items.length) setDeviceStatus(`未发现可用扫描仪。${diagnostics.join("；") || "请检查驱动、设备连接及本机扫描服务。"}`);
     } catch (cause) {
       setDevices([]);
+      // 设备列表不可用时清空选中项，避免按钮状态与下拉框显示不一致。
+      deviceIdRef.current = "";
+      configuredDeviceRef.current = "";
+      setDeviceId("");
+      localStorage.removeItem(SCANNER_DEVICE_KEY);
       setBridgeUnavailable(true);
       setDeviceStatus(cause instanceof Error ? cause.message : "无法查询扫描仪");
     } finally { setLoadingDevices(false); }
@@ -132,7 +140,22 @@ export default function ScannerPage() {
 
   const selectedSchool = schools.find((school) => school.id === schoolId);
   const selectedDevice = devices.find((device) => device.id === deviceId);
-  const canUpload = Boolean(teacher?.schoolId && teacher.schoolId === schoolId);
+  // 当前学校归属优先取教师当前激活的单位；旧字段 schoolId 可能滞后于身份切换。
+  const currentAffiliation = teacher?.affiliations?.find((item) => item.id === teacher.currentAffiliationId)
+    || teacher?.affiliations?.find((item) => item.isCurrent)
+    || null;
+  const teacherSchoolId = currentAffiliation?.schoolId ?? teacher?.schoolId ?? null;
+  const canUpload = Boolean(teacherSchoolId && teacherSchoolId === schoolId);
+  // 登录页会在新标签页打开，扫描页保留已采集的图片；登录后在此重新读取会话即可重试上传。
+  const recheckSession = async () => {
+    setCheckingSession(true);
+    try {
+      await refreshSession();
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "无法检测登录状态，请刷新页面后重试");
+    } finally { setCheckingSession(false); }
+  };
   useEffect(() => {
     if (!schoolId || !canUpload) { setStudents([]); return; }
     let active = true;
@@ -413,12 +436,27 @@ export default function ScannerPage() {
             </section>
             <ScannerBatchPanel key={schoolId} schoolId={schoolId} sheets={sheets} students={students}
               deviceId={deviceId} duplex={duplex} canUpload={canUpload}
-              disabled={scanning || uploading || loadingSheets || loadingDevices} onBusy={setBatchBusy}
+              disabled={scanning || uploading || batchBusy || loadingSheets || loadingDevices}
+              disabledReason={loadingDevices ? "正在检测本机扫描仪，请稍候"
+                : loadingSheets ? "正在加载已发布答题卡，请稍候"
+                  : scanning || uploading || batchBusy ? "正在处理上一批图片，请稍候" : ""}
+              onBusy={setBatchBusy}
               onSaved={(record) => setSavedPages((current) => current ? [record, ...current] : current)} />
-            {!canUpload && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">当前未以本校教师身份登录。请先<Link to="/login" className="underline">登录本校教师账号</Link>后使用扫描上传。</p>}
+            {!canUpload && <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
+              <p>
+                {teacherSchoolId
+                  ? `当前教师账号属于其他学校，无法向「${selectedSchool.name}」上传扫描件；请切换到本校身份或改用本校账号。本机扫描与二维码归类仍可使用。`
+                  : "当前未登录。本机扫描并保存到文件夹、按二维码识别试卷均无需登录；上传到平台需要本校教师账号。"}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="sm" variant="outline" onClick={() => openPage("/login")}>在新标签页登录教师账号</Button>
+                <Button size="sm" variant="outline" loading={checkingSession} onClick={() => void recheckSession()}>已登录？重新检测</Button>
+              </div>
+              <p className="text-xs">登录或切换到本校身份后点击“重新检测”，下方待处理列表中的图片即可重试上传；未登录时扫描的图片不会上传到平台。</p>
+            </div>}
             {savedName && <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm">已保存「{savedName}」。<Link className="ml-2 text-teal-700 underline" to="/homework-exams/homework">前往作业管理编辑标注</Link></div>}
             {canUpload && savedPagesError && <p role="alert" className="text-sm text-amber-700">扫描统计暂不可用，请刷新页面后重试；扫描上传仍可继续。</p>}
-            <p className="text-xs leading-5 text-ink-500">扫描与上传按二维码自动归属到对应试卷，并按学号自动匹配学生；未匹配到试卷或学生的图片保留在上方待处理列表，可人工指定或重试。重复图片会先提示跳过或继续上传。不会未经审核自动生成成绩或签名。</p>
+            <p className="text-xs leading-5 text-ink-500">扫描与上传按二维码自动归属到对应试卷，并按学号自动匹配学生；无需先选择试卷，识别到哪份答题卡就归到哪份。未匹配到试卷或学生的图片保留在上方待处理列表，可人工指定或重试。重复图片会先提示跳过或继续上传。不会未经审核自动生成成绩或签名。</p>
           </>
         )}
       </div>

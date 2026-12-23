@@ -7,7 +7,7 @@ import { useAuthStore } from "@/stores/auth";
 import type { Teacher } from "@/types";
 import { schoolService } from "@/services/school";
 import { classService } from "@/services/class";
-import { SCANNER_SCHOOL_KEY, scannerService } from "@/services/scanner";
+import { SCANNER_DEVICE_KEY, SCANNER_SCHOOL_KEY, scannerService } from "@/services/scanner";
 import { readAnswerSheetQr } from "@/lib/scanner-qr";
 
 vi.mock("@/lib/scanner-qr", () => ({ readAnswerSheetQr: vi.fn() }));
@@ -136,6 +136,102 @@ describe("ScannerPage", () => {
     await user.click(screen.getByRole("button", { name: "跳过重复图片" }));
     await waitFor(() => expect(scannerService.uploadPage).not.toHaveBeenCalled());
     expect(await screen.findByText(/跳过重复 1 张/)).toBeInTheDocument();
+  });
+
+  it("enables Scan and Upload once the scanner is connected and folders are chosen, even without a login", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    Object.defineProperty(window, "showDirectoryPicker", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue({ name: "扫描输出", getFileHandle: vi.fn() }),
+    });
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    const scanButton = screen.getByRole("button", { name: "扫描" });
+    expect(scanButton).toBeDisabled();
+    expect(screen.getByText(/未选择扫描保存位置/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "选择扫描保存位置" }));
+    await screen.findByRole("button", { name: /扫描输出/ });
+    expect(screen.getByRole("button", { name: "扫描" })).toBeEnabled();
+    expect(screen.getByText(/扫描仪与保存位置已就绪/)).toBeInTheDocument();
+
+    const uploadButton = screen.getByRole("button", { name: "上传" });
+    expect(uploadButton).toBeDisabled();
+    expect(screen.getByText(/未选择本地文件夹/)).toBeInTheDocument();
+    const input = document.querySelector("input[webkitdirectory]") as HTMLInputElement;
+    await user.upload(input, pngFile("a.png"));
+    expect(screen.getByRole("button", { name: "上传" })).toBeEnabled();
+    expect(screen.getByText(/已选择 1 张图片/)).toBeInTheDocument();
+  });
+
+  it("scans without a login and classifies the pages locally by QR code", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    const written: string[] = [];
+    Object.defineProperty(window, "showDirectoryPicker", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue({
+        name: "扫描输出",
+        getFileHandle: vi.fn(async (name: string) => ({ createWritable: async () => ({
+          write: async () => { written.push(name); }, close: async () => undefined, abort: async () => undefined,
+        }) })),
+      }),
+    });
+    vi.mocked(scannerService.scan).mockResolvedValue([new Blob([pngBytes], { type: "image/png" })]);
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    await user.click(screen.getByRole("button", { name: "选择扫描保存位置" }));
+    await user.click(await screen.findByRole("button", { name: "扫描" }));
+    expect(await screen.findByText(/按二维码识别出 1 张对应试卷/)).toBeInTheDocument();
+    expect(screen.getByText(/已按二维码识别为「函数试卷」/)).toBeInTheDocument();
+    expect(written).toHaveLength(1);
+    expect(scannerService.uploadPage).not.toHaveBeenCalled();
+    expect(scannerService.listPages).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "重试待处理图片" })).toBeDisabled();
+  });
+
+  it("keeps Upload disabled with a login hint when the teacher belongs to another school", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    useAuthStore.setState({ teacher: { id: "t1", schoolId: "school-2", name: "教师" } as Teacher });
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    const input = document.querySelector("input[webkitdirectory]") as HTMLInputElement;
+    await user.upload(input, pngFile("a.png"));
+    await user.click(screen.getByRole("button", { name: "上传" }));
+    expect(await screen.findByText(/已采集 1 张/)).toBeInTheDocument();
+    expect(scannerService.uploadPage).not.toHaveBeenCalled();
+    expect(screen.getByText(/暂不可重试：.*登录本校教师账号/)).toBeInTheDocument();
+    expect(screen.getByText(/当前教师账号属于其他学校/)).toBeInTheDocument();
+  });
+
+  it("treats the active affiliation as the current school for upload permission", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    useAuthStore.setState({ teacher: {
+      id: "t1", schoolId: null, name: "教师", currentAffiliationId: "aff-1",
+      affiliations: [{ id: "aff-1", teacherId: "t1", schoolId: "school-1", schoolName: "测试中学", subject: "数学", status: "active", role: "teacher", roles: ["teacher"], subjectGroupIds: [], prepGroupIds: [], isCurrent: true }],
+    } as unknown as Teacher });
+    vi.mocked(scannerService.uploadPage).mockResolvedValue({ id: "page-1" } as never);
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    const input = document.querySelector("input[webkitdirectory]") as HTMLInputElement;
+    await user.upload(input, pngFile("a.png"));
+    await user.click(screen.getByRole("button", { name: "上传" }));
+    await waitFor(() => expect(scannerService.uploadPage).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/已上传 1 张/)).toBeInTheDocument();
+  });
+
+  it("keeps Scan disabled with a reason when no scanner is available", async () => {
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    localStorage.setItem(SCANNER_DEVICE_KEY, "twain:AV640");
+    vi.mocked(scannerService.listDevices).mockRejectedValue(new Error("无法连接本机扫描服务"));
+    mount();
+    expect(await screen.findByText(/无法连接本机扫描服务/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "扫描" })).toBeDisabled();
+    expect(screen.getByText(/暂不可扫描：.*未选择扫描仪/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上传" })).toBeDisabled();
+    expect(screen.getByText(/暂不可上传：.*未选择本地文件夹/)).toBeInTheDocument();
   });
 
   it("keeps unreadable QR images in the pending list for manual sheet selection", async () => {
