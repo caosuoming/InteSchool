@@ -373,3 +373,25 @@ describe("proper subset rendering", () => {
     );
   });
 });
+
+describe("rich markup inside formulas (issue 1752)", () => {
+  it("renders formulas whose variables still carry decomposed markup", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMathHtml(
+      '解得 $\\left\\{\\begin{matrix} <i class="math-variable">x</i>=0 \\\\ <i class="math-variable">y</i>=2 \\end{matrix}\\right.$，',
+    );
+
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".katex-formula")).toHaveLength(1);
+    expect(container.querySelector<HTMLElement>(".katex-formula")?.dataset.latex)
+      .toBe(String.raw`\left\{\begin{matrix} x=0 \\ y=2 \end{matrix}\right.`);
+  });
+
+  it("keeps rich markup outside formulas as rich text", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderMathHtml('<p>已知 <i class="math-variable">f</i>(<i class="math-variable">x</i>) 的零点。</p>');
+
+    expect(container.querySelector("i.math-variable")).not.toBeNull();
+    expect(container.querySelector(".katex-error")).toBeNull();
+  });
+});
