@@ -170,6 +170,12 @@ function chapterNamesFor(chapterIds: string[], names: Map<string, string>): stri
     .filter((name): name is string => Boolean(name));
 }
 
+function knowledgeNamesFor(knowledgePointIds: string[], names: Map<string, string>): string[] {
+  return knowledgePointIds
+    .map((id) => names.get(id))
+    .filter((name): name is string => Boolean(name));
+}
+
 function isResourceFolderType(value: MyResourceTab): value is ResourceFolderType {
   return value === "examPaper" || value === "lecture" || value === "courseware";
 }
@@ -4632,6 +4638,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     content={item.type === MATH_LAB_MATERIAL_TYPE ? mathLabExperimentSummary(item.content) : item.content}
                     onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
+                  chapterNames={chapterNamesFor(item.chapterIds, chapterNameMap)}
+                  knowledgeNames={knowledgeNamesFor(item.knowledgePointIds, knowledgeNameMap)}
                   description={item.description}
                   meta={[
                     { label: "类型", value: materialTypeLabel[item.type] },
@@ -5619,6 +5627,7 @@ interface ResourceCardProps {
   titleActions?: React.ReactNode;
   primaryActions?: React.ReactNode;
   chapterNames?: string[];
+  knowledgeNames?: string[];
   description?: string;
   studentProgress?: string;
   annotationSummary?: ExamPaper["annotationSummary"];
@@ -5661,7 +5670,7 @@ interface ResourceCardProps {
   additionalActions?: ConfigurableResourceAction[];
 }
 
-export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, description, studentProgress, annotationSummary, annotationActions, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
+export function ResourceCard({ title, cover, titleIcon, titleActions, primaryActions, chapterNames, knowledgeNames, description, studentProgress, annotationSummary, annotationActions, remark, meta, content, updatedAt, onClick, onRename, onEditProperties, onShare, onDelete, onAddToLesson, onAddToPersonalLesson, lessonActionLabel = "添加到上课", onAddToPrep, onDuplicate, onExplanationVideo, onConvertToExamPaper, onViewReflections, reflections, fileUrl, type, showAddToLesson, showAddToBasket, basketResourceType, basketResourceId, onBasketChanged, className, titleBadge, selected, donated, donationLocked, onToggleSelection, alwaysShowActions, compactActions, configurableActions, detailsPresentation = "inline", additionalActions = [] }: ResourceCardProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -5912,6 +5921,11 @@ export function ResourceCard({ title, cover, titleIcon, titleActions, primaryAct
             {chapterNames && chapterNames.length > 0 && (
               <div data-testid="resource-card-chapters" className="mb-1 text-xs text-ink-600" title={chapterNames.join("、")}>
                 <span className="text-ink-400">章节课：</span>{chapterNames.join("、")}
+              </div>
+            )}
+            {knowledgeNames && knowledgeNames.length > 0 && (
+              <div data-testid="resource-card-knowledge" className="mb-1 text-xs text-ink-600" title={knowledgeNames.join("、")}>
+                <span className="text-ink-400">知识点：</span>{knowledgeNames.join("、")}
               </div>
             )}
             {remark?.trim() && (
