@@ -5,8 +5,9 @@ import MathLabPage from "@/pages/math-lab/MathLabPage";
 import { useAuthStore } from "@/stores/auth";
 import { useSettingsStore } from "@/stores/settings";
 import { materialService } from "@/services/material";
+import { knowledgeService } from "@/services/knowledge";
 import { toast } from "@/stores/ui";
-import type { Material, Teacher } from "@/types";
+import type { Material, Teacher, TreeNode } from "@/types";
 
 vi.mock("@/services/material", () => ({
   materialService: {
@@ -15,6 +16,12 @@ vi.mock("@/services/material", () => ({
     createMaterial: vi.fn(),
     updateMaterial: vi.fn(),
     deleteMaterial: vi.fn(),
+  },
+}));
+vi.mock("@/services/knowledge", () => ({
+  knowledgeService: {
+    getChapterTree: vi.fn(),
+    getKnowledgeTree: vi.fn(),
   },
 }));
 vi.mock("@/stores/ui", () => ({
@@ -83,6 +90,25 @@ const teacher = {
 
 const CENTER = { x: 480, y: 290 };
 
+const chapterTree: TreeNode = {
+  id: "root",
+  name: "章节课",
+  type: "chapter",
+  count: 0,
+  children: [
+    { id: "chapter-1", name: "第一章 集合与函数", type: "chapter", count: 0, children: [] },
+    { id: "chapter-2", name: "第二章 几何", type: "chapter", count: 0, children: [] },
+  ],
+};
+
+const knowledgeTree: TreeNode = {
+  id: "root",
+  name: "知识点",
+  type: "knowledge",
+  count: 0,
+  children: [{ id: "point-1", name: "单调性", type: "knowledge", count: 0, children: [] }],
+};
+
 function clickCanvas(canvas: HTMLElement, x = CENTER.x, y = CENTER.y) {
   fireEvent.pointerDown(canvas, { clientX: x, clientY: y, pointerId: 1, button: 0 });
   fireEvent.pointerUp(canvas, { clientX: x, clientY: y, pointerId: 1, button: 0 });
@@ -105,6 +131,8 @@ describe("MathLabPage", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
     useSettingsStore.setState({ appearanceMode: "light" });
     useAuthStore.setState({ teacher, loading: false });
+    vi.mocked(knowledgeService.getChapterTree).mockResolvedValue(chapterTree);
+    vi.mocked(knowledgeService.getKnowledgeTree).mockResolvedValue(knowledgeTree);
     fullscreenElement = null;
     Object.defineProperty(document, "fullscreenElement", {
       configurable: true,
@@ -534,5 +562,82 @@ describe("MathLabPage", () => {
       expect(toast.error).toHaveBeenCalledWith("无法保存", "未获取到当前教师信息，请重新登录");
     });
     expect(materialService.createMaterial).not.toHaveBeenCalled();
+  });
+
+  it("saves the checked chapters and knowledge points with a new material", async () => {
+    renderPage();
+    const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
+    fireEvent.click(screen.getByRole("button", { name: "点" }));
+    clickCanvas(canvas, CENTER.x, CENTER.y);
+
+    fireEvent.click(screen.getByTestId("math-lab-page-save"));
+    fireEvent.change(await screen.findByLabelText("素材标题"), { target: { value: "带目录的实验" } });
+
+    // 目录随弹窗打开时加载
+    await waitFor(() => expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1", false));
+    fireEvent.click(await screen.findByRole("button", { name: "勾选第一章 集合与函数" }));
+    fireEvent.click(screen.getByRole("tab", { name: /知识点/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "勾选单调性" }));
+
+    fireEvent.click(screen.getByTestId("math-lab-save-submit"));
+    await waitFor(() => expect(materialService.createMaterial).toHaveBeenCalled());
+    expect(vi.mocked(materialService.createMaterial).mock.calls[0][2]).toMatchObject({
+      title: "带目录的实验",
+      chapterIds: ["chapter-1"],
+      knowledgePointIds: ["point-1"],
+    });
+
+    // 再次打开弹窗时保留上次的勾选，并走更新接口
+    fireEvent.click(screen.getByTestId("math-lab-page-save"));
+    fireEvent.click(await screen.findByRole("button", { name: "取消勾选第一章 集合与函数" }));
+    fireEvent.click(screen.getByTestId("math-lab-save-submit"));
+
+    await waitFor(() => expect(materialService.updateMaterial).toHaveBeenCalled());
+    expect(vi.mocked(materialService.updateMaterial).mock.calls[0][0]).toBe("mat-1");
+    expect(vi.mocked(materialService.updateMaterial).mock.calls[0][1]).toMatchObject({
+      chapterIds: [],
+      knowledgePointIds: ["point-1"],
+    });
+  });
+
+  it("prefills the directory selection when loading a saved material", async () => {
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: { objects: [] },
+      geometry3d: { objects: [] },
+    });
+    vi.mocked(materialService.getMaterial).mockResolvedValue({
+      id: "mat-7",
+      teacherId: "teacher-1",
+      schoolId: "school-1",
+      title: "已关联目录的实验",
+      description: "",
+      chapterIds: ["chapter-2"],
+      knowledgePointIds: ["point-1"],
+      grade: "高一",
+      schoolYear: "2026-2027",
+      semester: "上学期",
+      type: "mathLab",
+      content,
+      tags: ["数学实验"],
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    } as Material);
+
+    renderPage("/math-lab?material=mat-7");
+    fireEvent.click(await screen.findByTestId("math-lab-page-save"));
+
+    expect(await screen.findByRole("button", { name: "取消勾选第二章 几何" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /章节课/ })).toHaveTextContent("已选 1");
+    expect(screen.getByRole("tab", { name: /知识点/ })).toHaveTextContent("已选 1");
+  });
+
+  it("does not load directories until the save dialog opens", async () => {
+    renderPage();
+    expect(screen.getByTestId("math-lab-page")).toBeInTheDocument();
+    expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
+    expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
   });
 });

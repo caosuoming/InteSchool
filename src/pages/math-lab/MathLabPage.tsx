@@ -64,6 +64,8 @@ export default function MathLabPage() {
   const [savedMaterialId, setSavedMaterialId] = useState<string | null>(materialId);
   const [savedTitle, setSavedTitle] = useState("");
   const [savedDescription, setSavedDescription] = useState("");
+  const [savedChapterIds, setSavedChapterIds] = useState<string[]>([]);
+  const [savedKnowledgePointIds, setSavedKnowledgePointIds] = useState<string[]>([]);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   /** 载入素材后递增，用于重置画布面板的撤销历史。 */
@@ -91,6 +93,8 @@ export default function MathLabPage() {
       setTab(snapshot.tab);
       setSavedTitle(material.title);
       setSavedDescription(material.description || "");
+      setSavedChapterIds([...(material.chapterIds || [])]);
+      setSavedKnowledgePointIds([...(material.knowledgePointIds || [])]);
       setSavedMaterialId(material.id);
       setPanelGeneration((current) => current + 1);
     }).catch((cause) => {
@@ -151,19 +155,21 @@ export default function MathLabPage() {
         schoolYear: payload.schoolYear || defaultSchoolYear,
         semester: payload.semester,
         content,
+        chapterIds: payload.chapterIds,
+        knowledgePointIds: payload.knowledgePointIds,
       };
       const saved = savedMaterialId
         ? await materialService.updateMaterial(savedMaterialId, fields)
         : await materialService.createMaterial(teacher.id, resourceScopeId, {
             ...fields,
-            chapterIds: [],
-            knowledgePointIds: [],
             type: MATH_LAB_MATERIAL_TYPE,
             tags: [MATH_LAB_MATERIAL_TAG],
           });
       setSavedMaterialId(saved.id);
       setSavedTitle(saved.title);
       setSavedDescription(saved.description || "");
+      setSavedChapterIds([...payload.chapterIds]);
+      setSavedKnowledgePointIds([...payload.knowledgePointIds]);
       setSaveDialogOpen(false);
       toast.success("已保存到素材库", "可在“我的资源 → 素材库”中打开继续编辑");
     } catch (cause) {
@@ -373,6 +379,9 @@ export default function MathLabPage() {
         defaultSemester={defaultSemester}
         updating={Boolean(savedMaterialId)}
         objectSummary={summary}
+        directoryScopeId={teacher?.id || resourceScopeId}
+        initialChapterIds={savedChapterIds}
+        initialKnowledgePointIds={savedKnowledgePointIds}
         onClose={() => setSaveDialogOpen(false)}
         onSubmit={handleSave}
       />

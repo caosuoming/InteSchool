@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
+import { MathLabDirectorySelector } from "./MathLabDirectorySelector";
 import type { ResourceSemester } from "@/types";
 
 export interface MathLabSelectOption {
   value: string;
   label: string;
 }
+
+const EMPTY_IDS: readonly string[] = [];
 
 const SEMESTER_OPTIONS: { value: ResourceSemester; label: string }[] = [
   { value: "上学期", label: "上学期" },
@@ -31,6 +34,8 @@ export interface MathLabSavePayload {
   grade: string;
   schoolYear: string;
   semester: ResourceSemester;
+  chapterIds: string[];
+  knowledgePointIds: string[];
 }
 
 interface MathLabSaveDialogProps {
@@ -46,6 +51,12 @@ interface MathLabSaveDialogProps {
   /** 已存在的素材时按钮显示“更新素材”。 */
   updating?: boolean;
   objectSummary?: string;
+  /** 目录所属教师；未登录时为空，此时不加载目录。 */
+  directoryScopeId?: string;
+  /** 已有素材关联的章节课，用于回填勾选。 */
+  initialChapterIds?: readonly string[];
+  /** 已有素材关联的知识点，用于回填勾选。 */
+  initialKnowledgePointIds?: readonly string[];
   onClose: () => void;
   onSubmit: (payload: MathLabSavePayload) => void | Promise<void>;
 }
@@ -63,6 +74,9 @@ export function MathLabSaveDialog({
   defaultSemester = "上学期",
   updating = false,
   objectSummary,
+  directoryScopeId,
+  initialChapterIds = EMPTY_IDS,
+  initialKnowledgePointIds = EMPTY_IDS,
   onClose,
   onSubmit,
 }: MathLabSaveDialogProps) {
@@ -71,6 +85,9 @@ export function MathLabSaveDialog({
   const [grade, setGrade] = useState(defaultGrade);
   const [schoolYear, setSchoolYear] = useState(defaultSchoolYear);
   const [semester, setSemester] = useState<ResourceSemester>(defaultSemester);
+  // 弹窗打开时同步外部初值；关闭后不再跟随，避免已选值被外部重渲染覆盖。
+  const [chapterIds, setChapterIds] = useState<string[]>(() => [...initialChapterIds]);
+  const [knowledgePointIds, setKnowledgePointIds] = useState<string[]>(() => [...initialKnowledgePointIds]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -82,6 +99,14 @@ export function MathLabSaveDialog({
     setSemester(defaultSemester);
     setError("");
   }, [open, initialTitle, initialDescription, defaultGrade, defaultSchoolYear, defaultSemester]);
+
+  useEffect(() => {
+    if (!open) return;
+    setChapterIds([...initialChapterIds]);
+    setKnowledgePointIds([...initialKnowledgePointIds]);
+    // 目录勾选只在弹窗打开的那一刻回填，父组件后续重渲染不重置用户已做的修改。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const submit = async () => {
     const trimmed = title.trim();
@@ -96,6 +121,8 @@ export function MathLabSaveDialog({
       grade: grade || defaultGrade,
       schoolYear: schoolYear || defaultSchoolYear,
       semester,
+      chapterIds,
+      knowledgePointIds,
     });
   };
 
@@ -164,6 +191,13 @@ export function MathLabSaveDialog({
             当前实验内容：{objectSummary}
           </p>
         )}
+        <MathLabDirectorySelector
+          scopeId={directoryScopeId}
+          chapterIds={chapterIds}
+          knowledgePointIds={knowledgePointIds}
+          onChapterIdsChange={setChapterIds}
+          onKnowledgePointIdsChange={setKnowledgePointIds}
+        />
       </div>
     </Modal>
   );
