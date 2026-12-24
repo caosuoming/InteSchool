@@ -85,6 +85,13 @@ const RECYCLE_BIN_LIST_CALLS = new Set([
   "courseware.listCoursewareRecycleBin",
   "material.listMaterialRecycleBin",
 ]);
+/** 答题卡版面快照：含标准答案，仅资源所有者或本校教师可读取。 */
+const ANSWER_SHEET_SNAPSHOT_CALLS = new Set([
+  "examPaper.listAnswerSheetSnapshots",
+  "examPaper.getAnswerSheetSnapshot",
+  "lecture.listAnswerSheetSnapshots",
+  "lecture.getAnswerSheetSnapshot",
+]);
 const READ_PREFIXES = ["list", "get", "search", "check", "is", "verify", "annotate"];
 const READ_METHODS = new Set([
   "webAnalyzeQuestion",
@@ -703,6 +710,17 @@ function authorize(
 
   if (service === "organization" && !isReadOnly(service, method) && !canMutateOrganization(state, teacher, method, normalizedArgs)) {
     throw new Error("无权执行该组织或教师权限操作");
+  }
+  if (ANSWER_SHEET_SNAPSHOT_CALLS.has(call)) {
+    const documentId = normalizedArgs[0];
+    const collection = service === "examPaper" ? state.examPapers : state.lectures;
+    const document = typeof documentId === "string"
+      ? ((collection || []) as Array<Record<string, unknown>>).find((item) => item.id === documentId)
+      : undefined;
+    if (!document) throw new Error("答题卡所属的文档不存在");
+    if (recordOwner(document) !== teacher.id && recordSchool(document) !== teacher.schoolId) {
+      throw new Error("无权查看其他学校答题卡的版面记录");
+    }
   }
   if (service === "grade" && EXAM_MANAGER_MUTATIONS.has(method) && !canManageExams(teacher)) {
     throw new Error("该操作需要年级组长或学校管理员权限");

@@ -160,27 +160,37 @@ describe("scanned page persistence and permissions", () => {
     });
   });
 
-  it("rejects obsolete QR codes after a sheet revision is replaced", async () => {
+  it("按快照识别旧二维码，并拒绝没有版面记录的过时二维码", async () => {
     const data = payload(png);
     const upload = async (qrPayload: string) => built.app.inject({
       method: "POST", url: `/api/scanner/pages?${new URLSearchParams({ schoolId, sheetId, sheetType: "paper", qrPayload })}`,
       headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType }, payload: data.body,
     });
+    // 首次扫描（无版本号的旧二维码）固化当前版面。
+    const first = await upload(qr);
+    expect(first.statusCode).toBe(200);
+    expect(first.json().verified).toBe(true);
     await withSerializedState(built.store, (state) => {
       const sheet = (state.examPapers as Array<Record<string, unknown>>).find((item) => item.id === sheetId)!;
       sheet.answerSheetRevisionId = "revision-2";
     });
+    // 旧二维码仍有自己的快照：按原结构识别，不再视为异常。
     const old = await upload(qr);
-    expect(old.statusCode).toBe(400);
+    expect(old.statusCode).toBe(200);
+    expect(old.json().verified).toBe(false);
+    expect(old.json().structureResolved).toBe(true);
     const currentQr = `intes://answer-sheet/v2/exam-paper/${sheetId}/revision-2`;
     const current = await upload(currentQr);
     expect(current.statusCode).toBe(200);
     expect(current.json().verified).toBe(true);
+    // 从未固化过的版本号无法解析出版面：拒绝，而不是静默回退到当前版面。
     await withSerializedState(built.store, (state) => {
       const sheet = (state.examPapers as Array<Record<string, unknown>>).find((item) => item.id === sheetId)!;
       sheet.answerSheetRevisionId = "revision-3";
     });
-    expect((await upload(currentQr)).statusCode).toBe(400);
+    const unknown = await upload(`intes://answer-sheet/v2/exam-paper/${sheetId}/revision-4`);
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.json().error).toContain("找不到该答题卡版本的版面记录");
     expect((await upload(`intes://answer-sheet/v2/exam-paper/${sheetId}/revision-3`)).statusCode).toBe(200);
   });
 
@@ -254,11 +264,35 @@ describe("scanned page persistence and permissions", () => {
     ]);
     const afterReload = await built.app.inject({ method: "GET", url: `/api/scanner/pages?schoolId=${schoolId}`, headers: { cookie } });
     expect(afterReload.json().find((entry: { id: string }) => entry.id === id).gradingEntries).toHaveLength(3);
+    // 版面后续调整：已扫描的答题卡仍按原快照识别与评分，不受当前题目影响。
     await withSerializedState(built.store, (state) => {
       const sheet = (state.examPapers as Array<Record<string, unknown>>).find((item) => item.id === sheetId)!;
       sheet.answerSheetRevisionId = "grading-rev-2";
+      sheet.questions = [
+        { id: "choice-1", type: "single", score: 9, answer: "C", options: ["A", "B", "C", "D"] },
+        { id: "essay-2", type: "essay", score: 20, answer: "" },
+      ];
     });
-    expect((await grade([{ questionId: "choice-1", observedMark: "B" }])).statusCode).toBe(400);
+    const historicalRubric = await built.app.inject({ method: "GET", url: baseUrl + "/grading-questions", headers: { cookie } });
+    expect(historicalRubric.statusCode).toBe(200);
+    expect(historicalRubric.json()).toEqual([
+      { id: "choice-1", number: 1, kind: "choice", fullScore: 5, optionCount: 5 },
+      { id: "fill-1", number: 2, kind: "fill", fullScore: 4 },
+      { id: "essay-1", number: 3, kind: "essay", fullScore: 10 },
+    ]);
+    const historical = await grade([
+      { questionId: "choice-1", observedMark: "B" },
+      { questionId: "fill-1", observedMark: "√" },
+    ]);
+    expect(historical.statusCode).toBe(200);
+    // 评分始终按快照里的标准答案，而不是当前题目的答案（当前已改为 C）。
+    expect(historical.json().gradingEntries).toMatchObject([
+      { questionId: "choice-1", suggestedScore: 5 },
+      { questionId: "fill-1", suggestedScore: 4 },
+    ]);
+    expect(historical.json().gradingRevisionId).toBe("grading-rev-1");
+    // 快照里不存在的题目（当前版面新增的题）不得录入历史答题卡。
+    expect((await grade([{ questionId: "essay-2", observedMark: "-" }])).statusCode).toBe(404);
   });
 
 });

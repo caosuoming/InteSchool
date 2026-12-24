@@ -1889,6 +1889,8 @@ export interface ExamPaper {
   paperDownloadedAt?: string;
   /** 最近一次答题卡下载或打印时间；未作废时锁定试卷编排。 */
   answerSheetExportedAt?: string;
+  /** 首次扫描该答题卡的时间；撤销扫描前锁定答题卡版面。 */
+  answerSheetScannedAt?: string;
   /** 是否已制作答题卡。 */
   hasAnswerSheet?: boolean;
   /** 首次制作答题卡的时间。 */
@@ -2587,6 +2589,10 @@ export interface Lecture {
   hasPreview?: boolean;
   /** 是否有答题卡 */
   hasAnswerSheet?: boolean;
+  /** 最近一次答题卡下载或打印时间；未撤销时锁定答题卡版面。 */
+  answerSheetExportedAt?: string;
+  /** 首次扫描该答题卡的时间；撤销扫描前锁定答题卡版面。 */
+  answerSheetScannedAt?: string;
   /** 首次制作答题卡的时间。 */
   answerSheetCreatedAt?: string;
   /** 本次制作的答题卡唯一版本；旧数据无版本时使用 v1 二维码。 */
@@ -3859,6 +3865,50 @@ export interface SchoolResourceBackup {
   createdAt: string;
   /** 最后更新时间（备课组长修改属性时更新） */
   updatedAt: string;
+}
+
+export type AnswerSheetSnapshotReason = "download" | "scan";
+
+/** 固化后的答题卡版面：已下载或已扫描的答题卡按快照识别，不再跟随文档编辑。 */
+export interface AnswerSheetSnapshotQuestion {
+  id: string;
+  questionId?: string;
+  projectId?: string;
+  label?: string;
+  type: QuestionType;
+  stem: string;
+  options?: string[];
+  score?: number;
+  answer?: string;
+}
+
+export interface AnswerSheetSnapshot {
+  id: string;
+  schoolId: string;
+  teacherId: string;
+  documentType: "paper" | "lecture";
+  documentId: string;
+  /** 绑定二维码的版本号；旧数据无版本时为空。 */
+  revisionId?: string;
+  /** 固化原因：下载/打印或首次扫描。 */
+  reason: AnswerSheetSnapshotReason;
+  frozenAt: string;
+  /** 固化时的标题，用于历史答题卡归档显示。 */
+  title: string;
+  grade: string;
+  schoolYear: string;
+  /** 固化时的版面设置。 */
+  settings?: ExamPaper["answerSheetSettings"];
+  /** 固化时的题目顺序与结构。 */
+  questions: AnswerSheetSnapshotQuestion[];
+  /** 讲义答题卡的栏目（项目）结构。 */
+  projects?: ExamPaperProject[];
+  sourceLayoutMode?: "grouped" | "flat";
+  questionTypeLabels?: Record<string, string>;
+  questionTypeOrder?: string[];
+  totalScore?: number;
+  /** 撤销下载/撤销扫描的时间；撤销后该版本不再锁定版面，但历史扫描件仍按此快照识别。 */
+  revokedAt?: string;
 }
 
 // ============ 工作台待办状态 ============
