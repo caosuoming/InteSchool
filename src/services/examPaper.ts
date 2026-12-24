@@ -96,8 +96,21 @@ export const examPaperService = {
     return rpcCall("examPaper", "updatePaper", [id, patch]) as any;
   },
 
+  /** 软删除：试卷进入回收站。 */
   async deletePaper(id: string): Promise<void> {
     return rpcCall("examPaper", "deletePaper", [id]) as any;
+  },
+
+  async listPaperRecycleBin(): Promise<ExamPaper[]> {
+    return rpcCall("examPaper", "listPaperRecycleBin", []) as any;
+  },
+
+  async restorePaper(id: string): Promise<ExamPaper> {
+    return rpcCall("examPaper", "restorePaper", [id]) as any;
+  },
+
+  async purgePaper(id: string): Promise<void> {
+    return rpcCall("examPaper", "purgePaper", [id]) as any;
   },
 
   async duplicatePaper(sourceId: string, newTitle?: string): Promise<ExamPaper> {

@@ -85,6 +85,10 @@ import {
 import { MaterialImageThumbnail, MaterialPreviewModal } from "@/components/resource/MaterialPreviewModal";
 import { ResourcePropertyPreview } from "@/components/resource/ResourcePropertyPreview";
 import {
+  ResourceRecycleBinPanel,
+  type RecycleBinItem,
+} from "@/components/resource/ResourceRecycleBinPanel";
+import {
   ConfigurableResourceActions,
   type ConfigurableResourceAction,
 } from "@/components/resource/ConfigurableResourceActions";
@@ -131,6 +135,11 @@ import {
   isPdfDocumentResource,
   type DocumentCategory,
 } from "@/lib/document-resource";
+import {
+  RECYCLE_BIN_FILTER_LABEL,
+  RECYCLE_BIN_FILTER_VALUE,
+  supportsRecycleBin,
+} from "@/lib/resource-recycle-bin";
 
 const QuestionBankPage = lazy(() => import("@/pages/question-bank/QuestionBankPage"));
 const BoardLibrary = lazy(() => import("./BoardLibrary").then((module) => ({ default: module.BoardLibrary })));
@@ -566,6 +575,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [selectedExamPaperTypeId, setSelectedExamPaperTypeId] = useState("");
   const [selectedLectureTypeId, setSelectedLectureTypeId] = useState("");
   const [selectedDocumentCategory, setSelectedDocumentCategory] = useState<DocumentCategory | "">("");
+  // 回收站筛选：仅在“文档类别”“课件类型”“素材类型”下拉中选择后生效。
+  const [showRecycleBin, setShowRecycleBin] = useState(false);
 
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [examPapers, setExamPapers] = useState<ExamPaper[]>([]);
@@ -573,6 +584,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [coursewarePushKey, setCoursewarePushKey] = useState("");
   const [offlineCoursewareDownloadId, setOfflineCoursewareDownloadId] = useState("");
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [recycleBinItems, setRecycleBinItems] = useState<RecycleBinItem[]>([]);
+  const [recycleBinLoading, setRecycleBinLoading] = useState(false);
+  const [recycleBinWorkingId, setRecycleBinWorkingId] = useState<string | null>(null);
   const [quota, setQuota] = useState<UserQuotaSnapshot | null>(null);
   const [resourceFolders, setResourceFolders] = useState<ResourceFolder[]>([]);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(new Set());
@@ -1019,6 +1033,57 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     loadResourceFolders().catch(() => setResourceFolders([]));
   }, [loadResourceFolders]);
 
+  /**
+   * 加载回收站内容。题卡库由试卷/讲义的答题卡派生，
+   * 因此与试卷库、讲义库共用同一批回收站文档。
+   */
+  const loadRecycleBin = useCallback(async () => {
+    if (!teacher || !supportsRecycleBin(activeTab)) {
+      setRecycleBinItems([]);
+      return;
+    }
+    setRecycleBinLoading(true);
+    try {
+      if (activeTab === "examPaper") {
+        setRecycleBinItems(await examPaperService.listPaperRecycleBin());
+      } else if (activeTab === "lecture") {
+        setRecycleBinItems(await lectureService.listLectureRecycleBin());
+      } else if (activeTab === "courseware") {
+        setRecycleBinItems(await coursewareService.listCoursewareRecycleBin());
+      } else if (activeTab === "material") {
+        setRecycleBinItems(await materialService.listMaterialRecycleBin());
+      } else {
+        const [papers, lectures] = await Promise.all([
+          examPaperService.listPaperRecycleBin(),
+          lectureService.listLectureRecycleBin(),
+        ]);
+        setRecycleBinItems([
+          ...papers.filter((paper) => paper.hasAnswerSheet).map((paper) => ({
+            id: `examPaper:${paper.id}`,
+            title: `${paper.title}（答题卡）`,
+            deletedAt: paper.deletedAt,
+            grade: paper.grade,
+            schoolYear: paper.schoolYear,
+            semester: paper.semester,
+          })),
+          ...lectures.filter((lecture) => lecture.hasAnswerSheet).map((lecture) => ({
+            id: `lecture:${lecture.id}`,
+            title: `${lecture.title}（答题卡）`,
+            deletedAt: lecture.deletedAt,
+            grade: lecture.grade,
+            schoolYear: lecture.schoolYear,
+            semester: lecture.semester,
+          })),
+        ]);
+      }
+    } catch (error) {
+      console.error("加载回收站失败", error);
+      setRecycleBinItems([]);
+    } finally {
+      setRecycleBinLoading(false);
+    }
+  }, [activeTab, teacher]);
+
   const loadAll = useCallback(async () => {
     const loadId = ++resourceLoadIdRef.current;
     if (activeTab === "question" || activeTab === "basket" || activeTab === "board") {
@@ -1261,6 +1326,19 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // 切换资源库时退出回收站视图，避免把上一个库的筛选带到下一个库。
+  useEffect(() => {
+    setShowRecycleBin(false);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!showRecycleBin) {
+      setRecycleBinItems([]);
+      return;
+    }
+    void loadRecycleBin();
+  }, [showRecycleBin, loadRecycleBin]);
 
   useEffect(() => () => { resourceLoadIdRef.current++; }, []);
 
@@ -1900,6 +1978,19 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       .map(([value, label]) => ({ value, label })),
     [materials],
   );
+  // “文档类别”“课件类型”“素材类型”下拉最下面固定追加“回收站”入口。
+  const documentCategoryFilterOptions = useMemo(
+    () => [...documentCategoryOptions, { value: RECYCLE_BIN_FILTER_VALUE, label: RECYCLE_BIN_FILTER_LABEL }],
+    [],
+  );
+  const coursewareTypeFilterOptions = useMemo(
+    () => [...coursewareTypeOptions, { value: RECYCLE_BIN_FILTER_VALUE, label: RECYCLE_BIN_FILTER_LABEL }],
+    [coursewareTypeOptions],
+  );
+  const materialTypeFilterOptions = useMemo(
+    () => [...materialTypeOptions, { value: RECYCLE_BIN_FILTER_VALUE, label: RECYCLE_BIN_FILTER_LABEL }],
+    [materialTypeOptions],
+  );
 
   const answerSheets = useMemo<AnswerSheetLibraryItem[]>(() => [
     ...examPapers
@@ -2213,18 +2304,15 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("确定要删除这个资源吗？")) return;
+    if (!confirm("确定要删除这个资源吗？删除后可在回收站中撤销。")) return;
     try {
       if (activeTab === "question") await questionService.deleteQuestion(id);
       else if (activeTab === "lecture") await lectureService.deleteLecture(id);
       else if (activeTab === "courseware") await coursewareService.deleteCourseware(id);
       else if (activeTab === "material") await materialService.deleteMaterial(id);
       else if (activeTab === "examPaper") await examPaperService.deletePaper(id);
-      if (teacher && isResourceFolderType(activeTab)) {
-        await resourceFolderService.removeResourceFromAll(teacher.id, activeTab, id);
-        await loadResourceFolders();
-      }
-      toast.success("已删除");
+      // 软删除保留专辑归属，撤销删除后文档回到原专辑；这里不再移除专辑引用。
+      toast.success("已移入回收站", "可在分类下拉最下面的「回收站」中撤销删除或彻底删除");
       if (activeTab !== "basket" && activeTab !== "answerSheet" && activeTab !== "board") {
         const key = batchResourceKey(activeTab, id);
         setResourceSelections((previous) => {
@@ -2234,8 +2322,55 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         });
       }
       loadAll();
+      if (showRecycleBin) void loadRecycleBin();
     } catch (e: any) {
       toast.error("删除失败", e?.message);
+    }
+  };
+
+  /** 撤销删除：资源回到原来的分类、专辑与目录位置。 */
+  const handleRestoreFromRecycleBin = async (id: string) => {
+    setRecycleBinWorkingId(id);
+    try {
+      if (activeTab === "lecture") await lectureService.restoreLecture(id);
+      else if (activeTab === "courseware") await coursewareService.restoreCourseware(id);
+      else if (activeTab === "material") await materialService.restoreMaterial(id);
+      else if (activeTab === "answerSheet") {
+        const separator = id.indexOf(":");
+        const sourceType = id.slice(0, separator);
+        const sourceId = id.slice(separator + 1);
+        if (sourceType === "lecture") await lectureService.restoreLecture(sourceId);
+        else await examPaperService.restorePaper(sourceId);
+      } else await examPaperService.restorePaper(id);
+      toast.success("已撤销删除", "文档已回到原来的位置");
+      await Promise.all([loadRecycleBin(), loadAll()]);
+    } catch (error) {
+      toast.error("撤销删除失败", error instanceof Error ? error.message : undefined);
+    } finally {
+      setRecycleBinWorkingId(null);
+    }
+  };
+
+  /** 彻底删除：物理移除并清理关联引用，不可恢复。 */
+  const handlePurgeFromRecycleBin = async (id: string) => {
+    setRecycleBinWorkingId(id);
+    try {
+      if (activeTab === "lecture") await lectureService.purgeLecture(id);
+      else if (activeTab === "courseware") await coursewareService.purgeCourseware(id);
+      else if (activeTab === "material") await materialService.purgeMaterial(id);
+      else if (activeTab === "answerSheet") {
+        const separator = id.indexOf(":");
+        const sourceType = id.slice(0, separator);
+        const sourceId = id.slice(separator + 1);
+        if (sourceType === "lecture") await lectureService.purgeLecture(sourceId);
+        else await examPaperService.purgePaper(sourceId);
+      } else await examPaperService.purgePaper(id);
+      toast.success("已彻底删除");
+      await loadRecycleBin();
+    } catch (error) {
+      toast.error("彻底删除失败", error instanceof Error ? error.message : undefined);
+    } finally {
+      setRecycleBinWorkingId(null);
     }
   };
 
@@ -2724,7 +2859,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const handleBatchDelete = async () => {
     const refs = selectedResourceRefs();
     if (refs.length === 0) return;
-    if (!confirm(`确定要删除选中的 ${refs.length} 个资源吗？此操作不可撤销。`)) return;
+    if (!confirm(`确定要删除选中的 ${refs.length} 个资源吗？删除后可在回收站中撤销。`)) return;
 
     setBatchWorking(true);
     try {
@@ -2739,19 +2874,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       );
       const failedCount = refs.length - succeededKeys.size;
 
-      if (teacher) {
-        await Promise.all(succeededRefs
-          .filter((item): item is BatchResourceRef & { resourceType: ResourceFolderType } =>
-            isResourceFolderType(item.resourceType as MyResourceTab),
-          )
-          .map((item) => resourceFolderService.removeResourceFromAll(
-            teacher.id,
-            item.resourceType,
-            item.resourceId,
-          )));
-        if (isResourceFolderType(activeTab)) await loadResourceFolders();
-      }
-
+      // 软删除保留专辑归属，撤销删除后文档回到原专辑；彻底删除时才由服务端清理引用。
       setResourceSelections((previous) => {
         const next = new Set(previous);
         succeededKeys.forEach((key) => next.delete(key));
@@ -2760,7 +2883,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       await refreshResourceViews();
 
       if (succeededKeys.size > 0) {
-        toast.success("批量删除完成", `已删除 ${succeededKeys.size} 个资源`);
+        toast.success("批量删除完成", `已移入回收站 ${succeededKeys.size} 个资源`);
       }
       if (failedCount > 0) {
         toast.error("部分资源删除失败", `${failedCount} 个资源未能删除，仍保持选中`);
@@ -3968,12 +4091,20 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
               )}
             </div>
             <div className="flex items-center gap-2 flex-wrap w-full">
-              {(activeTab === "examPaper" || activeTab === "lecture") && (
+              {(activeTab === "examPaper" || activeTab === "lecture" || activeTab === "answerSheet") && (
                 <FilterSelect
                   label="文档类别"
-                  value={selectedDocumentCategory}
-                  options={documentCategoryOptions}
-                  onChange={(value) => setSelectedDocumentCategory(value as DocumentCategory | "")}
+                  value={showRecycleBin ? RECYCLE_BIN_FILTER_VALUE : selectedDocumentCategory}
+                  options={documentCategoryFilterOptions}
+                  onChange={(value) => {
+                    if (value === RECYCLE_BIN_FILTER_VALUE) {
+                      setShowRecycleBin(true);
+                      setSelectedDocumentCategory("");
+                      return;
+                    }
+                    setShowRecycleBin(false);
+                    setSelectedDocumentCategory(value as DocumentCategory | "");
+                  }}
                 />
               )}
               {activeTab === "examPaper" && (
@@ -3995,17 +4126,33 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
               {activeTab === "courseware" && (
                 <FilterSelect
                   label="课件类型"
-                  value={selectedCoursewareType}
-                  options={coursewareTypeOptions}
-                  onChange={(value) => setSelectedCoursewareType(value as CoursewareType | "")}
+                  value={showRecycleBin ? RECYCLE_BIN_FILTER_VALUE : selectedCoursewareType}
+                  options={coursewareTypeFilterOptions}
+                  onChange={(value) => {
+                    if (value === RECYCLE_BIN_FILTER_VALUE) {
+                      setShowRecycleBin(true);
+                      setSelectedCoursewareType("");
+                      return;
+                    }
+                    setShowRecycleBin(false);
+                    setSelectedCoursewareType(value as CoursewareType | "");
+                  }}
                 />
               )}
               {activeTab === "material" && (
                 <FilterSelect
                   label="素材类型"
-                  value={selectedMaterialType}
-                  options={materialTypeOptions}
-                  onChange={(value) => setSelectedMaterialType(value as MaterialType | "")}
+                  value={showRecycleBin ? RECYCLE_BIN_FILTER_VALUE : selectedMaterialType}
+                  options={materialTypeFilterOptions}
+                  onChange={(value) => {
+                    if (value === RECYCLE_BIN_FILTER_VALUE) {
+                      setShowRecycleBin(true);
+                      setSelectedMaterialType("");
+                      return;
+                    }
+                    setShowRecycleBin(false);
+                    setSelectedMaterialType(value as MaterialType | "");
+                  }}
                 />
               )}
               <FilterSelect
@@ -4086,6 +4233,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             </div>
           </div>
 
+          {showRecycleBin && supportsRecycleBin(activeTab) ? (
+            <ResourceRecycleBinPanel
+              libraryLabel={currentTab.label}
+              items={recycleBinItems}
+              loading={recycleBinLoading}
+              workingId={recycleBinWorkingId}
+              onRestore={handleRestoreFromRecycleBin}
+              onPurge={handlePurgeFromRecycleBin}
+            />
+          ) : (
+          <>
           {!loading && resourceListData.length > 0 && (
             <div className="mb-3">
               <PaginationBar
@@ -4705,6 +4863,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                 }}
               />
             </div>
+          )}
+          </>
           )}
         </div>
       </ResizableSidebarLayout>

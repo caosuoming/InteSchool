@@ -9,6 +9,7 @@ import type {
   Teacher,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 interface ScannedPaper {
   schoolId: string;
@@ -78,7 +79,7 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
   const teachers = new Map(
     (db.read("teachers") as Teacher[]).map((teacher) => [teacher.id, teacher.subject]),
   );
-  return ((db.read("examPapers") || []) as ExamPaper[])
+  return activeRecords<ExamPaper>("examPapers")
     .flatMap((paper): ClassroomHomeworkAnswer[] => {
       if (paper.schoolId !== schoolId || paper.managementCategory === "exam"
         || paper.isExtractCopy || !(paper.classIds || []).includes(classId)

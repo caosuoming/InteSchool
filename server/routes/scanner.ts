@@ -14,6 +14,7 @@ import { buildAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
 import { scoreScanMark } from "../../src/lib/scanner-grading.js";
 import type { ScannerGradingEntry, ScannerGradingQuestion } from "../../src/lib/scanner-grading.js";
 import type { ExamPaperQuestion } from "../../src/types/index.js";
+import { isTrashed } from "../domain/resource-recycle-bin.js";
 
 interface ScannerPageRecord {
   id: string;
@@ -70,8 +71,8 @@ const RECORD_MIME = new Map([["image/png", ".png"], ["image/jpeg", ".jpg"]]);
 
 function sheetFor(state: Record<string, unknown>, type: "paper" | "lecture", id: string) {
   const key = type === "paper" ? "examPapers" : "lectures";
-  return (state[key] as Array<{ id: string; schoolId: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
-    .find((item) => item.id === id && ((item.hasAnswerSheet && item.answerSheetPublishedAt)
+  return (state[key] as Array<{ id: string; schoolId: string; deletedAt?: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
+    .find((item) => item.id === id && !isTrashed(item) && ((item.hasAnswerSheet && item.answerSheetPublishedAt)
       || (state.answerRecords as Array<{ lectureId: string }> || []).some((record) => record.lectureId === id)));
 }
 function qrFor(type: "paper" | "lecture", id: string, revisionId?: string) {
@@ -101,9 +102,10 @@ function withStudentClass(record: ScannerPageRecord, state: Record<string, unkno
 
 function gradingQuestions(state: Record<string, unknown>, sheetId: string, schoolId: string) {
   const paper = (state.examPapers as Array<{
-    id: string; schoolId: string; questions?: ExamPaperQuestion[];
+    id: string; schoolId: string; deletedAt?: string; questions?: ExamPaperQuestion[];
     answerSheetRevisionId?: string; answerSheetPublishedAt?: string;
-  }> || []).find((item) => item.id === sheetId && item.schoolId === schoolId && item.answerSheetPublishedAt);
+  }> || []).find((item) => item.id === sheetId && item.schoolId === schoolId
+    && !isTrashed(item) && item.answerSheetPublishedAt);
   if (!paper) throw new Error("已发布试卷不存在或无权访问");
   return {
     revisionId: paper.answerSheetRevisionId || null,

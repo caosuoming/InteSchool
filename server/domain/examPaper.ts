@@ -20,6 +20,16 @@ import { examPaperKnowledgePointIds } from "./document-knowledge.js";
 import { withPaperAnnotationSummary } from "./document-annotation-summary.js";
 import { subjectAwareDefaultQuestionScore } from "../../src/lib/question-default-score.js";
 import { splitGeographyChoiceGroup } from "../../src/lib/geography-paper-layout.js";
+import {
+  activeRecords,
+  assertResourceOwner,
+  detachResourceReferences,
+  findTrashedRecord,
+  moveToRecycleBin,
+  removeRecord,
+  restoreFromRecycleBin,
+  trashedRecords,
+} from "./resource-recycle-bin.js";
 
 function mergeNumberedAnswers(previous: string | undefined, incoming: string): string {
   if (!previous) return incoming;
@@ -146,7 +156,7 @@ export const examPaperService = {
   async importUsageData(
     paperId: string, items: UsageImportItem[], metadataUpdates: UsageMetadataUpdate[], teacher: TeacherRecord,
   ): Promise<{ imported: number; studentCount: number; updatedPaper?: ExamPaper }> {
-    const paper = (db.read("examPapers") as ExamPaper[]).find((candidate) => candidate.id === paperId);
+    const paper = activeRecords<ExamPaper>("examPapers").find((candidate) => candidate.id === paperId);
     // Switching the active school does not change ownership of a teacher's paper.
     if (!paper || paper.teacherId !== teacher.id) {
       throw new Error("无权导入此试卷的使用数据");
@@ -313,8 +323,7 @@ export const examPaperService = {
 
   async listPapers(filter: ResourceFilter = {}): Promise<ExamPaper[]> {
     await delay(300);
-    return withPaperAnnotationSummary(db
-      .read("examPapers")
+    return withPaperAnnotationSummary(activeRecords<ExamPaper>("examPapers")
       .filter((p) => matchFilter(p, filter))
       .map(withDerivedKnowledgePoints)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
@@ -322,18 +331,18 @@ export const examPaperService = {
 
   async getPaper(id: string): Promise<ExamPaper | null> {
     await delay(200);
-    const paper = db.read("examPapers").find((p) => p.id === id);
+    const paper = activeRecords<ExamPaper>("examPapers").find((p) => p.id === id);
     return paper ? withDerivedKnowledgePoints(paper) : null;
   },
 
   async listPublishedAnswerSheets(): Promise<ExamPaper[]> {
-    return db.read("examPapers")
+    return activeRecords<ExamPaper>("examPapers")
       .map(withDerivedKnowledgePoints)
       .filter((item) => Boolean(item.hasAnswerSheet && item.answerSheetPublishedAt));
   },
 
   async getPublishedAnswerSheet(id: string): Promise<ExamPaper | null> {
-    const item = db.read("examPapers").find((entry) => entry.id === id);
+    const item = activeRecords<ExamPaper>("examPapers").find((entry) => entry.id === id);
     const result = item ? withDerivedKnowledgePoints(item) : null;
     return result?.hasAnswerSheet && result.answerSheetPublishedAt ? result : null;
   },
@@ -527,12 +536,44 @@ export const examPaperService = {
     return withDerivedKnowledgePoints(updated);
   },
 
+  /** 软删除：试卷进入回收站，保留内容与归属，可撤销删除。 */
   async deletePaper(id: string): Promise<void> {
     await delay(200);
-    if (db.read("examPapers").some((item) => item.id === id && item.answerSheetPublishedAt)) {
+    const paper = activeRecords<ExamPaper>("examPapers").find((item) => item.id === id);
+    if (!paper) throw new Error("试卷不存在或已在回收站中");
+    if (paper.answerSheetPublishedAt) {
       throw new Error("答题卡已发布，请先撤回发布再删除试卷");
     }
-    db.update("examPapers", (list) => list.filter((p) => p.id !== id));
+    moveToRecycleBin<ExamPaper>("examPapers", id, new Date().toISOString());
+  },
+
+  /** 回收站列表：仅包含已进入回收站的试卷。 */
+  async listPaperRecycleBin(teacher: TeacherRecord): Promise<ExamPaper[]> {
+    await delay(80);
+    return trashedRecords<ExamPaper>("examPapers")
+      .filter((paper) => paper.teacherId === teacher.id)
+      .map(withDerivedKnowledgePoints);
+  },
+
+  /** 撤销删除：试卷回到原来的分类、专辑与目录位置。 */
+  async restorePaper(id: string, teacher: TeacherRecord): Promise<ExamPaper> {
+    await delay(120);
+    const trashed = findTrashedRecord<ExamPaper>("examPapers", id);
+    if (!trashed) throw new Error("回收站中不存在该试卷");
+    assertResourceOwner(trashed, teacher, "无权撤销删除其他教师的试卷");
+    const restored = restoreFromRecycleBin<ExamPaper>("examPapers", id, new Date().toISOString());
+    return withDerivedKnowledgePoints(restored);
+  },
+
+  /** 彻底删除：物理移除试卷并清理关联引用，不可恢复。 */
+  async purgePaper(id: string, teacher: TeacherRecord): Promise<void> {
+    await delay(200);
+    const trashed = findTrashedRecord<ExamPaper>("examPapers", id);
+    if (!trashed) throw new Error("回收站中不存在该试卷");
+    assertResourceOwner(trashed, teacher, "无权彻底删除其他教师的试卷");
+    const now = new Date().toISOString();
+    detachResourceReferences("examPaper", id, now);
+    removeRecord("examPapers", id);
   },
 
   /**
@@ -544,7 +585,7 @@ export const examPaperService = {
   ): Promise<ExamPaper> {
     await delay(400);
     maybeThrowError();
-    const source = db.read("examPapers").find((p) => p.id === sourceId);
+    const source = activeRecords<ExamPaper>("examPapers").find((p) => p.id === sourceId);
     if (!source) throw new Error("原试卷不存在");
     assertResourceCapacity(source.teacherId, "examPaper");
     const now = new Date().toISOString();
@@ -603,7 +644,7 @@ export const examPaperService = {
   async extractToQuestionBank(paperId: string): Promise<string[]> {
     await delay(500);
     maybeThrowError();
-    const paper = db.read("examPapers").find((p) => p.id === paperId);
+    const paper = activeRecords<ExamPaper>("examPapers").find((p) => p.id === paperId);
     if (!paper) throw new Error("试卷不存在");
     if (paper.answerSheetPublishedAt) throw new Error("答题卡已发布，请先撤回发布再编辑试卷");
 
@@ -655,7 +696,7 @@ export const examPaperService = {
   ): Promise<ExamPaper> {
     await delay(400);
     maybeThrowError();
-    const source = db.read("examPapers").find((p) => p.id === sourceId);
+    const source = activeRecords<ExamPaper>("examPapers").find((p) => p.id === sourceId);
     if (!source) throw new Error("源试卷不存在");
     if (source.answerSheetPublishedAt) throw new Error("答题卡已发布，请先撤回发布再拆解试卷");
     assertResourceCapacity(source.teacherId, "examPaper");
@@ -741,7 +782,7 @@ export const examPaperService = {
    */
   async getExtractCopy(sourceId: string): Promise<ExamPaper | null> {
     await delay(200);
-    const copy = db.read("examPapers").find(
+    const copy = activeRecords<ExamPaper>("examPapers").find(
       (p) => p.sourceResourceId === sourceId && p.isExtractCopy,
     );
     return copy ? withDerivedKnowledgePoints(copy) : null;

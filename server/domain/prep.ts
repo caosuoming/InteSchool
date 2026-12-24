@@ -26,6 +26,7 @@ import { delay, genId } from "../domain-shared.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { remapSimilarQuestions } from "./similarQuestion.js";
 import { createNotification } from "./notification.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 function mergeQuestionTextField(
   targetValue: string | undefined,
@@ -179,7 +180,7 @@ function buildResourceSubmission(
   teacher: Teacher,
 ): Omit<PrepSubmission, "id" | "submittedAt" | "updatedAt" | "annotations"> {
   if (input.resourceType === "lecture") {
-    const lecture = db.read("lectures").find((item) => item.id === input.resourceId);
+    const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === input.resourceId);
     if (!lecture || lecture.teacherId !== teacher.id || lecture.schoolId !== teacher.schoolId) {
       throw new Error("只能关联“我的资源”中的讲义");
     }
@@ -197,7 +198,7 @@ function buildResourceSubmission(
     };
   }
 
-  const paper = db.read("examPapers").find((item) => item.id === input.resourceId);
+  const paper = activeRecords<ExamPaper>("examPapers").find((item) => item.id === input.resourceId);
   if (!paper || paper.teacherId !== teacher.id || paper.schoolId !== teacher.schoolId) {
     throw new Error("只能关联“我的资源”中的试卷");
   }
@@ -262,9 +263,10 @@ function assertLinkedResourceAccess(
 
 function linkedResource(task: PrepTask): ExamPaper | Lecture {
   if (!task.linkedResource) throw new Error("该任务未关联协作文档");
-  const collection = task.linkedResource.type === "examPaper" ? "examPapers" : "lectures";
-  const resource = db.read(collection).find((item) => item.id === task.linkedResource?.id);
-  if (!resource) throw new Error("协作文档不存在");
+  const resource = task.linkedResource.type === "examPaper"
+    ? activeRecords<ExamPaper>("examPapers").find((item) => item.id === task.linkedResource?.id)
+    : activeRecords<Lecture>("lectures").find((item) => item.id === task.linkedResource?.id);
+  if (!resource) throw new Error("协作文档不存在或已在回收站中");
   return resource;
 }
 
@@ -337,9 +339,10 @@ export const prepService = {
 
   async createResourceTask(input: PrepResourceTaskInput, teacher: Teacher): Promise<PrepTask> {
     await delay(250);
-    const collection = input.resourceType === "examPaper" ? "examPapers" : "lectures";
-    const resource = db.read(collection).find((item) => item.id === input.resourceId);
-    if (!resource) throw new Error("资源不存在");
+    const resource = input.resourceType === "examPaper"
+      ? activeRecords<ExamPaper>("examPapers").find((item) => item.id === input.resourceId)
+      : activeRecords<Lecture>("lectures").find((item) => item.id === input.resourceId);
+    if (!resource) throw new Error("资源不存在或已在回收站中");
     if (resource.teacherId !== teacher.id || resource.schoolId !== teacher.schoolId) {
       throw new Error("只能将自己的试卷或讲义添加到集体备课");
     }

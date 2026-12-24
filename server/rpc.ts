@@ -79,6 +79,12 @@ const SCHOOL_ROSTER_MUTATIONS = new Set([
   "restoreSchoolClass",
 ]);
 const SCHOOL_ROSTER_MANAGER_ROLES = new Set(["gradeLeader", "vicePrincipal", "principal"]);
+const RECYCLE_BIN_LIST_CALLS = new Set([
+  "examPaper.listPaperRecycleBin",
+  "lecture.listLectureRecycleBin",
+  "courseware.listCoursewareRecycleBin",
+  "material.listMaterialRecycleBin",
+]);
 const READ_PREFIXES = ["list", "get", "search", "check", "is", "verify", "annotate"];
 const READ_METHODS = new Set([
   "webAnalyzeQuestion",
@@ -476,11 +482,18 @@ function filterAuthorizedResult(
     const schoolId = teacher.schoolId || personalResourceScopeId(teacher.id);
     return result.filter((item) => item && typeof item === "object" && (item as { schoolId?: string }).schoolId === schoolId);
   }
+  // 回收站条目只允许所有者本人查看，即使同校其他教师也不可见。
+  if (teacher && RECYCLE_BIN_LIST_CALLS.has(`${service}.${method}`) && Array.isArray(result)) {
+    return result.filter((item) => item && typeof item === "object"
+      && (item as { teacherId?: string }).teacherId === teacher.id);
+  }
   if (teacher && service === "basket" && method === "getDefaultBasket" && result && typeof result === "object") {
     return filterPersonalResources(state, teacher, [result as Record<string, unknown>])[0] || null;
   }
   if (teacher && ["examPaper.listPapers", "lecture.listLectures", "courseware.listCoursewares",
-    "material.listMaterials", "resourceFolder.listFolders", "basket.listBaskets",
+    "material.listMaterials", "examPaper.listPaperRecycleBin", "lecture.listLectureRecycleBin",
+    "courseware.listCoursewareRecycleBin", "material.listMaterialRecycleBin",
+    "resourceFolder.listFolders", "basket.listBaskets",
     "basket.listBasketsForQuestion"].includes(`${service}.${method}`)
     && Array.isArray(result)) {
     // Subject is persisted on new records; older records stay in the original subject.

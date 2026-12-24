@@ -12,6 +12,7 @@ import type {
 import { db } from "../runtime-db.js";
 import { genId } from "../domain-shared.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 export const DEFAULT_RESOURCE_CAPACITIES: Record<ResourceQuotaKey, number> = {
   question: 10_000,
@@ -188,7 +189,10 @@ function resourceStatusForTeacherId(
   key: ResourceQuotaKey,
   teacher?: Teacher,
 ): ResourceQuotaStatus {
-  const records = db.read(RESOURCE_COLLECTIONS[key]);
+  // 回收站中的资源不再占用容量；彻底删除或撤销删除后立即释放/恢复。
+  const records = key === "question"
+    ? db.read(RESOURCE_COLLECTIONS[key])
+    : activeRecords<{ teacherId?: string; migratedToMaterial?: boolean }>(RESOURCE_COLLECTIONS[key]);
   const used = Array.isArray(records)
     ? records.filter((record: { teacherId?: string; migratedToMaterial?: boolean }) => (
         record.teacherId === teacherId && (key !== "courseware" || !record.migratedToMaterial)
