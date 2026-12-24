@@ -32,7 +32,7 @@ export const COLLECTIONS = [
   "directoryCatalogs", "directoryDonations", "directoryNodeAssociations",
   "schoolChapters", "schoolKnowledgePoints", "questions",
   "lectures", "lectureColumnTemplates", "examPapers", "coursewares", "materials", "resourceFolders", "baskets", "documents",
-  "recognitions", "answerRecords", "scannerPages", "subjectGroups", "prepGroups", "organizationDepartments", "onlineResources",
+  "recognitions", "answerRecords", "scannerPages", "answerSheetSnapshots", "subjectGroups", "prepGroups", "organizationDepartments", "onlineResources",
   "prepTasks", "questionReferences", "schoolSettings", "examPaperTypes", "lectureTypes",
   "shareRecords", "creditTransactions", "platformCreditSettings", "platformAccessSettings", "examPublications", "lessonCoursewares", "boards", "reflections",
   "classroomHomeworks", "classroomNotices", "classroomDevices", "classroomDeviceEvents", "thirdPartyCards",

@@ -1,4 +1,5 @@
 import type {
+  AnswerSheetSnapshot,
   ExtractedDocumentBlock,
   Lecture,
   LectureColumnTemplate,
@@ -18,6 +19,16 @@ import { schoolBackupService } from "./schoolBackup.js";
 import { classService } from "./class.js";
 import { answerSheetInvalidationPatch, hasDocumentAnswerRecords, withUsagePublishedAnswerSheet, sanitizeLecturePatch } from "./document-resource-lock.js";
 import { assertResourceCapacity } from "./quota.js";
+import {
+  assertAnswerSheetEditable,
+  captureAnswerSheetSnapshot,
+  isAnswerSheetFrozen,
+  isCurrentAnswerSheetRevision,
+  listAnswerSheetSnapshots,
+  markAnswerSheetSnapshotRevoked,
+  resolveAnswerSheetSnapshot,
+  rotateAnswerSheetRevisionId,
+} from "./answer-sheet-snapshot.js";
 import { moveLectureToExamPaper } from "./document-library-move.js";
 import { lectureKnowledgePointIds } from "./document-knowledge.js";
 import { withLectureAnnotationSummary } from "./document-annotation-summary.js";
@@ -234,6 +245,9 @@ export const lectureService = {
       if (lecture.answerSheetPublishedAt && settings && JSON.stringify(settings) !== JSON.stringify(lecture.answerSheetSettings)) {
         throw new Error("答题卡已发布，请先撤回发布再编辑");
       }
+      if (isAnswerSheetFrozen(lecture) && settings && JSON.stringify(settings) !== JSON.stringify(lecture.answerSheetSettings)) {
+        throw new Error("答题卡已下载或已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描");
+      }
       updated = {
         ...lecture,
         hasAnswerSheet: true,
@@ -244,6 +258,98 @@ export const lectureService = {
       return updated;
     }));
     return updated ? withDerivedKnowledgePoints(updated) : null;
+  },
+
+  /** 下载/打印即固化：此后该版本的版面不得调整，扫描按此快照识别。 */
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"]): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      if (!item.hasAnswerSheet) throw new Error("请先制作答题卡");
+      if (isAnswerSheetFrozen(item) && settings && JSON.stringify(settings) !== JSON.stringify(item.answerSheetSettings)) {
+        throw new Error("答题卡已下载或已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描");
+      }
+      updated = {
+        ...item,
+        ...(settings ? { answerSheetSettings: settings } : {}),
+        answerSheetExportedAt: item.answerSheetExportedAt || new Date().toISOString(),
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    captureAnswerSheetSnapshot(updated, "lecture", "download");
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /**
+   * 撤销下载/打印：解除版面锁定，但保留已打印答题卡的快照。
+   * 当前版本已固化时轮换版本号，避免再次编辑后旧二维码被误认成新版面。
+   */
+  async revokeAnswerSheetDownload(id: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    let previousRevisionId: string | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      previousRevisionId = item.answerSheetRevisionId;
+      updated = {
+        ...item,
+        answerSheetExportedAt: undefined,
+        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /** 撤销扫描状态：不再因扫描锁定版面，历史扫描件仍按原快照识别。 */
+  async revokeAnswerSheetScan(id: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    let previousRevisionId: string | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      previousRevisionId = item.answerSheetRevisionId;
+      updated = {
+        ...item,
+        answerSheetScannedAt: undefined,
+        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /**
+   * 首次扫描即固化：只有扫描的版本就是文档当前版本时才固化并锁定当前版面；历史
+   * 版本的扫描件复用它自己的快照，不影响当前版面的可编辑性。
+   */
+  async markAnswerSheetScanned(id: string, scannedRevisionId?: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      if (!isCurrentAnswerSheetRevision(item, scannedRevisionId)) {
+        updated = item;
+        return updated;
+      }
+      updated = { ...item, answerSheetScannedAt: item.answerSheetScannedAt || new Date().toISOString() };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    if (isCurrentAnswerSheetRevision(updated, scannedRevisionId)) {
+      captureAnswerSheetSnapshot(updated, "lecture", "scan");
+    }
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  async listAnswerSheetSnapshots(id: string): Promise<AnswerSheetSnapshot[]> {
+    return listAnswerSheetSnapshots(id);
+  },
+
+  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
+    return resolveAnswerSheetSnapshot(id, revisionId);
   },
 
   async listColumnTemplates(
@@ -356,6 +462,8 @@ export const lectureService = {
       list.map((l) => {
         if (l.id === id) {
           const safePatch = sanitizeLecturePatch(l, patch);
+          // 已下载/已扫描的答题卡不得调整版面；撤销后才允许继续调整。
+          assertAnswerSheetEditable(l, safePatch, "lecture");
           delete safePatch.knowledgePointIds;
           updated = {
             ...l,

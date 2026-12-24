@@ -104,6 +104,25 @@ export default function LectureAnswerSheetPage() {
       initialSettings={lecture.answerSheetSettings}
       initialViewMode={initialViewMode}
       published={Boolean(lecture.answerSheetPublishedAt)}
+      exported={Boolean(lecture.answerSheetExportedAt)}
+      locked={Boolean(lecture.answerSheetExportedAt || lecture.answerSheetScannedAt)}
+      lockedReason={lecture.answerSheetExportedAt && lecture.answerSheetScannedAt
+        ? "答题卡已下载并已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描。"
+        : lecture.answerSheetScannedAt
+          ? "答题卡已扫描，不能调整答题卡版面；请先撤销扫描。"
+          : "答题卡已下载，不能调整答题卡版面；请先撤销下载。"}
+      onRevokeDownload={async () => {
+        if (!window.confirm("撤销下载后可以重新调整答题卡版面；已打印的答题卡仍按原版面识别。确定撤销吗？")) return;
+        setLecture(await lectureService.revokeAnswerSheetDownload(lecture.id));
+      }}
+      onRevokeScan={async () => {
+        if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
+        setLecture(await lectureService.revokeAnswerSheetScan(lecture.id));
+      }}
+      onExport={async (settings) => {
+        const updated = await lectureService.markAnswerSheetExported(lecture.id, settings);
+        setLecture(updated);
+      }}
       onPublicationChange={async (publish, settings) => {
         const updated = publish
           ? await lectureService.publishAnswerSheet(lecture.id, settings)

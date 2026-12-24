@@ -24,7 +24,7 @@ function knowledgePointIdsForQuestionIds(questionIds: Iterable<string>): string[
 }
 
 export function examPaperKnowledgePointIds(paper: ExamPaper): string[] {
-  let questionIds = paper.questions
+  let questionIds = (paper.questions || [])
     .map((item) => item.questionId)
     .filter((id): id is string => Boolean(id));
 
@@ -33,7 +33,7 @@ export function examPaperKnowledgePointIds(paper: ExamPaper): string[] {
       (candidate) => candidate.isExtractCopy && candidate.sourceResourceId === paper.id,
     );
     if (extractCopy) {
-      questionIds = extractCopy.questions
+      questionIds = (extractCopy.questions || [])
         .map((item) => item.questionId)
         .filter((id): id is string => Boolean(id));
     }

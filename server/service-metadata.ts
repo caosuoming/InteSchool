@@ -919,6 +919,11 @@ export const serviceParameters = {
     "publishAnswerSheet": ["id", "settings"],
     "unpublishAnswerSheet": ["id"],
     "markAnswerSheetCreated": ["id", "settings"],
+    "markAnswerSheetExported": ["id", "settings"],
+    "revokeAnswerSheetDownload": ["id"],
+    "revokeAnswerSheetScan": ["id"],
+    "listAnswerSheetSnapshots": ["id"],
+    "getAnswerSheetSnapshot": ["id", "revisionId"],
     "getPaper": [
       "id"
     ],
@@ -1125,6 +1130,11 @@ export const serviceParameters = {
     "publishAnswerSheet": ["id", "settings"],
     "unpublishAnswerSheet": ["id"],
     "markAnswerSheetCreated": ["id", "settings"],
+    "markAnswerSheetExported": ["id", "settings"],
+    "revokeAnswerSheetDownload": ["id"],
+    "revokeAnswerSheetScan": ["id"],
+    "listAnswerSheetSnapshots": ["id"],
+    "getAnswerSheetSnapshot": ["id", "revisionId"],
     "getLecture": [
       "id"
     ],

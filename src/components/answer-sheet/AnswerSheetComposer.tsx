@@ -928,6 +928,12 @@ interface AnswerSheetComposerProps {
   onExport?: (settings: AnswerSheetSettings) => Promise<void>;
   onInvalidate?: () => Promise<void>;
   exported?: boolean;
+  /** 答题卡已下载或已扫描：锁定版面编辑，只有撤销后才能调整。 */
+  locked?: boolean;
+  /** 锁定原因，用于向教师解释为何不能调整版面。 */
+  lockedReason?: string;
+  onRevokeDownload?: () => Promise<void>;
+  onRevokeScan?: () => Promise<void>;
   onBack: () => void;
   thumbnail?: boolean;
 }
@@ -978,6 +984,10 @@ export function AnswerSheetComposer({
   onExport,
   onInvalidate,
   exported = false,
+  locked = false,
+  lockedReason = "",
+  onRevokeDownload,
+  onRevokeScan,
   onBack,
   thumbnail = false,
 }: AnswerSheetComposerProps) {
@@ -1023,7 +1033,7 @@ export function AnswerSheetComposer({
   const paperColumns = isWidePaper ? settings.widePaperColumns : settings.a4Columns;
   const columnWidthMm = (paperSize.physicalWidthMm - PAGE_PADDING_MM * 2 - COLUMN_GAP_MM * (paperColumns - 1)) / paperColumns;
   const pageContentHeightPx = (paperSize.heightMm - PAGE_PADDING_MM * 2) * MM_TO_CSS_PX;
-  const isPreview = thumbnail || viewMode === "preview" || published;
+  const isPreview = thumbnail || viewMode === "preview" || published || locked;
   const wideEditor = !isPreview && isWidePaper;
   const choiceRows = useMemo(
     () => groupChoiceRows(choiceItems, settings.concentratedChoiceDirection, columnWidthMm - 7),
@@ -1045,6 +1055,20 @@ export function AnswerSheetComposer({
       toast.error("答题卡操作失败", error instanceof Error ? error.message : undefined);
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const [revoking, setRevoking] = useState<"" | "download" | "scan">("");
+  const revoke = async (kind: "download" | "scan", handler?: () => Promise<void>) => {
+    if (!handler || revoking) return;
+    setRevoking(kind);
+    try {
+      await handler();
+      toast.success(kind === "download" ? "已撤销下载，可以重新调整答题卡版面" : "已撤销扫描，可以重新调整答题卡版面");
+    } catch (error) {
+      toast.error("撤销失败", error instanceof Error ? error.message : undefined);
+    } finally {
+      setRevoking("");
     }
   };
 
@@ -1093,7 +1117,7 @@ export function AnswerSheetComposer({
   };
 
   const updateSettings = (patch: Partial<AnswerSheetSettings>) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const next = { ...current, ...patch };
       onSettingsChange?.(next);
@@ -1102,7 +1126,7 @@ export function AnswerSheetComposer({
   };
 
   const updateQuestionGap = (questionId: string, gap: number | null) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const overrides = { ...current.questionGapOverrides };
       if (gap === null) delete overrides[questionId];
@@ -1114,7 +1138,7 @@ export function AnswerSheetComposer({
   };
 
   const updateAnswerBoxHeight = (questionId: string, height: number) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       if (current.answerBoxHeights?.[questionId] === height) return current;
       const next = {
@@ -1127,7 +1151,7 @@ export function AnswerSheetComposer({
   };
 
   const updateAnswerBoxWidth = (questionId: string, width: number) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       if (current.answerBoxWidths?.[questionId] === width) return current;
       const next = {
@@ -1140,7 +1164,7 @@ export function AnswerSheetComposer({
   };
 
   const updateChoiceOptionBreak = (questionId: string, index: number, value: AnswerSheetOptionBreak | "auto") => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const perQuestion = { ...current.choiceOptionBreaks?.[questionId] };
       if (value === "auto") delete perQuestion[index];
@@ -1155,7 +1179,7 @@ export function AnswerSheetComposer({
   };
 
   const updateQuestionImageLayout = (questionId: string, part: string, index: number, layout: AnswerSheetInlineImageLayout) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const questionLayouts = { ...current.questionImageLayouts?.[questionId] };
       const partLayouts = [...(questionLayouts[part] || [])];
@@ -1171,7 +1195,7 @@ export function AnswerSheetComposer({
   };
 
   const updateInlineBlankLayout = (questionId: string, part: string, index: number, layout: AnswerSheetInlineBlankLayout) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const questionLayouts = { ...current.inlineBlankLayouts?.[questionId] };
       const partLayouts = [...(questionLayouts[part] || [])];
@@ -1184,7 +1208,7 @@ export function AnswerSheetComposer({
   };
 
   const updateEssayImageLayout = (questionId: string, index: number, layout: AnswerSheetImageLayout) => {
-    if (published) return;
+    if (published || locked) return;
     setSettings((current) => {
       const positions = [...(current.essayImageLayouts?.[questionId] || [])];
       positions[index] = layout;
@@ -1423,7 +1447,7 @@ export function AnswerSheetComposer({
         <AnswerField
           {...item}
           boxStyle={settings.answerBoxStyle}
-          editable={!isPreview}
+          editable={!isPreview && !locked}
           height={settings.answerBoxHeights?.[question.id]}
           width={settings.answerBoxWidths?.[question.id]}
           onHeightChange={(height) => updateAnswerBoxHeight(question.id, height)}
@@ -1436,14 +1460,14 @@ export function AnswerSheetComposer({
 
     if (isChoiceQuestion(question)) {
       if (settings.choiceLayout === "inline") {
-        return <InlineChoiceQuestion {...item} editable={!isPreview}
+        return <InlineChoiceQuestion {...item} editable={!isPreview && !locked}
           imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
           onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)}
           breaks={settings.choiceOptionBreaks?.[question.id]} />;
       }
-      return <ChoiceQuestionText {...item} editable={!isPreview}
+      return <ChoiceQuestionText {...item} editable={!isPreview && !locked}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
@@ -1453,13 +1477,13 @@ export function AnswerSheetComposer({
 
     if (isFillQuestion(question)) {
       if (settings.choiceLayout === "inline") {
-        return <FillQuestionInline {...item} editable={!isPreview}
+        return <FillQuestionInline {...item} editable={!isPreview && !locked}
           imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
           onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)} />;
       }
-      return <QuestionStemOnly {...item} editable={!isPreview}
+      return <QuestionStemOnly {...item} editable={!isPreview && !locked}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
@@ -1470,7 +1494,7 @@ export function AnswerSheetComposer({
       <QuestionWithAnswer
         {...item}
         boxStyle={settings.answerBoxStyle}
-        editable={!isPreview}
+        editable={!isPreview && !locked}
         height={settings.answerBoxHeights?.[question.id]}
         onHeightChange={(height) => updateAnswerBoxHeight(question.id, height)}
         imageLayouts={settings.essayImageLayouts?.[question.id]}
@@ -1531,7 +1555,7 @@ export function AnswerSheetComposer({
                 lined
                 showScore={false}
                 maxWidthMm={fillAvailableMm}
-                editable={!isPreview}
+                editable={!isPreview && !locked}
                 resizableBoth
                 height={settings.answerBoxHeights?.[item.question.id]}
                 width={settings.answerBoxWidths?.[item.question.id]}
@@ -1690,7 +1714,7 @@ export function AnswerSheetComposer({
                 <Button variant="outline" onClick={onBack}>返回预览</Button>
                 {isPreview ? (
                   <>
-                    <Button variant="outline" onClick={() => setViewMode("edit")} disabled={published}>
+                    <Button variant="outline" onClick={() => setViewMode("edit")} disabled={published || locked}>
                       <Pencil className="h-4 w-4" />
                       编辑答题卡
                     </Button>
@@ -1699,9 +1723,19 @@ export function AnswerSheetComposer({
                         {published ? "撤回发布" : "发布答题卡"}
                       </Button>
                     )}
-                    {exported && onInvalidate && (
+                    {exported && onInvalidate && !locked && (
                       <Button variant="outline" onClick={() => void onInvalidate()}>
                         答题卡作废
+                      </Button>
+                    )}
+                    {locked && onRevokeDownload && (
+                      <Button variant="outline" loading={revoking === "download"} onClick={() => void revoke("download", onRevokeDownload)}>
+                        撤销下载
+                      </Button>
+                    )}
+                    {locked && onRevokeScan && (
+                      <Button variant="outline" loading={revoking === "scan"} onClick={() => void revoke("scan", onRevokeScan)}>
+                        撤销扫描
                       </Button>
                     )}
                     <Button variant="gold" loading={exporting} disabled={exporting || publishing} onClick={() => void downloadPdf()}>
@@ -1722,6 +1756,17 @@ export function AnswerSheetComposer({
               </div>
             }
           />
+
+          {locked && (
+            <Card className="mb-6 border border-gold-200 bg-gold-50 p-4">
+              <p role="status" className="text-sm text-ink-700">
+                {lockedReason || "答题卡已下载或已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描。"}
+              </p>
+              <p className="mt-1 text-xs text-ink-500">
+                已打印或已扫描的答题卡仍按下载时的版面识别；撤销后再次调整不会影响这些历史答题卡。
+              </p>
+            </Card>
+          )}
 
           {!isPreview && (
             <Card className="mb-6 p-4">
