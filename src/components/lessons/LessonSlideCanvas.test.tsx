@@ -90,10 +90,11 @@ describe("LessonSlideCanvas", () => {
     );
 
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
-    expect(screen.getByTestId("math-lab-embed-toolbar").textContent?.trim()).toBe("");
+    // 嵌入内容里不再有左下角注释与内嵌工具栏
+    expect(screen.queryByTestId("math-lab-embed-toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/拖动自由点可实时更新依赖对象/)).not.toBeInTheDocument();
     expect(screen.queryByText("中位线实验")).not.toBeInTheDocument();
-    // 编辑模式可以展开预览工具栏，同时元素仍可被选中拖动
-    expect(screen.getByRole("button", { name: "展开工具栏" })).toBeInTheDocument();
+    // 编辑模式仍可选中元素并调整大小
     expect(screen.getByTitle("拖动调整大小")).toBeInTheDocument();
   });
 
@@ -119,9 +120,8 @@ describe("LessonSlideCanvas", () => {
     );
 
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
-    expect(screen.getByRole("button", { name: "展开工具栏" })).toBeInTheDocument();
     // 课堂放映时同样可以直接操作画布
-    expect(screen.getByRole("button", { name: "放大三维视图" })).toBeInTheDocument();
+    expect(screen.getByTestId("geo-canvas-3d")).toBeInTheDocument();
   });
 
   it("embeds GeoGebra elements with the current slide background", () => {

@@ -28,6 +28,7 @@ import {
   GripVertical, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { isMathSubjectTeacher } from "@/lib/math-subject";
 import { toast } from "@/stores/ui";
 import { lessonCoursewareService } from "@/services/lessonCourseware";
 import { boardService } from "@/services/board";
@@ -2208,6 +2209,7 @@ export function LessonEditorPage() {
           ignoredStudentIds={ignoredStudentIds}
           relatedQuestionsById={relatedQuestionsMap}
           preferenceOwnerId={teacher?.id}
+          coursewareSubject={isMathSubjectTeacher(teacher) ? "数学" : undefined}
           onExit={closePreview}
         />
       )}

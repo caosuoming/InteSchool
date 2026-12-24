@@ -170,7 +170,7 @@ describe("offline lesson courseware export", () => {
     expect(() => new Function(script!)).not.toThrow();
   });
 
-  it("mounts the offline math lab toolbar collapsed and toggles it without showing the file name", async () => {
+  it("mounts the offline math lab dock collapsed on the left without showing the file name", async () => {
     const noop = vi.fn();
     const context = new Proxy({ measureText: () => ({ width: 10 }) } as Record<string, unknown>, {
       get: (target, property) => (property in target ? target[property as string] : noop),
@@ -196,6 +196,7 @@ describe("offline lesson courseware export", () => {
     });
     try {
       const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+        subject: "数学",
         slides: [{
           id: "slide-math-lab",
           type: "knowledge",
@@ -214,17 +215,71 @@ describe("offline lesson courseware export", () => {
       const wrap = document.querySelector(".mathlab-embed");
       expect(wrap).not.toBeNull();
       expect(wrap?.getAttribute("data-toolbar-state")).toBe("collapsed");
-      const toolbar = wrap?.querySelector(".mathlab-embed-toolbar");
-      expect(toolbar).not.toBeNull();
-      expect(toolbar?.textContent ?? "").not.toContain("中位线实验");
-      const toggle = toolbar?.querySelector("button");
+      // 嵌入内容里不再有左下角注释或内嵌工具栏
+      expect(wrap?.querySelector(".mathlab-embed-toolbar")).toBeNull();
+      expect(wrap?.textContent ?? "").not.toContain("中位线实验");
+      expect(wrap?.textContent ?? "").not.toContain("拖动自由点");
+
+      const dock = document.querySelector("#mathLabDock");
+      expect(dock).not.toBeNull();
+      expect(dock?.getAttribute("data-dock-state")).toBe("collapsed");
+      // 数学课件在工具栏下方折叠常见数学模型
+      expect(dock?.getAttribute("data-models-state")).toBe("collapsed");
+
+      const toggle = dock?.querySelector("button");
       expect(toggle?.getAttribute("aria-label")).toBe("展开工具栏");
       toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(wrap?.getAttribute("data-toolbar-state")).toBe("expanded");
-      expect(wrap?.querySelector(".mathlab-embed-toolbar")?.textContent ?? "").toContain("网格");
+      expect(dock?.getAttribute("data-dock-state")).toBe("expanded");
+      expect(dock?.querySelectorAll("[data-tool-dimension]").length).toBeGreaterThan(0);
       // 画布支持滚轮缩放与指针操作
       expect(getContext).toHaveBeenCalled();
       expect(raf).toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+      raf.mockRestore();
+    }
+  });
+
+  it("keeps the offline math lab models hidden for non-math courseware", async () => {
+    const noop = vi.fn();
+    const context = new Proxy({ measureText: () => ({ width: 10 }) } as Record<string, unknown>, {
+      get: (target, property) => (property in target ? target[property as string] : noop),
+      set: (target, property, value) => {
+        target[property as string] = value;
+        return true;
+      },
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(context as never);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    try {
+      const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+        subject: "语文",
+        slides: [{
+          id: "slide-math-lab",
+          type: "knowledge",
+          title: "数学实验",
+          elements: [{
+            id: "lab-1",
+            kind: "mathLab",
+            content: JSON.stringify({
+              version: 1,
+              kind: "mathLab",
+              tab: "2d",
+              geometry2d: { objects: [] },
+              geometry3d: { objects: [] },
+            }),
+            title: "空白实验",
+            x: 10, y: 10, width: 70, height: 70,
+          }],
+        }],
+      }));
+      const bodyHtml = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+      const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+      document.body.innerHTML = bodyHtml;
+      new Function(script)();
+
+      expect(document.querySelector("#mathLabDock")?.getAttribute("data-models-state")).toBe("hidden");
     } finally {
       getContext.mockRestore();
       raf.mockRestore();

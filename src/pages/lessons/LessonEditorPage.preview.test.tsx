@@ -939,7 +939,9 @@ describe("LessonEditorPage preview query", () => {
     fireEvent.click(screen.getByRole("button", { name: "插入素材：中位线实验" }));
     expect(await screen.findByTestId("math-lab-embed")).toBeInTheDocument();
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
-    expect(screen.getByTestId("math-lab-embed-toolbar").textContent?.trim()).toBe("");
+    // 编辑器预览不再有内嵌工具栏与左下角注释
+    expect(screen.queryByTestId("math-lab-embed-toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/拖动自由点可实时更新依赖对象/)).not.toBeInTheDocument();
     // 插入后呈现可交互的数学实验预览而非旧的纯文本元素
     expect(document.querySelector("[data-math-lab-tab]")).not.toBeNull();
 

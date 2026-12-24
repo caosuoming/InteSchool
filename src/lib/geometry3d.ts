@@ -595,6 +595,147 @@ export function addPyramid(document: SolidDocument): { document: SolidDocument; 
   return { document: next, pointIds };
 }
 
+function regularPolygonRing(radius: number, sides: number, z: number, phase = Math.PI / 2): Vec3[] {
+  return Array.from({ length: sides }, (_, index) => {
+    const angle = phase + (index / sides) * Math.PI * 2;
+    return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, z };
+  });
+}
+
+/** 底面多边形沿 offset 平移生成棱柱（含上下底面与侧面）。 */
+function appendPrismSolid(
+  document: SolidDocument,
+  base: Vec3[],
+  offset: Vec3,
+): { document: SolidDocument; pointIds: string[] } {
+  let next = document;
+  const count = base.length;
+  const coordinates = [...base, ...base.map((point) => add3(point, offset))];
+  const pointIds: string[] = [];
+  for (const coordinate of coordinates) {
+    const added = addPoint3(next, coordinate);
+    next = added.document;
+    pointIds.push(added.id);
+  }
+  for (let index = 0; index < count; index += 1) {
+    const nextIndex = (index + 1) % count;
+    next = addEdge3(next, pointIds[index], pointIds[nextIndex]).document;
+    next = addEdge3(next, pointIds[count + index], pointIds[count + nextIndex]).document;
+    next = addEdge3(next, pointIds[index], pointIds[count + index]).document;
+  }
+  const faces: number[][] = [
+    Array.from({ length: count }, (_, index) => count - 1 - index),
+    Array.from({ length: count }, (_, index) => count + index),
+  ];
+  for (let index = 0; index < count; index += 1) {
+    const nextIndex = (index + 1) % count;
+    faces.push([index, nextIndex, count + nextIndex, count + index]);
+  }
+  for (const face of faces) {
+    next = addFace3(next, face.map((index) => pointIds[index])).document;
+  }
+  return { document: next, pointIds };
+}
+
+/** 底面多边形与顶点生成棱锥（含底面与侧面）。 */
+function appendPyramidSolid(
+  document: SolidDocument,
+  base: Vec3[],
+  apex: Vec3,
+): { document: SolidDocument; pointIds: string[] } {
+  let next = document;
+  const count = base.length;
+  const pointIds: string[] = [];
+  for (const coordinate of [...base, apex]) {
+    const added = addPoint3(next, coordinate);
+    next = added.document;
+    pointIds.push(added.id);
+  }
+  const apexIndex = count;
+  for (let index = 0; index < count; index += 1) {
+    const nextIndex = (index + 1) % count;
+    next = addEdge3(next, pointIds[index], pointIds[nextIndex]).document;
+    next = addEdge3(next, pointIds[index], pointIds[apexIndex]).document;
+  }
+  const faces: number[][] = [Array.from({ length: count }, (_, index) => count - 1 - index)];
+  for (let index = 0; index < count; index += 1) {
+    faces.push([index, (index + 1) % count, apexIndex]);
+  }
+  for (const face of faces) {
+    next = addFace3(next, face.map((index) => pointIds[index])).document;
+  }
+  return { document: next, pointIds };
+}
+
+/** 正方体：三条棱长相等的长方体，同样附带体积度量。 */
+export function addCube(
+  document: SolidDocument,
+  size = 3,
+): { document: SolidDocument; pointIds: string[] } {
+  return addCuboid(document, { x: size, y: size, z: size });
+}
+
+/** 平行六面体：底面为平行四边形、侧棱倾斜的六面体，附带体积度量。 */
+export function addParallelepiped(
+  document: SolidDocument,
+): { document: SolidDocument; pointIds: string[] } {
+  const base: Vec3[] = [
+    { x: -2, y: -1.2, z: -1.5 },
+    { x: 2, y: -1.2, z: -1.5 },
+    { x: 2, y: 1.2, z: -1.5 },
+    { x: -2, y: 1.2, z: -1.5 },
+  ];
+  const created = appendPrismSolid(document, base, { x: 0.9, y: 0.6, z: 3 });
+  const measured = addMeasure3(created.document, "volume3d", created.pointIds);
+  return { document: measured.document, pointIds: created.pointIds };
+}
+
+/** 正棱柱：底面为正多边形，侧面垂直于底面。 */
+export function addRegularPrism(
+  document: SolidDocument,
+  sides = 6,
+  radius = 1.8,
+  height = 3,
+): { document: SolidDocument; pointIds: string[] } {
+  const count = Math.max(3, Math.min(24, Math.round(sides)));
+  return appendPrismSolid(document, regularPolygonRing(radius, count, -height / 2), { x: 0, y: 0, z: height });
+}
+
+/** 三棱锥：底面为三角形的三棱锥。 */
+export function addTetrahedron(
+  document: SolidDocument,
+): { document: SolidDocument; pointIds: string[] } {
+  return appendPyramidSolid(document, regularPolygonRing(2, 3, -1.4), { x: 0, y: 0, z: 2 });
+}
+
+/** 圆柱：用正多边形近似圆底面的直棱柱，便于在棱面模型中继续编辑。 */
+export function addCylinder(
+  document: SolidDocument,
+  radius = 1.6,
+  height = 3.2,
+  sides = 20,
+): { document: SolidDocument; pointIds: string[] } {
+  return appendPrismSolid(
+    document,
+    regularPolygonRing(radius, Math.max(8, Math.min(36, Math.round(sides))), -height / 2),
+    { x: 0, y: 0, z: height },
+  );
+}
+
+/** 圆锥：用正多边形近似圆底面的棱锥。 */
+export function addCone(
+  document: SolidDocument,
+  radius = 1.8,
+  height = 3.2,
+  sides = 20,
+): { document: SolidDocument; pointIds: string[] } {
+  return appendPyramidSolid(
+    document,
+    regularPolygonRing(radius, Math.max(8, Math.min(36, Math.round(sides))), -height / 2),
+    { x: 0, y: 0, z: height / 2 },
+  );
+}
+
 export function movePoint3(document: SolidDocument, pointId: string, coordinates: Vec3): SolidDocument {
   const map = solidMap(document);
   const object = map.get(pointId);
