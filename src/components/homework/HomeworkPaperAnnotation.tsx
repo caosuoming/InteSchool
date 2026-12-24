@@ -1,11 +1,34 @@
-import { useEffect, useState, useRef, type PointerEvent, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { createPortal } from "react-dom";
-import { Eraser, MousePointer2, Pencil, Undo2, X } from "lucide-react";
+import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "./HomeworkAnnotationToolbar";
+import { clampPanPoint } from "@/lib/pan-offset";
+import { cn } from "@/lib/utils";
 
 type Point = { x: number; y: number };
 export type Stroke = { points: Point[]; color: string; width?: number; kind?: "pen" | "eraser" };
-const PEN_WIDTHS = [2, 3, 5];
 const ERASER_WIDTH = 18;
+
+const PAPER_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
+  toolbar: "试卷批注工具栏",
+  browse: "浏览试卷",
+  annotate: "批注试卷",
+  eraser: "橡皮擦",
+  penWidth: "笔画粗细",
+  color: "批注笔颜色",
+  undo: "撤销批注",
+  clear: "清空试卷批注",
+  close: "关闭试卷批注",
+  drag: "按住拖动工具栏",
+};
 
 function pathFromPoints(points: Point[]): string {
   if (points.length === 0) return "";
@@ -24,7 +47,15 @@ function pathFromPoints(points: Point[]): string {
   return commands.join(" ");
 }
 
-/** A temporary classroom ink layer. The embedded paper stays scrollable in browse mode. */
+interface PanDrag {
+  id: number;
+  x: number;
+  y: number;
+  originX: number;
+  originY: number;
+}
+
+/** A temporary classroom ink layer. The embedded paper can be dragged around in browse mode. */
 export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
   title: string;
   url: string;
@@ -36,6 +67,10 @@ export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
   const [color, setColor] = useState("#ef4444");
   const [penWidth, setPenWidth] = useState(3);
   const [eraser, setEraser] = useState(false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<PanDrag | null>(null);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -48,51 +83,88 @@ export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
     };
   }, [onClose]);
 
+  const applyOffset = useCallback((next: { x: number; y: number }) => {
+    const viewport = viewportRef.current?.getBoundingClientRect();
+    const content = contentRef.current?.getBoundingClientRect();
+    setOffset(clampPanPoint(
+      next,
+      { width: content?.width || 0, height: content?.height || 0 },
+      { width: viewport?.width || 0, height: viewport?.height || 0 },
+    ));
+  }, []);
+
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`课堂试卷批注：${title}`}
       className="fixed inset-0 z-[110] flex flex-col bg-neutral-950 p-2 text-white sm:p-4">
-      <header className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-neutral-800 px-3 py-2">
-        <strong className="mr-auto truncate text-sm">{title}</strong>
-        <button type="button" onClick={() => setDrawing(false)} aria-label="浏览试卷"
-          aria-pressed={!drawing} className={`rounded px-2 py-1.5 text-xs ${!drawing ? "bg-amber-400 text-black" : "bg-neutral-700"}`}>
-          <MousePointer2 className="mr-1 inline h-4 w-4" />浏览
-        </button>
-        <button type="button" onClick={() => setDrawing(true)} aria-label="批注试卷"
-          aria-pressed={drawing} className={`rounded px-2 py-1.5 text-xs ${drawing ? "bg-amber-400 text-black" : "bg-neutral-700"}`}>
-          <Pencil className="mr-1 inline h-4 w-4" />批注
-        </button>
-        <button type="button" aria-label="橡皮擦" aria-pressed={eraser} onClick={() => { setEraser((value) => !value); setDrawing(true); }}
-          className={`rounded p-2 ${eraser ? "bg-amber-400 text-black" : "bg-neutral-700"}`}>
-          <Eraser className="h-4 w-4" />
-        </button>
-        <button type="button" aria-label="画笔" aria-pressed={!eraser} onClick={() => setEraser(false)}
-          className={`rounded p-2 ${!eraser ? "bg-amber-400 text-black" : "bg-neutral-700"}`}>
-          <Pencil className="h-4 w-4" />
-        </button>
-        <select aria-label="笔画粗细" value={penWidth} onChange={(event) => setPenWidth(Number(event.target.value))}
-          className="h-8 rounded bg-neutral-700 px-2 text-xs">
-          {PEN_WIDTHS.map((width) => <option key={width} value={width}>{width}px</option>)}
-        </select>
-        <input type="color" aria-label="批注笔颜色" value={color} onChange={(event) => setColor(event.target.value)}
-          className="h-8 w-8 cursor-pointer" />
-        <button type="button" aria-label="撤销批注" disabled={!strokes.length}
-          onClick={() => setStrokes((current) => current.slice(0, -1))}
-          className="rounded bg-neutral-700 p-2 disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
-        <button type="button" aria-label="清空试卷批注" disabled={!strokes.length}
-          onClick={() => setStrokes([])} className="rounded bg-neutral-700 p-2 disabled:opacity-30">
-          <Eraser className="h-4 w-4" /></button>
-        <button type="button" aria-label="关闭试卷批注" onClick={onClose} className="rounded bg-neutral-700 p-2">
-          <X className="h-4 w-4" />
-        </button>
-      </header>
-      <div className={`min-h-0 flex-1 rounded-lg bg-white ${children ? "overflow-auto" : "relative overflow-hidden"}`}>
-        <div className={`relative ${children ? "min-h-full" : "h-full"}`}>
-        {children || <iframe src={url} title={`试卷：${title}`} className="absolute inset-0 h-full w-full border-0" />}
-        <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? ERASER_WIDTH : penWidth}
-          kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="试卷批注画布" />
+      <div className="relative min-h-0 flex-1">
+        <div ref={viewportRef} data-testid="homework-paper-viewport"
+          className="h-full w-full overflow-hidden rounded-lg bg-white">
+          <div ref={contentRef} data-testid="homework-paper-content"
+            className={cn(
+              "relative w-full min-h-full touch-none",
+              children ? "" : "h-full",
+              drawing ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
+            )}
+            style={{ translate: `${offset.x}px ${offset.y}px` }}
+            onPointerDown={(event) => {
+              if (drawing || drag.current || (event.button !== undefined && event.button !== 0)) return;
+              drag.current = {
+                id: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+                originX: offset.x,
+                originY: offset.y,
+              };
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              const start = drag.current;
+              if (!start || start.id !== event.pointerId) return;
+              applyOffset({
+                x: start.originX + event.clientX - start.x,
+                y: start.originY + event.clientY - start.y,
+              });
+            }}
+            onPointerUp={(event) => {
+              if (drag.current?.id === event.pointerId) drag.current = null;
+            }}
+            onPointerCancel={() => { drag.current = null; }}
+            onLostPointerCapture={() => { drag.current = null; }}>
+            {children || (
+              <iframe src={url} title={`试卷：${title}`}
+                className="pointer-events-none absolute inset-0 h-full w-full border-0" />
+            )}
+            <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? ERASER_WIDTH : penWidth}
+              kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="试卷批注画布" />
+          </div>
         </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2 top-2 max-w-[45%] truncate rounded-lg bg-neutral-900/80 px-2 py-1 text-xs text-white sm:left-4 sm:top-4"
+        >
+          {title}
+        </div>
+        <HomeworkAnnotationToolbar
+          labels={PAPER_TOOLBAR_LABELS}
+          drawing={drawing}
+          eraser={eraser}
+          color={color}
+          penWidth={penWidth}
+          canUndo={strokes.length > 0}
+          onBrowse={() => setDrawing(false)}
+          onAnnotate={() => { setEraser(false); setDrawing(true); }}
+          onEraser={() => { setEraser(true); setDrawing(true); }}
+          onColorChange={setColor}
+          onPenWidthChange={setPenWidth}
+          onUndo={() => setStrokes((current) => current.slice(0, -1))}
+          onClear={() => setStrokes([])}
+          onClose={onClose}
+          className="absolute right-2 top-2 sm:right-4 sm:top-4"
+        />
       </div>
-      <p className="mt-2 text-center text-[11px] text-neutral-400">在浏览模式滚动文档，切换批注模式书写。批注仅在本次预览中保留。</p>
+      <p className="mt-2 text-center text-[11px] text-neutral-400">
+        浏览模式下按住试卷可上下左右拖动，直到快移出屏幕；切换批注模式即可书写。批注仅在本次预览中保留。
+      </p>
     </div>, document.body,
   );
 }
