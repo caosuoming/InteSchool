@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeworkClassOverviewRecord, LessonSlide } from "@/types";
 import { getMaximumContrastTextColor } from "@/lib/color-contrast";
+import { FREE_NODE_HANDLE_SIZE, FREE_NODE_SELECTED_Z_INDEX, FREE_NODE_Z_INDEX } from "@/components/board/board-free-node";
 import { PresentationMode } from "./PresentationMode";
 
 const serviceMocks = vi.hoisted(() => ({
@@ -211,6 +212,39 @@ describe("PresentationMode", () => {
     fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
     expect(screen.getAllByLabelText("自由节点书写 自由节点")).toHaveLength(2);
     expect(mainCanvas).toHaveAttribute("data-recorded-stroke-count", "1");
+  });
+
+  it("keeps blank board free nodes transparent with fixed-size handles and raises the selected one", () => {
+    render(<PresentationMode slides={slides} initialIndex={0} students={[]}
+      relatedQuestionsById={{}} onExit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "左侧打开结构板书" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    const nodes = screen.getAllByLabelText("自由节点书写 自由节点")
+      .map((canvas) => canvas.closest<HTMLElement>("[data-board-node-id]")!);
+    expect(nodes).toHaveLength(2);
+    for (const node of nodes) {
+      // 自由节点背景透明，不再有白色底。
+      expect(node.className).toContain("bg-transparent");
+      expect(node.className).not.toContain("bg-white/90");
+      const handles = node.querySelectorAll<HTMLElement>("[data-free-node-handle]");
+      expect(handles).toHaveLength(4);
+      handles.forEach((handle) => {
+        expect(handle.style.width).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+        expect(handle.style.height).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+        expect(handle.className).not.toContain("h-4");
+        expect(handle.className).not.toContain("w-4");
+      });
+    }
+    // 未选中时两个节点同级；选中后被选中的那个置于顶层。
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    fireEvent.click(nodes[0]);
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    fireEvent.click(nodes[1]);
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
   });
 
   it("opens the latest linked structure board from either side without removing writing tools", async () => {

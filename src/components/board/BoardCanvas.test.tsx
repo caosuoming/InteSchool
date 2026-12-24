@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { BoardDocument } from "@/types";
-import { addFreeBoardNode, freeNodeGeometry, adjustFreeNode } from "./board-free-node";
+import { addFreeBoardNode, freeNodeGeometry, adjustFreeNode, freeNodeHandleScale, FREE_NODE_HANDLE_SIZE, FREE_NODE_SELECTED_Z_INDEX, FREE_NODE_Z_INDEX } from "./board-free-node";
 import { BoardCanvas } from "./BoardCanvas";
 import { GRID_MAJOR_EVERY, GRID_MAJOR_STEP, GRID_MINOR_STEP, gridPosition, gridTicks, gridTileOrigin } from "./board-grid";
 import { focusBoardNodes } from "./board-layout";
@@ -100,6 +100,79 @@ describe("board canvas focus view", () => {
     expect(adjustFreeNode(node, "bottom-right", 120, 80, 1000, 600).y).toBeCloseTo(56.6667);
   });
 
+  it("keeps corner handles small and at a fixed screen size regardless of node scale", () => {
+    const base = addFreeBoardNode({ ...board, kind: "structure" });
+    const node = base.nodes.at(-1)!;
+    // 手柄尺寸必须比原先的 16px（h-4 w-4）更小。
+    expect(FREE_NODE_HANDLE_SIZE).toBeLessThan(16);
+    // 选中层级高于普通节点，但低于 z-30 的画布边框与浮动面板。
+    expect(FREE_NODE_SELECTED_Z_INDEX).toBeGreaterThan(FREE_NODE_Z_INDEX);
+    expect(FREE_NODE_SELECTED_Z_INDEX).toBeLessThan(30);
+    expect(freeNodeHandleScale(1)).toBe(1);
+    expect(freeNodeHandleScale(2)).toBe(0.5);
+    expect(freeNodeHandleScale(0.5)).toBe(2);
+    // 非法或缺失的缩放系数退回 1，避免出现除零或负缩放。
+    expect(freeNodeHandleScale(undefined)).toBe(1);
+    expect(freeNodeHandleScale(0)).toBe(1);
+    const scaled = { ...base, nodes: base.nodes.map((item) => item.id === node.id
+      ? { ...item, freeScale: 2.5 } : item) };
+    const { container } = render(<BoardCanvas board={scaled} classroom onChange={vi.fn()} />);
+    const wrapper = container.querySelector(`[data-board-node-id="${node.id}"]`)!;
+    const handles = [...wrapper.querySelectorAll<HTMLButtonElement>("[data-free-node-handle]")];
+    expect(handles).toHaveLength(4);
+    for (const handle of handles) {
+      // 手柄自身尺寸固定，再乘以节点缩放系数的倒数，屏幕上恒为 FREE_NODE_HANDLE_SIZE。
+      expect(handle.style.width).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+      expect(handle.style.height).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+      const own = Number(/scale\(([\d.]+)\)/.exec(handle.style.transform)?.[1]);
+      expect(own).toBe(freeNodeHandleScale(2.5));
+      expect(own * 2.5 * FREE_NODE_HANDLE_SIZE).toBeCloseTo(FREE_NODE_HANDLE_SIZE);
+      // 不再使用随节点放缩的 h-4 w-4 固定类。
+      expect(handle.className).not.toContain("h-4");
+      expect(handle.className).not.toContain("w-4");
+    }
+  });
+
+  it("renders free nodes with a transparent background and no opaque fill", () => {
+    const structure = addFreeBoardNode({ ...board, kind: "structure" });
+    const node = structure.nodes.at(-1)!;
+    const { container } = render(<BoardCanvas board={structure} classroom onChange={vi.fn()} />);
+    const wrapper = container.querySelector<HTMLElement>(`[data-board-node-id="${node.id}"]`)!;
+    expect(wrapper.className).toContain("bg-transparent");
+    expect(wrapper.className).not.toContain("bg-white");
+  });
+
+  it("raises the selected free node above every other node", () => {
+    const first = addFreeBoardNode({ ...board, kind: "structure" });
+    const withTwo = addFreeBoardNode(first);
+    const ids = withTwo.nodes.filter((item) => item.free).map((item) => item.id);
+    expect(ids).toHaveLength(2);
+    const { container } = render(<BoardCanvas board={withTwo} classroom onChange={vi.fn()} />);
+    const nodeElement = (id: string) => container.querySelector<HTMLElement>(`[data-board-node-id="${id}"]`)!;
+    // 未选中时两个自由节点同级。
+    expect(nodeElement(ids[0]).style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    expect(nodeElement(ids[1]).style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    // 选中第一个（更早渲染）后它必须高于后渲染的节点。
+    const selected = render(<BoardCanvas board={withTwo} classroom onChange={vi.fn()} selectedNodeId={ids[0]} />);
+    const selectedFirst = selected.container.querySelector<HTMLElement>(`[data-board-node-id="${ids[0]}"]`)!;
+    const other = selected.container.querySelector<HTMLElement>(`[data-board-node-id="${ids[1]}"]`)!;
+    expect(selectedFirst.style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(selectedFirst).toHaveAttribute("data-free-node-selected", "true");
+    expect(other.style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    expect(other).not.toHaveAttribute("data-free-node-selected");
+    expect(Number(selectedFirst.style.zIndex)).toBeGreaterThan(Number(other.style.zIndex));
+    selected.unmount();
+    // 未受控选中：点击节点后内部维护选中态并置顶。
+    fireEvent.click(nodeElement(ids[0]));
+    expect(nodeElement(ids[0]).style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(nodeElement(ids[1]).style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    // 在空白处按下鼠标取消选中，节点回到普通层级（jsdom 默认没有 PointerEvent，先补上）。
+    Object.defineProperty(window, "PointerEvent", { configurable: true, value: MouseEvent });
+    const canvas = container.querySelector('[role="group"]') as HTMLElement;
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1 });
+    expect(nodeElement(ids[0]).style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+  });
+
   it("creates a connected node only when a handle is released on empty canvas", () => {
     const change = vi.fn();
     const select = vi.fn();
@@ -175,37 +248,42 @@ describe("board canvas focus view", () => {
     expect(screen.getByTestId("structure-board-origin")).toHaveTextContent("O");
   });
 
-  it("draws a thicker frame and very faint grid lines than the plain axis rules", () => {
+  it("draws a thicker frame and fainter grid lines than the plain axis rules", () => {
     render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
     const frame = screen.getByTestId("structure-board-frame");
     expect(frame.className).toContain("border-2");
     expect(frame.className).not.toContain("border-ink-300/25");
     const lines = screen.getByTestId("structure-board-grid-lines");
-    // 网格线要比上一版（0.05 / 0.09）更淡，但依然可见。
-    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.03)");
-    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.05)");
-    expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.09)");
+    // 网格线要比上一版（0.03 / 0.05）更淡，但依然可见。
+    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.02)");
+    expect(lines.style.backgroundImage).toContain("rgba(72, 101, 129, 0.04)");
+    expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.03)");
+    expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.05)");
     expect(lines.style.backgroundImage).not.toContain("rgba(72, 101, 129, 0.12)");
     // 网格平铺原点必须对齐坐标原点，才能在视口内看到与刻度重合的主网格线。
     expect(lines.style.backgroundPosition).toBe(gridTileOrigin({ width: 0, height: 0 }));
     expect(lines.style.backgroundPosition).toMatch(/^[\d.]+px [\d.]+px$/);
   });
 
-  it("keeps axis rules and very faint tick numbers", () => {
+  it("keeps axis rules and fainter tick numbers", () => {
     const { container } = render(<BoardCanvas board={{ ...board, kind: "structure" }} coordinateGrid readonly />);
     expect(screen.getByTestId("structure-board-axis-x").className).toContain("bg-ink-400/25");
     expect(screen.getByTestId("structure-board-axis-y").className).toContain("bg-ink-400/25");
-    // 刻度数字要非常淡：透明度远低于坐标轴，也不弱化到完全不可辨。
+    // 刻度数字要比上一版（0.3）更淡：透明度远低于坐标轴，也不弱化到完全不可辨。
     const label = container.querySelector<HTMLElement>('[data-grid-tick-label="x"][data-tick-value="1"]')!;
     const alpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(label.style.color)?.[1]);
     expect(alpha).toBeGreaterThan(0.1);
-    expect(alpha).toBeLessThanOrEqual(0.35);
+    expect(alpha).toBeLessThan(0.3);
     expect(screen.getByTestId("structure-board-origin").style.color).toBe(label.style.color);
     // 刻度线本身仍清晰于网格线，但淡于坐标轴。
     const major = container.querySelector<HTMLElement>('[data-grid-tick="x"][data-tick-value="1"]')!;
     const majorAlpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(major.style.background)?.[1]);
     expect(majorAlpha).toBeGreaterThan(alpha);
     expect(majorAlpha).toBeLessThan(0.5);
+    const minor = container.querySelector<HTMLElement>('[data-grid-tick="x"]:not([data-tick-major])')!;
+    const minorAlpha = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(minor.style.background)?.[1]);
+    expect(minorAlpha).toBeLessThan(majorAlpha);
+    expect(minorAlpha).toBeGreaterThan(0.1);
   });
 
   it("derives axis ticks from the grid spacing with majors on every fifth line", () => {
