@@ -430,8 +430,10 @@ export const questionService = {
 
     const data = await this.listQuestions(filter);
     const answered = Array.isArray(criteria?.answeredOnlyIds) ? new Set(criteria.answeredOnlyIds) : null;
+    const only = Array.isArray(criteria?.onlyQuestionIds) ? new Set(criteria.onlyQuestionIds) : null;
     let visible = data.filter((question) => (question.teacherId === teacher.id || question.isShared)
-      && (!answered || answered.has(question.id)));
+      && (!answered || answered.has(question.id))
+      && (!only || only.has(question.id)));
     const directory = criteria?.directory;
     const kinds: QuestionDirectoryKind[] = ["chapter", "knowledge", "method"];
     const kind = directory && kinds.includes(directory.kind) ? directory.kind : undefined;
