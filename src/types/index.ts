@@ -2442,6 +2442,12 @@ export interface QuestionPageCriteria {
     preferFewer: boolean;
   };
   answeredOnlyIds?: string[];
+  /**
+   * 白名单：仅保留这些题目（空数组表示没有任何符合条件的题目）。
+   * “兄弟班级做过的题”（#1768）= 所选班级没做过、但同校同年级其它班级做过的题，
+   * 由前端算好后传入；与 `answeredOnlyIds` 同时给出时取交集。
+   */
+  onlyQuestionIds?: string[];
   trainingStatus?: "trained" | "untrained";
   mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
   weakness?: [string, number][];
