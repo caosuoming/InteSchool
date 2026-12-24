@@ -40,6 +40,8 @@ interface LessonSlideCanvasProps {
   textColor?: string;
   textBackgroundColor?: string;
   textFontSizeScale?: number;
+  /** 页面左侧已挂载数学实验工具栏，嵌入的画布不再自带悬浮控制条。 */
+  mathLabPageDock?: boolean;
 }
 
 type Interaction = {
@@ -239,6 +241,7 @@ export function LessonSlideCanvas({
   textColor,
   textBackgroundColor,
   textFontSizeScale = 1,
+  mathLabPageDock = false,
 }: LessonSlideCanvasProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<Interaction | null>(null);
@@ -490,6 +493,7 @@ export function LessonSlideCanvas({
                 content={element.content}
                 title={element.title}
                 className="h-full w-full"
+                dockMode={mathLabPageDock}
               />
             ) : (
               editable && allowTextEditing ? (

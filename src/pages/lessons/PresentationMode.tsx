@@ -42,6 +42,7 @@ import {
   getLessonElementAnimationOrder,
   hasLessonElementAnimation,
 } from "@/lib/lesson-animation";
+import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
 import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
 import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
@@ -79,6 +80,8 @@ interface PresentationModeProps {
   relatedQuestionsById: Record<string, Question>;
   preferenceOwnerId?: string;
   allowBlankPageCreation?: boolean;
+  /** 课件学科；数学课件才会在工具栏下方折叠常见数学模型。 */
+  coursewareSubject?: string;
   onExit: () => void;
 }
 
@@ -1064,6 +1067,7 @@ export function PresentationMode({
   relatedQuestionsById,
   preferenceOwnerId,
   allowBlankPageCreation = false,
+  coursewareSubject,
   onExit,
 }: PresentationModeProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1342,6 +1346,8 @@ export function PresentationMode({
   );
   const questionRevealElements = visibleSlideElements.filter(isQuestionRevealElement);
   const regularVisibleSlideElements = visibleSlideElements.filter((element) => !isQuestionRevealElement(element));
+  const hasMathLabElement = regularVisibleSlideElements.some((element) => element.kind === "mathLab");
+  const mathCourseware = (coursewareSubject || "").trim() === "数学";
 
   const questionContentControls = currentSlide?.questionSnapshot
     ? [
@@ -2843,6 +2849,7 @@ export function PresentationMode({
                     ? currentAnimationSteps[currentAnimationProgress - 1]
                     : 0}
                   allowTextEditing={false}
+                  mathLabPageDock
                   allowVerticalElementOverflow
                   enableScheduledMediaPlayback
                   selectedElementId={selectedElementId}
@@ -2896,6 +2903,10 @@ export function PresentationMode({
         )}
 
         {linkedBoardIndex === null && renderMainWriting("z-10")}
+
+        {hasMathLabElement && (
+          <MathLabEmbedDock showModels={mathCourseware} />
+        )}
 
         {renderSideRail("left")}
         {renderSideRail("right")}

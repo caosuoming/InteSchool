@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Grid2x2, LocateFixed, Minus, Plus, Rotate3d } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -59,6 +59,10 @@ interface Canvas3DProps {
   readOnly?: boolean;
   /** 嵌入课件等容器内铺满尺寸，不再限制最小高度。 */
   fill?: boolean;
+  /** 嵌入课件时隐藏画布自带的悬浮控制条，由页面左侧工具栏统一提供。 */
+  hideControls?: boolean;
+  /** 隐藏左下角的操作说明注释。 */
+  hideHint?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onPointPicked: (payload: Canvas3DClickPayload) => void;
   onFaceComplete: (pointIds: string[]) => void;
@@ -477,7 +481,14 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   }
 }
 
-export function GeoCanvas3D({
+/** 页面工具栏通过该句柄控制三维视图，工具按钮尺寸不受画布缩放影响。 */
+export interface GeoCanvas3DHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+}
+
+export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function GeoCanvas3D({
   document,
   tool,
   pendingIds,
@@ -487,12 +498,14 @@ export function GeoCanvas3D({
   fullscreen = false,
   readOnly = false,
   fill = false,
+  hideControls = false,
+  hideHint = false,
   onShowGridChange,
   onPointPicked,
   onFaceComplete,
   onSelectObject,
   onPointDrag,
-}: Canvas3DProps) {
+}: Canvas3DProps, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -693,6 +706,12 @@ export function GeoCanvas3D({
 
   const canCompleteFace = tool === "face" && pendingIds.length >= 3;
 
+  useImperativeHandle(ref, () => ({
+    zoomIn: () => setCamera((current) => zoomCamera(current, 1.15)),
+    zoomOut: () => setCamera((current) => zoomCamera(current, 1 / 1.15)),
+    resetView: () => setCamera(DEFAULT_CAMERA),
+  }), []);
+
   return (
     <div
       ref={containerRef}
@@ -718,7 +737,7 @@ export function GeoCanvas3D({
         onPointerCancel={handlePointerUp}
         onPointerLeave={() => setDraftPoint(null)}
       />
-      {!readOnly && (
+      {!readOnly && !hideControls && (
       <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-ink-100 bg-paper/95 p-1 shadow-card backdrop-blur">
         <button
           type="button"
@@ -771,7 +790,7 @@ export function GeoCanvas3D({
         </button>
       </div>
       )}
-      {canCompleteFace && !readOnly && (
+      {canCompleteFace && !readOnly && !hideControls && (
         <div className="absolute right-3 top-3">
           <button
             type="button"
@@ -782,11 +801,11 @@ export function GeoCanvas3D({
           </button>
         </div>
       )}
-      {!readOnly && (
+      {!readOnly && !hideHint && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
         拖动空白处旋转视角 · Shift 拖动平移 · 滚轮缩放 · 拖动顶点改变立体形状
       </div>
       )}
     </div>
   );
-}
+});

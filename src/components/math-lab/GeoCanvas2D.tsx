@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Grid2x2, LocateFixed, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -54,6 +54,10 @@ interface GeoCanvas2DProps {
   readOnly?: boolean;
   /** 嵌入课件等容器内铺满尺寸，不再限制最小高度。 */
   fill?: boolean;
+  /** 嵌入课件时隐藏画布自带的悬浮控制条，由页面左侧工具栏统一提供。 */
+  hideControls?: boolean;
+  /** 隐藏左下角的操作说明注释。 */
+  hideHint?: boolean;
   onShowGridChange: (visible: boolean) => void;
   onToolClick: (payload: GeoCanvas2DClickPayload) => void;
   onSelectObject: (id: string | null) => void;
@@ -491,7 +495,14 @@ function drawPendingDraft(
   }
 }
 
-export function GeoCanvas2D({
+/** 页面工具栏通过该句柄控制画布视图，工具按钮尺寸不受画布缩放影响。 */
+export interface GeoCanvas2DHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+}
+
+export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(function GeoCanvas2D({
   document,
   tool,
   pendingIds,
@@ -501,13 +512,15 @@ export function GeoCanvas2D({
   fullscreen = false,
   readOnly = false,
   fill = false,
+  hideControls = false,
+  hideHint = false,
   onShowGridChange,
   onToolClick,
   onSelectObject,
   onPointDragStart,
   onPointDrag,
   onPointDragEnd,
-}: GeoCanvas2DProps) {
+}: GeoCanvas2DProps, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -759,6 +772,12 @@ export function GeoCanvas2D({
     });
   }, [viewport.height, viewport.width]);
 
+  useImperativeHandle(ref, () => ({
+    zoomIn: () => zoomBy(1.2),
+    zoomOut: () => zoomBy(1 / 1.2),
+    resetView,
+  }), [resetView, zoomBy]);
+
   const cursorClass = tool === "move" ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair";
   const gridLabel = showGrid ? "隐藏网格" : "显示网格";
 
@@ -792,7 +811,7 @@ export function GeoCanvas2D({
           if (!dragRef.current) setDraft({ from: null, to: null });
         }}
       />
-      {!readOnly && (
+      {!readOnly && !hideControls && (
       <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-ink-100 bg-paper/95 p-1 shadow-card backdrop-blur">
         <button
           type="button"
@@ -836,14 +855,14 @@ export function GeoCanvas2D({
         </button>
       </div>
       )}
-      {!readOnly && (
+      {!readOnly && !hideHint && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
         平移：拖动画布 · 缩放：滚轮 · 拖动自由点可实时更新依赖对象
       </div>
       )}
     </div>
   );
-}
+});
 
 export function geometryExpressionHint(document: GeoDocument): { id: string; label: string; description: string }[] {
   return document.objects.map((object) => {
