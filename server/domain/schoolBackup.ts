@@ -14,6 +14,7 @@ import { appendCopySuffix, delay, genId, maybeThrowError } from "../domain-share
 import { assertResourceCapacity } from "./quota.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
 import { linkSameQuestions } from "./sameQuestion.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { questionContentSimilarity, HIGH_SIMILARITY_THRESHOLD } from "../../src/lib/question-similarity.js";
 import {
   getSchoolResourceChapterTree,
@@ -449,8 +450,7 @@ export const schoolBackupService = {
       | "backupReason"
     > | null = null;
     if (resourceType === "examPaper") {
-      const p = db.read("examPapers").find((x) => x.id === resourceId) as
-        ExamPaper | undefined;
+      const p = activeRecords<ExamPaper>("examPapers").find((x) => x.id === resourceId);
       if (p) {
         snapshot = {
           title: p.title,
@@ -470,8 +470,7 @@ export const schoolBackupService = {
         };
       }
     } else if (resourceType === "lecture") {
-      const l = db.read("lectures").find((x) => x.id === resourceId) as
-        Lecture | undefined;
+      const l = activeRecords<Lecture>("lectures").find((x) => x.id === resourceId);
       if (l) {
         snapshot = {
           title: l.title,
@@ -489,8 +488,7 @@ export const schoolBackupService = {
         };
       }
     } else if (resourceType === "courseware") {
-      const c = db.read("coursewares").find((x) => x.id === resourceId) as
-        Courseware | undefined;
+      const c = activeRecords<Courseware>("coursewares").find((x) => x.id === resourceId);
       if (c) {
         snapshot = {
           title: c.title,
@@ -508,8 +506,7 @@ export const schoolBackupService = {
         };
       }
     } else if (resourceType === "material") {
-      const m = db.read("materials").find((x) => x.id === resourceId) as
-        Material | undefined;
+      const m = activeRecords<Material>("materials").find((x) => x.id === resourceId);
       if (m) {
         snapshot = {
           title: m.title,
@@ -713,9 +710,9 @@ export const schoolBackupService = {
         break;
       }
       case "examPaper": {
-        const source = db.read("examPapers").find(
+        const source = activeRecords<ExamPaper>("examPapers").find(
           (p) => p.id === backup.sourceResourceId,
-        ) as ExamPaper | undefined;
+        );
         const snapshot = source
           ? null
           : parseSnapshot<Partial<ExamPaper>>(backup);
@@ -757,9 +754,9 @@ export const schoolBackupService = {
         break;
       }
       case "lecture": {
-        const source = db.read("lectures").find(
+        const source = activeRecords<Lecture>("lectures").find(
           (l) => l.id === backup.sourceResourceId,
-        ) as Lecture | undefined;
+        );
         const snapshot = source
           ? null
           : parseSnapshot<Partial<Lecture>>(backup);
@@ -803,9 +800,9 @@ export const schoolBackupService = {
         break;
       }
       case "courseware": {
-        const original = (db.read("coursewares").find(
+        const original = activeRecords<Courseware>("coursewares").find(
           (c) => c.id === backup.sourceResourceId,
-        ) as Courseware | undefined) || parseSnapshot<Courseware>(backup);
+        ) || parseSnapshot<Courseware>(backup);
         if (!original) throw new Error("无法还原课件，源资源已删除");
         newResourceId = genId("cw");
         const copy: Courseware = {
@@ -828,9 +825,9 @@ export const schoolBackupService = {
         break;
       }
       case "material": {
-        const original = (db.read("materials").find(
+        const original = activeRecords<Material>("materials").find(
           (m) => m.id === backup.sourceResourceId,
-        ) as Material | undefined) || parseSnapshot<Material>(backup);
+        ) || parseSnapshot<Material>(backup);
         if (!original) throw new Error("无法还原素材，源资源已删除");
         newResourceId = genId("mat");
         const copy: Material = {

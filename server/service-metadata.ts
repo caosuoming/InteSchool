@@ -893,6 +893,17 @@ export const serviceParameters = {
     "deleteCourseware": [
       "id"
     ],
+    "listCoursewareRecycleBin": [
+      "teacher"
+    ],
+    "restoreCourseware": [
+      "id",
+      "teacher"
+    ],
+    "purgeCourseware": [
+      "id",
+      "teacher"
+    ],
     "duplicateCourseware": [
       "sourceId",
       "newTitle"
@@ -922,6 +933,17 @@ export const serviceParameters = {
     ],
     "deletePaper": [
       "id"
+    ],
+    "listPaperRecycleBin": [
+      "teacher"
+    ],
+    "restorePaper": [
+      "id",
+      "teacher"
+    ],
+    "purgePaper": [
+      "id",
+      "teacher"
     ],
     "duplicatePaper": [
       "sourceId",
@@ -1131,6 +1153,17 @@ export const serviceParameters = {
     "deleteLecture": [
       "id"
     ],
+    "listLectureRecycleBin": [
+      "teacher"
+    ],
+    "restoreLecture": [
+      "id",
+      "teacher"
+    ],
+    "purgeLecture": [
+      "id",
+      "teacher"
+    ],
     "duplicateLecture": [
       "sourceId",
       "newTitle"
@@ -1254,6 +1287,17 @@ export const serviceParameters = {
     ],
     "deleteMaterial": [
       "id"
+    ],
+    "listMaterialRecycleBin": [
+      "teacher"
+    ],
+    "restoreMaterial": [
+      "id",
+      "teacher"
+    ],
+    "purgeMaterial": [
+      "id",
+      "teacher"
     ],
     "checkKnowledgeBlockDuplicate": [
       "title",

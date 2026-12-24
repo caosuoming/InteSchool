@@ -1897,6 +1897,8 @@ export interface ExamPaper {
   answerSheetRevisionId?: string;
   /** 题卡库封面，不改变答题卡版式。 */
   answerSheetCoverUrl?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */
@@ -1973,6 +1975,8 @@ export interface Courseware {
   platformSourceDonationIds?: string[];
   /** 从校本资源另存时记录备份来源，用于阻止重复创建副本。 */
   schoolSourceBackupIds?: string[];
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -2009,6 +2013,8 @@ export interface Material {
   tags: string[];
   /** 查重哈希：用于知识块查重 */
   duplicateHash?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 源资源ID（从哪个试卷/讲义拆解而来） */
   sourceResourceId?: string;
   /** 从平台资源创建副本时记录来源；此类副本不可再次捐赠。 */
@@ -2587,6 +2593,8 @@ export interface Lecture {
   answerSheetRevisionId?: string;
   /** 题卡库封面，不改变答题卡版式。 */
   answerSheetCoverUrl?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */

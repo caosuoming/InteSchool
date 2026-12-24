@@ -1,5 +1,6 @@
 import type { AnswerRecord, AnswerScore, LessonCourseware, Lecture, PersonalClass, Question, SchoolClass, Student } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { genId } from "../domain-shared.js";
 
 export interface ClassroomQuestionProgressInput {
@@ -54,7 +55,7 @@ export function recordClassroomQuestionProgress(input: ClassroomQuestionProgress
   let documentId = courseware.id;
   let isSourceLectureQuestion = false;
   if (courseware.sourceType === "lecture" && courseware.sourceId) {
-    const lecture = (db.read("lectures") as Lecture[]).find((item) => (
+    const lecture = activeRecords<Lecture>("lectures").find((item) => (
       item.id === courseware.sourceId && item.schoolId === schoolId
     ));
     if (!lecture) throw new Error("来源讲义不存在");

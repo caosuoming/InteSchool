@@ -97,8 +97,21 @@ export const lectureService = {
     return rpcCall("lecture", "updateLecture", [id, patch]) as any;
   },
 
+  /** 软删除：讲义进入回收站。 */
   async deleteLecture(id: string): Promise<void> {
     return rpcCall("lecture", "deleteLecture", [id]) as any;
+  },
+
+  async listLectureRecycleBin(): Promise<Lecture[]> {
+    return rpcCall("lecture", "listLectureRecycleBin", []) as any;
+  },
+
+  async restoreLecture(id: string): Promise<Lecture> {
+    return rpcCall("lecture", "restoreLecture", [id]) as any;
+  },
+
+  async purgeLecture(id: string): Promise<void> {
+    return rpcCall("lecture", "purgeLecture", [id]) as any;
   },
 
   async duplicateLecture(sourceId: string, newTitle?: string): Promise<Lecture> {

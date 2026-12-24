@@ -25,6 +25,7 @@ import { resourceSubject, selectedSubject } from "../lib/resource-subject.js";
 import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 import { assertResourceCapacity } from "./quota.js";
 import { linkSameQuestions } from "./sameQuestion.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import {
   HIGH_SIMILARITY_THRESHOLD,
   questionContentSimilarity,
@@ -72,8 +73,9 @@ function collectLectureQuestionIds(sections: readonly LectureSection[]): string[
 const usageCountsCache = new WeakMap<Lecture[], WeakMap<ExamPaper[], Map<string, number>>>();
 
 function currentQuestionUsageCounts(): Map<string, number> {
-  const lectures = (db.read("lectures") || []) as Lecture[];
-  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  // 回收站中的文档不再计入题目使用次数。
+  const lectures = activeRecords<Lecture>("lectures");
+  const papers = activeRecords<ExamPaper>("examPapers");
   const immutable = Object.isFrozen(lectures) && Object.isFrozen(papers);
   const cached = immutable ? usageCountsCache.get(lectures)?.get(papers) : undefined;
   if (cached) return cached;

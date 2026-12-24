@@ -37,8 +37,21 @@ export const coursewareService = {
     return rpcCall("courseware", "updateCourseware", [id, patch]) as any;
   },
 
+  /** 软删除：课件进入回收站。 */
   async deleteCourseware(id: string): Promise<void> {
     return rpcCall("courseware", "deleteCourseware", [id]) as any;
+  },
+
+  async listCoursewareRecycleBin(): Promise<Courseware[]> {
+    return rpcCall("courseware", "listCoursewareRecycleBin", []) as any;
+  },
+
+  async restoreCourseware(id: string): Promise<Courseware> {
+    return rpcCall("courseware", "restoreCourseware", [id]) as any;
+  },
+
+  async purgeCourseware(id: string): Promise<void> {
+    return rpcCall("courseware", "purgeCourseware", [id]) as any;
   },
 
   async duplicateCourseware(sourceId: string, newTitle?: string): Promise<Courseware> {

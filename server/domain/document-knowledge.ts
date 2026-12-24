@@ -1,5 +1,6 @@
 import type { ExamPaper, Lecture, LectureSection } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 function collectLectureQuestionIds(sections: LectureSection[] | null | undefined): string[] {
   const ids: string[] = [];
@@ -28,7 +29,7 @@ export function examPaperKnowledgePointIds(paper: ExamPaper): string[] {
     .filter((id): id is string => Boolean(id));
 
   if (questionIds.length === 0 && !paper.isExtractCopy) {
-    const extractCopy = db.read("examPapers").find(
+    const extractCopy = activeRecords<ExamPaper>("examPapers").find(
       (candidate) => candidate.isExtractCopy && candidate.sourceResourceId === paper.id,
     );
     if (extractCopy) {
@@ -45,7 +46,7 @@ export function lectureKnowledgePointIds(lecture: Lecture): string[] {
   let questionIds = collectLectureQuestionIds(lecture.sections);
 
   if (questionIds.length === 0 && !lecture.isExtractCopy) {
-    const extractCopy = db.read("lectures").find(
+    const extractCopy = activeRecords<Lecture>("lectures").find(
       (candidate) => candidate.isExtractCopy && candidate.sourceResourceId === lecture.id,
     );
     if (extractCopy) questionIds = collectLectureQuestionIds(extractCopy.sections);

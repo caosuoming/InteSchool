@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "../runtime-db.js";
 import { withUsagePublishedAnswerSheet } from "./document-resource-lock.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import type { TeacherRecord } from "../types.js";
 import type { ExamPaper, Lecture } from "../../src/types/index.js";
 import type { ThirdPartyCard, CardRegion, CardRegionType } from "../../src/types/scanner.js";
@@ -71,11 +72,11 @@ export const scannerService = {
         return found ? [{ id, name: `${found.grade} · ${found.name}` }] : [];
       }),
     });
-    const papers = (db.read("examPapers") as ExamPaper[])
+    const papers = activeRecords<ExamPaper>("examPapers")
       .map(withUsagePublishedAnswerSheet)
       .filter((item) => item.schoolId === schoolId && item.hasAnswerSheet && item.answerSheetPublishedAt)
       .map((item) => mapItem(item, "paper"));
-    const lectures = (db.read("lectures") as Lecture[])
+    const lectures = activeRecords<Lecture>("lectures")
       .map(withUsagePublishedAnswerSheet)
       .filter((item) => item.schoolId === schoolId && item.hasAnswerSheet && item.answerSheetPublishedAt)
       .map((item) => mapItem(item, "lecture"));
@@ -98,7 +99,7 @@ export const scannerService = {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("更新数据不正确");
     const fileName = patch.fileName === undefined ? card.fileName : validateName(patch.fileName);
     const paperId = patch.paperId === undefined ? card.paperId : patch.paperId || undefined;
-    if (paperId !== undefined && (typeof paperId !== "string" || !((db.read("examPapers") || []) as ExamPaper[]).some((paper) =>
+    if (paperId !== undefined && (typeof paperId !== "string" || !activeRecords<ExamPaper>("examPapers").some((paper) =>
       paper.id === paperId && paper.schoolId === schoolId && paper.teacherId === teacher.id))) {
       throw new Error("所选试卷不存在或无权关联");
     }
