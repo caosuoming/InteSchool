@@ -35,6 +35,11 @@ function normalizeQuestionField(value: string | undefined, missingMarkers: strin
   return normalized && !missingMarkers.includes(normalized) ? normalized : OMITTED_CONTENT;
 }
 
+/** 参考译文是可选字段：没有内容时不写入，历史题目保持无此字段。 */
+function normalizeOptionalField(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 function mergeTextField(
   existingValue: string | undefined,
   incomingValue: string | undefined,
@@ -180,6 +185,9 @@ export const extractService = {
             answer: mergeTextField(target.answer, item.answer, fields.answer, "答案2"),
             analysis: mergeTextField(target.analysis, item.analysis, fields.analysis, "解析2"),
             summary: mergeTextField(target.summary, item.summary, fields.summary, "总结2"),
+            // 参考译文只属于语文文言文题：库中题没有时才采用上传题的内容。
+            referenceTranslation: target.referenceTranslation?.trim()
+              || normalizeOptionalField(item.referenceTranslation),
             categories: [...new Set([...questionCategories(target), ...(item.categories || [])])],
             listeningAudios: [...new Map([
               ...(target.listeningAudios || []),
@@ -222,6 +230,7 @@ export const extractService = {
           answer,
           analysis,
           summary,
+          referenceTranslation: normalizeOptionalField(item.referenceTranslation),
           chapterIds: [],
           knowledgePointIds: [],
           grade,

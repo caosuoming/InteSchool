@@ -10,6 +10,23 @@ import {
   parseDocumentTable,
 } from "@/lib/document-table";
 import { defaultProjectTypeKeywords } from "@/lib/document-project-heading-keywords";
+import {
+  CHINESE_SUBTYPE_VALUES,
+  chineseDetailCategory,
+  chineseReferenceTranslationLabelSource,
+  chineseReferenceTranslationStartPattern,
+  chineseSectionType,
+  chineseSubQuestionCount,
+  isChineseNoticeHeading,
+  isChineseNoticeItem,
+  isChineseHeaderMarker,
+  isChineseReadingType,
+  isChineseSectionHeading,
+  isChineseSubsectionTitle,
+  isChineseSubject,
+  looksLikeChinesePaperTitle,
+  startsChineseBody,
+} from "@/lib/chinese-paper-layout";
 
 export type DocumentBlockType =
   | "documentTitle"
@@ -33,6 +50,8 @@ export interface DocumentBlock {
   answer?: string;
   analysis?: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）。历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   difficulty?: number;
   knowledgeTitle?: string;
   inlineAnswers?: string[];
@@ -75,6 +94,7 @@ interface TrailingSolution {
   answer?: string;
   analysis?: string;
   summary?: string;
+  referenceTranslation?: string;
 }
 
 type TrailingSolutionHeadingKind = "answer" | "answerAnalysis";
@@ -379,6 +399,16 @@ function isChemistryComprehensiveHeading(text: string, config: DocumentParseConf
     && !/(?:非?选择题|填空题|解答题|计算题|证明题|综合题|判断题)/.test(heading);
 }
 
+/**
+ * 语文试卷的大题标题（issue #1773）。语文大题只有“一、阅读”“二、语言文字运用”
+ * 这类固定写法，不在通用标题枚举里，且不应拆成多个大题。
+ */
+function isChineseHeading(text: string, config: DocumentParseConfig): boolean {
+  if (!isChineseSubject(config.subject)) return false;
+  const heading = normalizeStructuralText(text).trim();
+  return isChineseSectionHeading(heading);
+}
+
 function isHeading(text: string, config: DocumentParseConfig): boolean {
   const normalized = normalizeStructuralText(text);
   const configured = [...new Set(config.headingKeywords.map((keyword) => keyword.trim()).filter(Boolean))]
@@ -459,6 +489,9 @@ function isProjectHeading(text: string, config: DocumentParseConfig): boolean {
     [numberedSubQuestionAnalysisMarkerSource],
   );
   if (structuredFieldPattern?.test(text) || numberedSubQuestionAnalysisPattern?.test(text)) return false;
+  // 【参考译文】是语文文言文题的字段，不能当成项目标题。
+  if (isChineseSubject(config.subject)
+    && chineseReferenceTranslationStartPattern.test(normalizeStructuralText(text).trim())) return false;
   if (config.subject?.trim() === "地理" && geographySummaryStartPattern.test(text)) return false;
 
   const normalized = normalizeStructuralText(text).trim()
@@ -584,7 +617,7 @@ function stripPrefix(text: string, pattern: RegExp | null): string {
   return pattern ? text.replace(pattern, "").trim() : text.trim();
 }
 
-type QuestionField = "content" | "answer" | "analysis" | "summary";
+type QuestionField = "content" | "answer" | "analysis" | "summary" | "referenceTranslation";
 
 interface QuestionFieldMarker {
   field: Exclude<QuestionField, "content">;
@@ -1511,6 +1544,8 @@ function parseTrailingSolutions(
     ["analysis", fieldSearchPattern(analysisKeywords)],
     ["summary", config.subject?.trim() === "地理" ? fieldSearchPattern([], [geographySummaryLabelSource]) : null, { preserveMarker: true }],
     ["summary", fieldSearchPattern(categorizedKeywords.summaryKeywords)],
+    ["referenceTranslation", isChineseSubject(config.subject)
+      ? fieldSearchPattern([], [chineseReferenceTranslationLabelSource]) : null],
   ];
   const anchoredPatterns = [
     keywordPattern(config.answerKeywords),
@@ -1522,7 +1557,9 @@ function parseTrailingSolutions(
   let currentField: Exclude<QuestionField, "content"> | undefined;
 
   const submitCurrent = () => {
-    if (current && (current.answer || current.analysis || current.summary)) solutions.push(current);
+    if (current && (current.answer || current.analysis || current.summary || current.referenceTranslation)) {
+      solutions.push(current);
+    }
     current = undefined;
     currentField = undefined;
   };
@@ -1689,6 +1726,7 @@ function mergeTrailingSolutions(
     appendQuestionField(target, "answer", solution.answer || "");
     appendQuestionField(target, "analysis", solution.analysis || "");
     appendQuestionField(target, "summary", solution.summary || "");
+    appendQuestionField(target, "referenceTranslation", solution.referenceTranslation || "");
     target.questionType = inferQuestionType(target, target.questionType, config);
     used.add(target);
     merged += 1;
@@ -1878,6 +1916,10 @@ function parseDocumentBlocksCore(content: string, config: DocumentParseConfig): 
     categorizedKeywords.summaryKeywords,
     config.subject?.trim() === "地理" ? [geographySummaryLabelSource] : [],
   );
+  // 语文文言文题除答案、解析、总结外还有“参考译文”字段（issue #1773）。
+  const referenceTranslationPattern = isChineseSubject(config.subject)
+    ? keywordPattern([], [chineseReferenceTranslationLabelSource])
+    : null;
   let currentBlock: Partial<DocumentBlock> = {};
   let currentQuestionField: QuestionField = "content";
   let sectionQuestionType: QuestionType | undefined;
@@ -2003,13 +2045,21 @@ function parseDocumentBlocksCore(content: string, config: DocumentParseConfig): 
       && currentBlock.type === "question"
       && currentQuestionField === "content"
       && /(?:图|图形|图像|图示|如下|如图|下图|如下图|示意图)\s*[：:.。]?$/.test(currentBlock.content?.trim() || "");
+    const chineseSection = isChineseHeading(line, config);
+    const chineseSubsection = isChineseSubject(config.subject) && isChineseSubsectionTitle(line);
     if (isHeading(line, config) || isChemistryComprehensiveHeading(line, config)
+      || chineseSection
+      || chineseSubsection
       || (!isExpectedQuestionImage && isProjectHeading(line, config))) {
       submitCurrent();
       inChemistryComprehensiveSection = isChemistryComprehensiveHeading(line, config);
       independentSubQuestionNextIndex = undefined;
       independentSubQuestionStyle = undefined;
-      sectionQuestionType = detectSectionQuestionType(line);
+      sectionQuestionType = chineseSection
+        ? chineseSectionType(line) || sectionQuestionType
+        : chineseSubsection
+          ? chineseSectionType(line) || sectionQuestionType
+          : detectSectionQuestionType(line);
       blocks.push({
         id: createBlockId(),
         type: "groupTitle",
@@ -2162,6 +2212,11 @@ function parseDocumentBlocksCore(content: string, config: DocumentParseConfig): 
         appendQuestionField(currentBlock, currentQuestionField, originalLine);
         continue;
       }
+    }
+    if (currentBlock.type === "question" && referenceTranslationPattern?.test(line)) {
+      appendQuestionField(currentBlock, "referenceTranslation", stripPrefix(line, referenceTranslationPattern));
+      currentQuestionField = "referenceTranslation";
+      continue;
     }
     if (currentBlock.type === "question" && answerPattern?.test(line)) {
       if (config.subject?.trim() === "化学") {
@@ -2923,6 +2978,195 @@ function findRestartedGeographyAnswerIndex(lines: string[], config: DocumentPars
   return undefined;
 }
 
+function refineChineseBlocks(
+  blocks: DocumentBlock[],
+  source: string,
+  config: DocumentParseConfig,
+): DocumentBlock[] {
+  if (!isChineseSubject(config.subject)) return blocks;
+
+  // 阅读题以“（一）”“（二）”为界，把同一小节的阅读材料与小题合并成一道题。
+  const grouped = groupChineseReadingQuestions(blocks, config);
+
+  // 试卷头信息按原文行聚合为文档信息块；只能出现在正文之前。
+  const withHeader = aggregateChineseHeaderBlocks(grouped, source);
+
+  let sectionType: QuestionType | undefined;
+  withHeader.forEach((block, index) => {
+    block.order = index;
+    if (block.type === "groupTitle") {
+      sectionType = chineseSectionType(block.content);
+      return;
+    }
+    if (block.type !== "question") return;
+
+    // 题目或大题标题已经写明语文题型时以标题为准。
+    const declared = chineseSectionType(block.content)
+      || (isChineseReadingType(block.questionType) ? block.questionType : undefined)
+      || (sectionType?.startsWith("chinese") ? sectionType : undefined);
+    if (declared) {
+      block.questionType = declared;
+    } else if (block.referenceTranslation?.trim()) {
+      // 只有未指明题型时，才依据“参考译文”判定为文言文阅读。
+      block.questionType = "chineseClassicalReading";
+    }
+
+    const detail = chineseDetailCategory(
+      block.questionType,
+      chineseSubQuestionCount(block.content),
+    );
+    if (detail) {
+      block.categories = [...new Set([
+        ...(block.categories || []).filter((category) => !CHINESE_SUBTYPE_VALUES.includes(category)),
+        detail,
+      ])];
+    }
+  });
+  return withHeader;
+}
+
+/**
+ * 语文试卷头信息：从原文行中取出“本试卷共22题”“注意事项”及其条目，
+ * 聚合成一个文档信息块；正文中的题目不受影响。
+ * 只有出现在正文之前、且前面仅有试卷标题时才聚合，避免误伤正文里的提示。
+ */
+function aggregateChineseHeaderBlocks(blocks: DocumentBlock[], source: string): DocumentBlock[] {
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const headerLines: string[] = [];
+  let index = 0;
+  let noticeNumber = 0;
+  let seenMarker = false;
+
+  // 允许标题行出现在头信息之前；遇到正文立即停止。
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    if (!line) { index += 1; continue; }
+    if (isChineseHeaderMarker(line) || isChineseNoticeHeading(line)) { seenMarker = true; break; }
+    if (startsChineseBody(line) || !looksLikeChinesePaperTitle(line)) break;
+    index += 1;
+  }
+
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    index += 1;
+    if (!line) continue;
+    if (startsChineseBody(line)) break;
+    if (isChineseNoticeHeading(line)) {
+      headerLines.push(line);
+      noticeNumber = 0;
+      continue;
+    }
+    if (isChineseNoticeItem(line, noticeNumber + 1)) {
+      headerLines.push(line);
+      noticeNumber += 1;
+      continue;
+    }
+    if (isChineseHeaderMarker(line)) {
+      headerLines.push(line);
+      continue;
+    }
+    break;
+  }
+  if (!seenMarker || headerLines.length < 2) return blocks;
+
+  const firstStructured = blocks.findIndex((block) =>
+    block.type === "groupTitle" || block.type === "question");
+  if (firstStructured < 0) return blocks;
+
+  const remaining = blocks
+    .map((block) => ({ ...block, content: stripChineseHeaderLines(block.content, headerLines) }))
+    .filter((block) => block.content.trim() || block.type === "question");
+  const next = [...remaining];
+  const info: DocumentBlock = {
+    id: createBlockId(),
+    type: "documentInfo",
+    content: headerLines.join("\n"),
+    order: 0,
+    status: "new",
+  };
+  const titleIndex = next.findIndex((block) => block.type === "documentTitle");
+  next.splice(titleIndex >= 0 ? titleIndex + 1 : 0, 0, info);
+  next.forEach((block, position) => { block.order = position; });
+  return next;
+}
+
+function stripChineseHeaderLines(content: string, headerLines: string[]): string {
+  const header = new Set(headerLines);
+  const kept = content
+    .split("\n")
+    .filter((line) => !header.has(line.trim()))
+    .join("\n")
+    .trim();
+  return kept;
+}
+
+/**
+ * 阅读大题分组：以“（一）”“（二）”为界，把小节内的阅读材料、题干与
+ * “1.”“2.”小题合并成一道题（与地理共享材料分组的做法一致）。
+ */
+function groupChineseReadingQuestions(
+  blocks: DocumentBlock[],
+  config: DocumentParseConfig,
+): DocumentBlock[] {
+  const result = [...blocks];
+  let searchFrom = 0;
+  while (searchFrom < result.length) {
+    const headingIndex = result.findIndex((block, position) => position >= searchFrom
+      && block.type === "groupTitle" && isChineseSubsectionTitle(block.content));
+    if (headingIndex < 0) break;
+
+    const sectionType = chineseSectionType(result[headingIndex].content);
+    let end = headingIndex + 1;
+    while (end < result.length && result[end].type !== "groupTitle") end += 1;
+    const members = result.slice(headingIndex, end);
+    const questions = members.filter((block) => block.type === "question");
+    if (questions.length === 0) {
+      searchFrom = headingIndex + 1;
+      continue;
+    }
+
+    const type = sectionType
+      || questions.map((question) => question.questionType).find((value) => isChineseReadingType(value))
+      || questions[0].questionType;
+    const content = members
+      .map((block) => block.content.trim())
+      .filter(Boolean)
+      .join("\n");
+    const field = (key: "answer" | "analysis" | "summary" | "referenceTranslation") => {
+      const entries = questions
+        .map((question, position) => {
+          const value = question[key]?.trim();
+          if (!value) return undefined;
+          return questions.length > 1 ? `（${position + 1}）${value}` : value;
+        })
+        .filter((value): value is string => Boolean(value));
+      return entries.length ? entries.join("\n") : undefined;
+    };
+    const merged: DocumentBlock = {
+      ...questions[0],
+      type: "question",
+      content,
+      questionType: type,
+      options: [],
+      answer: field("answer"),
+      analysis: field("analysis"),
+      summary: field("summary"),
+      referenceTranslation: field("referenceTranslation"),
+    };
+    result.splice(headingIndex, members.length, merged);
+    searchFrom = headingIndex + 1;
+  }
+  return result;
+}
+
+function refineSubjectBlocks(
+  blocks: DocumentBlock[],
+  source: string,
+  config: DocumentParseConfig,
+): DocumentBlock[] {
+  return refineChineseBlocks(refineGeographyBlocks(blocks, source, config), source, config);
+}
+
 function mergeChemistryComprehensiveSolutions(
   blocks: DocumentBlock[], solutions: TrailingSolution[], config: DocumentParseConfig,
 ): number {
@@ -3020,7 +3264,7 @@ export function parseDocumentBlocks(content: string, config: DocumentParseConfig
     const compositeMerged = mergeChemistryComprehensiveSolutions(blocks, solutions, config);
     const requiredMatches = kind === "answer" && config.subject?.trim() !== "地理"
       ? Math.min(2, questions.length) : 1;
-    if (Math.max(merged, compositeMerged) >= requiredMatches) return refineGeographyBlocks(normalizeFillBlankAreas(normalizeInlineDocumentAnswers(normalizeInterleavedMathSubquestions(blocks, config.subject)), config.subject), content, config);
+    if (Math.max(merged, compositeMerged) >= requiredMatches) return refineSubjectBlocks(normalizeFillBlankAreas(normalizeInlineDocumentAnswers(normalizeInterleavedMathSubquestions(blocks, config.subject)), config.subject), content, config);
   }
 
   // Some scans omit the answer-key heading. Only a numbering restart with
@@ -3030,13 +3274,13 @@ export function parseDocumentBlocks(content: string, config: DocumentParseConfig
     const solutions = parseTrailingSolutions(lines.slice(restartedAnswerIndex), config);
     const blocks = parseDocumentBlocksCore(lines.slice(0, restartedAnswerIndex).join("\n"), config);
     if (mergeTrailingSolutions(blocks, solutions, config, { allowPositionalFallback: false }) >= 2) {
-      return refineGeographyBlocks(
+      return refineSubjectBlocks(
         normalizeFillBlankAreas(normalizeInlineDocumentAnswers(normalizeInterleavedMathSubquestions(blocks, config.subject)), config.subject), content, config,
       );
     }
   }
 
-  const fallback = refineGeographyBlocks(normalizeFillBlankAreas(normalizeInlineDocumentAnswers(normalizeInterleavedMathSubquestions(parseDocumentBlocksCore(lines.join("\n"), config), config.subject)), config.subject), content, config);
+  const fallback = refineSubjectBlocks(normalizeFillBlankAreas(normalizeInlineDocumentAnswers(normalizeInterleavedMathSubquestions(parseDocumentBlocksCore(lines.join("\n"), config), config.subject)), config.subject), content, config);
   if (config.subject?.trim() !== "英语") return fallback;
   let sectionType: QuestionType | undefined;
   for (const block of fallback) {

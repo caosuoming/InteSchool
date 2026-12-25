@@ -22,8 +22,21 @@ export const ENGLISH_QUESTION_TYPE_OPTIONS: QuestionTypeOption[] = [
   { value: "englishLetter", label: "书信写作" },
 ];
 
+/** 语文试卷题型（issue #1773）。 */
+export const CHINESE_QUESTION_TYPE_OPTIONS: QuestionTypeOption[] = [
+  { value: "chineseModernReading", label: "现代文阅读" },
+  { value: "chineseClassicalReading", label: "文言文阅读" },
+  { value: "chinesePoetryReading", label: "古代诗歌阅读" },
+  { value: "chineseWholeBookReading", label: "整本书阅读" },
+  { value: "chineseDictation", label: "名篇名句默写" },
+  { value: "chineseLanguageUse", label: "语言文字运用" },
+  { value: "chineseComposition", label: "作文题" },
+];
+
 export function questionTypeOptionsForSubject(subject?: string, options?: QuestionTypeOption[]): QuestionTypeOption[] {
-  return subject?.trim() === "英语" ? ENGLISH_QUESTION_TYPE_OPTIONS : (options || DEFAULT_QUESTION_TYPE_OPTIONS);
+  if (subject?.trim() === "英语") return ENGLISH_QUESTION_TYPE_OPTIONS;
+  if (subject?.trim() === "语文") return CHINESE_QUESTION_TYPE_OPTIONS;
+  return (options || DEFAULT_QUESTION_TYPE_OPTIONS);
 }
 
 export function isChoiceQuestionType(type: QuestionType): boolean {
@@ -35,7 +48,8 @@ export const DEFAULT_QUESTION_TYPE_OPTIONS: QuestionTypeOption[] = DEFAULT_QUEST
 );
 
 const DEFAULT_QUESTION_TYPE_LABELS = new Map(
-  [...DEFAULT_QUESTION_TYPE_OPTIONS, ...ENGLISH_QUESTION_TYPE_OPTIONS].map((option) => [option.value, option.label] as const),
+  [...DEFAULT_QUESTION_TYPE_OPTIONS, ...ENGLISH_QUESTION_TYPE_OPTIONS, ...CHINESE_QUESTION_TYPE_OPTIONS]
+    .map((option) => [option.value, option.label] as const),
 );
 
 export function getDefaultQuestionTypeLabel(value: QuestionType): string {

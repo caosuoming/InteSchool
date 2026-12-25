@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { settingsService } from "@/services/settings";
 import type { QuestionType } from "@/types";
 import {
+  CHINESE_QUESTION_TYPE_OPTIONS,
   DEFAULT_QUESTION_TYPE_OPTIONS,
   ENGLISH_QUESTION_TYPE_OPTIONS,
   questionTypeOptionsForSubject,
@@ -80,6 +81,7 @@ export function useQuestionTypeOptions(schoolId?: string | null, subject?: strin
     const entries = [
       ...DEFAULT_QUESTION_TYPE_OPTIONS,
       ...ENGLISH_QUESTION_TYPE_OPTIONS,
+      ...CHINESE_QUESTION_TYPE_OPTIONS,
       ...options,
     ].map((option) => [option.value, option.label] as const);
     return new Map<QuestionType, string>(entries);
