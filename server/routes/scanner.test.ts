@@ -195,6 +195,53 @@ describe("scanned page persistence and permissions", () => {
   });
 
 
+  it("stores the scan kind of each entry and rejects an unknown kind", async () => {
+    const data = payload(png);
+    const upload = async (scanKind?: string) => built.app.inject({
+      method: "POST",
+      url: `/api/scanner/pages?${new URLSearchParams({
+        schoolId, sheetId, sheetType: "paper", qrPayload: qr, ...(scanKind ? { scanKind } : {}),
+      })}`,
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType },
+      payload: data.body,
+    });
+    const manual = await upload("manual");
+    expect(manual.statusCode).toBe(200);
+    expect(manual.json().scanKind).toBe("manual");
+    const correction = await upload("correction");
+    expect(correction.statusCode).toBe(200);
+    expect(correction.json().scanKind).toBe("correction");
+    // 缺省时按“未批扫描”处理，保证历史记录与网阅入口兼容。
+    const ungraded = await upload();
+    expect(ungraded.statusCode).toBe(200);
+    expect(ungraded.json().scanKind).toBe("ungraded");
+    const unknown = await upload("homework");
+    expect(unknown.statusCode).toBe(400);
+    const records = await built.app.inject({ method: "GET", url: `/api/scanner/pages?schoolId=${schoolId}`, headers: { cookie } });
+    const kinds = records.json().map((row: { id: string; scanKind?: string }) => [row.id, row.scanKind]);
+    expect(kinds).toEqual(expect.arrayContaining([
+      [manual.json().id, "manual"], [correction.json().id, "correction"], [ungraded.json().id, "ungraded"],
+    ]));
+  });
+
+  it("rejects scans of an answer sheet that belongs to another school", async () => {
+    await withSerializedState(built.store, (state) => {
+      (state.examPapers as Array<Record<string, unknown>>).push({
+        id: "foreign-sheet", schoolId: "sch-2", teacherId: "tch-3", title: "外校答题卡", grade: "高一",
+        schoolYear: "2026-2027", hasAnswerSheet: true, answerSheetPublishedAt: new Date().toISOString(),
+      });
+    });
+    const data = payload(png);
+    const response = await built.app.inject({
+      method: "POST",
+      url: `/api/scanner/pages?${new URLSearchParams({ schoolId, sheetId: "foreign-sheet", sheetType: "paper" })}`,
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType },
+      payload: data.body,
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error).toContain("该校答题卡不存在或已撤回发布");
+  });
+
   it("saves per-question review drafts with answer-key comparisons, version locks, and no gradebook side effects", async () => {
     const questions = [
       { id: "choice-1", type: "single", score: 5, answer: "B", options: ["A", "B", "C", "D", "E"] },

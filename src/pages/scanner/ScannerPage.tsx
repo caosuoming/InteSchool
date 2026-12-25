@@ -1,17 +1,19 @@
 import ScannerBatchPanel from "./ScannerBatchPanel";
+import ScannerTeacherAuth from "./ScannerTeacherAuth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Download, RefreshCw, ScanLine, School as SchoolIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useAuthStore } from "@/stores/auth";
-import { Select } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { Input, Select } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { readAnswerSheetQr } from "@/lib/scanner-qr";
 import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
 import { buildAnswerSheetQrPayload } from "@/lib/answer-sheet";
 import { openPage } from "@/lib/navigation";
 import { schoolService } from "@/services/school";
-import { SCANNER_DEVICE_KEY, SCANNER_SCHOOL_KEY, scannerService, type PublishedScannerSheet, type ScannerDevice } from "@/services/scanner";
+import { SCANNER_DEVICE_KEY, SCANNER_SCHOOL_KEY, scannerService, type PublishedScannerSheet, type ScannerDevice, type ScannerSchoolTeacher } from "@/services/scanner";
 import type { School, Student } from "@/types";
 import { scannerSheetStatistics } from "@/lib/scanner-statistics";
 import { classService } from "@/services/class";
@@ -61,6 +63,10 @@ export default function ScannerPage() {
   const [thirdPartyName, setThirdPartyName] = useState("");
   const [savingThirdParty, setSavingThirdParty] = useState(false);
   const [savedName, setSavedName] = useState("");
+  const [schoolTeachers, setSchoolTeachers] = useState<ScannerSchoolTeacher[]>([]);
+  const [teacherPickerOpen, setTeacherPickerOpen] = useState(false);
+  const [targetTeacherId, setTargetTeacherId] = useState("");
+  const [loadingTeachers, setLoadingTeachers] = useState(false);
   const [error, setError] = useState("");
   const [changingSchool, setChangingSchool] = useState(false);
   const imageUrls = useRef<string[]>([]);
@@ -204,10 +210,34 @@ export default function ScannerPage() {
     && (!subjectFilter || sheet.subject === subjectFilter)
     && (!classFilter || sheet.classes?.some((item) => item.id === classFilter)));
 
+  // 第三方卡：扫描或导入后先弹出“选择用户”窗口，选定后图片才写入该用户名下的题卡库。
+  const openTeacherPicker = async () => {
+    if (!canUpload) {
+      setError("请先完成“本校任一老师登录认证”，才能扫描或导入第三方卡");
+      return;
+    }
+    setError("");
+    setSavedName("");
+    setTeacherPickerOpen(true);
+    setTargetTeacherId("");
+    setLoadingTeachers(true);
+    try {
+      const items = await scannerService.listSchoolTeachers(schoolId);
+      setSchoolTeachers(items);
+      // 默认预选当前认证的教师，仍需用户确认。
+      setTargetTeacherId(items.some((item) => item.id === teacher?.id) ? String(teacher?.id) : "");
+    } catch (cause) {
+      setSchoolTeachers([]);
+      setError(cause instanceof Error ? cause.message : "本校教师名单加载失败");
+    } finally {
+      setLoadingTeachers(false);
+    }
+  };
+
   const scanThirdParty = async () => {
     if (scanning) return;
-    if (!teacher || teacher.schoolId !== schoolId) {
-      setError("请先以当前学校的教师账号登录，才能将第三方卡保存到作业管理。");
+    if (!canUpload) {
+      setError("请先完成“本校任一老师登录认证”，才能将第三方卡保存到题卡库。");
       return;
     }
     setScanning(true);
@@ -222,6 +252,7 @@ export default function ScannerPage() {
       imageUrls.current.push(url);
       setThirdPartyImage({ blob, url });
       setThirdPartyName(`第三方答题卡-${new Date().toISOString().slice(0, 10)}-${Date.now()}`);
+      await openTeacherPicker();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "第三方卡扫描失败");
     } finally {
@@ -233,7 +264,7 @@ export default function ScannerPage() {
     const files = Array.from(event.currentTarget.files || []);
     event.currentTarget.value = "";
     if (!files.length || scanning || uploading) return;
-    if (!canUpload) { setError("请先登录本校教师账号，才能导入第三方卡"); return; }
+    if (!canUpload) { setError("请先完成“本校任一老师登录认证”，才能导入第三方卡"); return; }
     setScanning(true);
     setError("");
     setSavedName("");
@@ -243,6 +274,7 @@ export default function ScannerPage() {
       imageUrls.current.push(url);
       setThirdPartyImage({ blob: image, url });
       setThirdPartyName(image.name.replace(/\.(png|jpe?g)$/i, "").slice(0, 150));
+      await openTeacherPicker();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "导入第三方卡失败");
     } finally { setScanning(false); }
@@ -250,17 +282,28 @@ export default function ScannerPage() {
 
   const saveThirdParty = async () => {
     if (!thirdPartyImage || savingThirdParty) return;
+    if (!targetTeacherId) { setError("请先选择要添加到的用户"); return; }
     setSavingThirdParty(true);
     setError("");
     try {
-      const saved = await scannerService.saveThirdPartyCard(thirdPartyImage.blob, thirdPartyName);
+      const saved = await scannerService.saveThirdPartyCard(thirdPartyImage.blob, thirdPartyName, targetTeacherId);
       setThirdPartyImage(null);
-      setSavedName(saved.fileName);
+      setTeacherPickerOpen(false);
+      setTargetTeacherId("");
+      const owner = schoolTeachers.find((item) => item.id === saved.teacherId);
+      setSavedName(owner ? `${saved.fileName}（已添加到 ${owner.name} 的题卡库）` : saved.fileName);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存第三方卡失败");
     } finally {
       setSavingThirdParty(false);
     }
+  };
+
+  const cancelTeacherPicker = () => {
+    if (savingThirdParty) return;
+    setTeacherPickerOpen(false);
+    setThirdPartyImage(null);
+    setTargetTeacherId("");
   };
 
   const bindSchool = () => {
@@ -368,7 +411,7 @@ export default function ScannerPage() {
           </Button>
           {selectedSchool && !changingSchool && (
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => void scanThirdParty()} loading={scanning} disabled={uploading || !deviceId}>扫描第三方卡</Button>
+              <Button size="sm" onClick={() => void scanThirdParty()} loading={scanning} disabled={uploading || !deviceId || !canUpload}>扫描第三方卡</Button>
               <Button size="sm" variant="outline" onClick={() => thirdPartyImportRef.current?.click()} disabled={scanning || uploading || !canUpload}>导入第三方卡图片</Button>
               <Button variant="outline" size="sm" disabled={scanning || uploading} onClick={() => { setSelection(schoolId); setChangingSchool(true); }}>
                 切换学校
@@ -392,10 +435,15 @@ export default function ScannerPage() {
           </section>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-ink-500">当前绑定学校</div>
-                <h2 className="text-lg font-semibold text-ink-900">{selectedSchool.name}</h2>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start gap-4">
+                <div>
+                  <div className="text-xs text-ink-500">当前绑定学校</div>
+                  <h2 className="text-lg font-semibold text-ink-900">{selectedSchool.name}</h2>
+                </div>
+                {/* 需求：在绑定学校名称后面添加“本校任一老师登录认证”。 */}
+                <ScannerTeacherAuth schoolId={schoolId} schoolName={selectedSchool.name}
+                  authenticated={canUpload} teacherName={teacher?.name} />
               </div>
               <div className="text-sm text-ink-500">已发布答题卡 {sheets.length} 份</div>
             </div>
@@ -445,18 +493,38 @@ export default function ScannerPage() {
             {!canUpload && <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
               <p>
                 {teacherSchoolId
-                  ? `当前教师账号属于其他学校，无法向「${selectedSchool.name}」上传扫描件；请切换到本校身份或改用本校账号。本机扫描与二维码归类仍可使用。`
-                  : "当前未登录。本机扫描并保存到文件夹、按二维码识别试卷均无需登录；上传到平台需要本校教师账号。"}
+                  ? `当前教师账号属于其他学校，无法向「${selectedSchool.name}」扫描或上传；请在上方用本校教师账号完成认证，或切换到本校身份。`
+                  : "尚未完成“本校任一老师登录认证”。认证后才能启动扫描并扫描本校任一学科任意年级的试卷答题卡。"}
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <Button size="sm" variant="outline" onClick={() => openPage("/login")}>在新标签页登录教师账号</Button>
                 <Button size="sm" variant="outline" loading={checkingSession} onClick={() => void recheckSession()}>已登录？重新检测</Button>
               </div>
-              <p className="text-xs">登录或切换到本校身份后点击“重新检测”，下方待处理列表中的图片即可重试上传；未登录时扫描的图片不会上传到平台。</p>
+              <p className="text-xs">登录或切换到本校身份后点击“重新检测”，下方待处理列表中的图片即可重试上传；未认证时扫描的图片不会上传到平台。</p>
             </div>}
             {savedName && <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm">已保存「{savedName}」。<Link className="ml-2 text-teal-700 underline" to="/homework-exams/homework">前往作业管理编辑标注</Link></div>}
             {canUpload && savedPagesError && <p role="alert" className="text-sm text-amber-700">扫描统计暂不可用，请刷新页面后重试；扫描上传仍可继续。</p>}
             <p className="text-xs leading-5 text-ink-500">扫描与上传按二维码自动归属到对应试卷，并按学号自动匹配学生；无需先选择试卷，识别到哪份答题卡就归到哪份。未匹配到试卷或学生的图片保留在上方待处理列表，可人工指定或重试。重复图片会先提示跳过或继续上传。不会未经审核自动生成成绩或签名。</p>
+            {/* 第三方卡的“选择用户”窗口：扫描或导入后必须选定本校教师才能入库。 */}
+            <Modal open={teacherPickerOpen} onClose={cancelTeacherPicker}
+              title="选择用户"
+              description="选择后，该第三方卡图片将添加到该用户名下的题卡库进行进一步识别处理（仅列出本校教师）。"
+              footer={<>
+                <Button variant="outline" disabled={savingThirdParty} onClick={cancelTeacherPicker}>取消</Button>
+                <Button loading={savingThirdParty} disabled={!targetTeacherId || !thirdPartyImage}
+                  onClick={() => void saveThirdParty()}>添加到该用户题卡库</Button>
+              </>}>
+              <div className="space-y-3">
+                {thirdPartyImage && <img src={thirdPartyImage.url} alt="待添加的第三方卡" className="mx-auto max-h-48 object-contain" />}
+                {loadingTeachers ? <div className="flex justify-center py-6"><Spinner size={24} /></div> : (
+                  <Select label="用户" value={targetTeacherId} onChange={(event) => setTargetTeacherId(event.target.value)}
+                    options={schoolTeachers.map((item) => ({ value: item.id, label: item.subject ? `${item.name}（${item.subject}）` : item.name }))}
+                    placeholder="请选择用户" />
+                )}
+                {schoolTeachers.length === 0 && !loadingTeachers && <p role="alert" className="text-sm text-amber-700">本校暂无可选教师，请联系学校管理员。</p>}
+                <Input label="文件名" value={thirdPartyName} maxLength={160} onChange={(event) => setThirdPartyName(event.target.value)} />
+              </div>
+            </Modal>
           </>
         )}
       </div>

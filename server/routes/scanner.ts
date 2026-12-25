@@ -12,6 +12,7 @@ import { requireCsrf, requireSession } from "./auth.js";
 import { withReadOnlyState, withSerializedState } from "../rpc.js";
 import { buildAnswerSheetQrPayload, parseAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
 import { scoreScanMark } from "../../src/lib/scanner-grading.js";
+import { isScanKind, type ScanKind } from "../../src/types/scanner.js";
 import type { ScannerGradingEntry, ScannerGradingQuestion } from "../../src/lib/scanner-grading.js";
 import type { ExamPaperQuestion } from "../../src/types/index.js";
 import { isTrashed } from "../domain/resource-recycle-bin.js";
@@ -46,6 +47,11 @@ interface ScannerPageRecord {
   manualVerifiedRevisionId?: string | null;
   /** 二维码绑定的版面版本；旧 v1 二维码与无二维码扫描件为空。 */
   scanRevisionId?: string | null;
+  /**
+   * 扫描分类：ungraded 未批扫描、manual 手阅扫描、correction 订正扫描。
+   * 历史记录没有该字段时按“未批扫描”处理。
+   */
+  scanKind?: ScanKind;
   /** 是否已绑定版面版本；历史记录没有该字段时按文档当前版本处理。 */
   scanRevisionBound?: boolean;
   /** 该扫描件能否按绑定的版本解析出识别结构。 */
@@ -65,6 +71,7 @@ const scanSchema = z.object({
   sheetId: z.string().min(1).max(160),
   qrPayload: z.string().max(500).optional(),
   studentId: z.string().min(1).max(160).optional(),
+  scanKind: z.enum(["ungraded", "manual", "correction"]).optional(),
 });
 const assignmentSchema = z.object({
   studentId: z.string().min(1).max(160).nullable().optional(),
@@ -270,10 +277,11 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
       originalName: `scan-${input.sheetId}-${id}${extension}`, mimeType: part.mimetype,
       size: (await stat(path)).size, storageName: filename, createdAt: new Date().toISOString(),
     };
+    const scanKind: ScanKind = isScanKind(input.scanKind) ? input.scanKind : "ungraded";
     const record: ScannerPageRecord = {
       id: randomUUID(), schoolId: teacher.schoolId, teacherId: teacher.id,
       sheetId: input.sheetId, sheetType: input.sheetType, fileId: id, contentHash,
-      qrPayload: input.qrPayload ?? null, verified: false,
+      qrPayload: input.qrPayload ?? null, verified: false, scanKind,
       studentId: input.studentId ?? null, status: input.studentId ? "assigned" : "pending",
       reviewedAt: null, reviewedBy: null, createdAt: file.createdAt,
     };

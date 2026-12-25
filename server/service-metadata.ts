@@ -23,7 +23,12 @@ export const serviceParameters = {
     "saveBoard": ["boardId", "teacherId", "patch"],
     "deleteBoard": ["boardId", "teacherId"]
   },
-  "scanner": { "listPublishedAnswerSheets": ["schoolId"], "listThirdPartyCards": ["schoolId", "teacher"], "updateThirdPartyCard": ["cardId", "patch", "teacher"] },
+  "scanner": {
+    "listPublishedAnswerSheets": ["schoolId"],
+    "listThirdPartyCards": ["schoolId", "teacher"],
+    "updateThirdPartyCard": ["cardId", "patch", "teacher"],
+    "listSchoolTeachers": ["schoolId", "teacher"],
+  },
   "help": {
     "getBoard": [
       "teacher"

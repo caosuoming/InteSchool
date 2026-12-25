@@ -509,7 +509,21 @@ export default function HomeworkExamManagementPage({ section }: { section: Secti
         <summary className="cursor-pointer text-sm font-medium text-ink-900">
           扫描件处理 · {scannerPages.length} 张 · 异常 {scannerPages.filter((record) => !(record.qrCurrent ?? record.verified) || !record.studentId).length} 张
         </summary>
-        <div className="mt-3"><ScannerReviewPanel schoolId={schoolId} students={students} onRecordsChange={onScannerRecordsChange} /></div>
+        <div className="mt-3 space-y-4">
+          {isHomework ? (
+            // 未批扫描的图片来自作业与答题卡：归入“作业和答题卡 · 答题原图”。
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-ink-800">作业和答题卡 · 答题原图</h3>
+              <ScannerReviewPanel schoolId={schoolId} students={students} kinds={["ungraded"]} onRecordsChange={onScannerRecordsChange} />
+            </div>
+          ) : (
+            // 手阅扫描与订正扫描的图片来自试卷与答题卡。
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-ink-800">试卷和答题卡 · 手阅原图 / 订正图象</h3>
+              <ScannerReviewPanel schoolId={schoolId} students={students} kinds={["manual", "correction"]} onRecordsChange={onScannerRecordsChange} />
+            </div>
+          )}
+        </div>
       </details>}
       {!schoolId ? (
         <Card><p className="py-10 text-center text-sm text-ink-500">请切换到学校身份后查看作业考试。</p></Card>

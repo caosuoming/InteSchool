@@ -179,6 +179,136 @@ afterEach(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
+describe("scanner teacher authentication", () => {
+  const url = "/api/auth/scanner-login";
+
+  it("authenticates any teacher of the bound school and switches to that school", async () => {
+    await built.store.createUser("tch-2", "min.wang@bj04.edu.cn", "TeacherPass123");
+    const response = await built.app.inject({
+      method: "POST", url,
+      payload: { schoolId: "sch-1", identifier: "min.wang@bj04.edu.cn", password: "TeacherPass123" },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const body = response.json<{ teacher: Record<string, unknown>; csrfToken: string }>();
+    expect(body.teacher).toMatchObject({ id: "tch-2", schoolId: "sch-1" });
+    expect(body.csrfToken).toBeTruthy();
+    expect(body.teacher).not.toHaveProperty("password");
+    expect(String(response.headers["set-cookie"])).toContain("HttpOnly");
+    // 认证后的会话与普通登录完全一致，可直接调用需要鉴权的接口。
+    const cookie = sessionCookie(response);
+    const current = await built.app.inject({ method: "GET", url: "/api/auth/current", headers: { cookie } });
+    expect(current.json<{ teacher: { id: string } }>().teacher.id).toBe("tch-2");
+    const sheets = await built.app.inject({ method: "GET", url: "/api/scanner/pages?schoolId=sch-1", headers: { cookie } });
+    expect(sheets.statusCode).toBe(200);
+  });
+
+  it("activates the bound school affiliation for a multi-school teacher", async () => {
+    // tch-1 同时属于 sch-1、sch-3 与个人身份；认证 sch-3 后必须整体切换到 sch-3。
+    const response = await built.app.inject({
+      method: "POST", url,
+      payload: { schoolId: "sch-3", identifier: "li.zhang@bj04.edu.cn", password: "demo123456" },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const teacher = response.json<{
+      teacher: {
+        schoolId: string; currentAffiliationId: string; subject: string;
+        affiliations: Array<{ id: string; isCurrent: boolean }>;
+      };
+    }>().teacher;
+    expect(teacher).toMatchObject({ schoolId: "sch-3", currentAffiliationId: "aff-2" });
+    expect(teacher.affiliations.filter((item) => item.isCurrent).map((item) => item.id)).toEqual(["aff-2"]);
+    // 切换后不得再向原学校写入扫描件。
+    const data = multipartBufferPayload("scan.png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), "image/png");
+    const cookie = sessionCookie(response);
+    const csrf = response.json<{ csrfToken: string }>().csrfToken;
+    const foreign = await built.app.inject({
+      method: "POST", url: "/api/scanner/pages?schoolId=sch-1&sheetId=any&sheetType=paper",
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType }, payload: data.body,
+    });
+    expect(foreign.statusCode).toBe(403);
+  });
+
+  it("rejects wrong passwords, unknown accounts and cross-school accounts identically", async () => {
+    await built.store.createUser("tch-3", "hua.liu@shsy.edu.cn", "TeacherPass123");
+    const wrongPassword = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: "wrong-password" },
+    });
+    const unknown = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "nobody@example.com", password: "TeacherPass123" },
+    });
+    // 账号真实存在且密码正确，但不属于绑定的学校：不得泄露账号归属。
+    const crossSchool = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "hua.liu@shsy.edu.cn", password: "TeacherPass123" },
+    });
+    for (const response of [wrongPassword, unknown, crossSchool]) {
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toEqual({ error: "用户名或密码错误" });
+      expect(response.headers["set-cookie"]).toBeUndefined();
+    }
+    expect(JSON.stringify(crossSchool.json())).not.toContain("TeacherPass123");
+  });
+
+  it("rejects a disabled account, a disabled school and an unknown school", async () => {
+    const before = built.store.loadState();
+    const disabled = structuredClone(before);
+    (disabled.teachers as Array<{ id: string; accountDisabled?: boolean }>)
+      .find((item) => item.id === "tch-1")!.accountDisabled = true;
+    await built.store.saveState(before, disabled);
+    const disabledAccount = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: "demo123456" },
+    });
+    expect(disabledAccount.statusCode).toBe(403);
+    expect(disabledAccount.json()).toEqual({ error: "账号已被平台管理员停用" });
+
+    const restored = built.store.loadState();
+    const schoolDisabled = structuredClone(restored);
+    (schoolDisabled.teachers as Array<{ id: string; accountDisabled?: boolean }>)
+      .find((item) => item.id === "tch-1")!.accountDisabled = false;
+    (schoolDisabled.schools as Array<{ id: string; accountsDisabled?: boolean }>)
+      .find((item) => item.id === "sch-1")!.accountsDisabled = true;
+    await built.store.saveState(restored, schoolDisabled);
+    const disabledSchool = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: "demo123456" },
+    });
+    expect(disabledSchool.statusCode).toBe(403);
+    expect(disabledSchool.json()).toEqual({ error: "该学校账号已停用" });
+
+    const missingSchool = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-missing", identifier: "li.zhang@bj04.edu.cn", password: "demo123456" },
+    });
+    expect(missingSchool.statusCode).toBe(404);
+  });
+
+  it("validates input without echoing the password and stays rate limited", async () => {
+    const shortPassword = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: "" },
+    });
+    expect(shortPassword.statusCode).toBe(400);
+    expect(JSON.stringify(shortPassword.json())).not.toContain("password");
+
+    const tooLong = "x".repeat(129);
+    const longPassword = await built.app.inject({
+      method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: tooLong },
+    });
+    expect(longPassword.statusCode).toBe(400);
+    expect(JSON.stringify(longPassword.json())).not.toContain(tooLong);
+
+    const missingSchoolId = await built.app.inject({
+      method: "POST", url, payload: { identifier: "li.zhang@bj04.edu.cn", password: "demo123456" },
+    });
+    expect(missingSchoolId.statusCode).toBe(400);
+
+    const statusCodes: number[] = [];
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const response = await built.app.inject({
+        method: "POST", url, payload: { schoolId: "sch-1", identifier: "li.zhang@bj04.edu.cn", password: "wrong-password" },
+      });
+      statusCodes.push(response.statusCode);
+    }
+    expect(statusCodes).toContain(429);
+  });
+});
+
 describe("third-party scanner card upload", () => {
   it("requires the correct teacher session and image ownership to create a persistent record", async () => {
     const unauthorized = await built.app.inject({ method: "POST", url: "/api/scanner/third-party",
@@ -214,6 +344,58 @@ describe("third-party scanner card upload", () => {
       payload: { service: "scanner", method: "listThirdPartyCards", args: ["sch-1"] } });
     expect(listed.statusCode).toBe(200);
     expect(listed.json<{ result: Array<{ id: string }> }>().result.some((item) => item.id === card.id)).toBe(true);
+  });
+
+  it("adds the card to the selected school teacher's library and rejects anyone else", async () => {
+    const owner = await login(built.app);
+    const payload = multipartPayload("外部卡.png", "fake png bytes", "image/png");
+    const upload = await built.app.inject({ method: "POST", url: "/api/files", payload: payload.body,
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken, "content-type": payload.contentType } });
+    const uploadedId = upload.json<{ id: string }>().id;
+
+    // 本校教师：卡片归到被选择的教师名下，登录者本人不再看到它。
+    const colleague = await built.app.inject({
+      method: "POST", url: "/api/scanner/third-party",
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken },
+      payload: { fileId: uploadedId, fileName: "给同事的卡.png", targetTeacherId: "tch-2" },
+    });
+    expect(colleague.statusCode, colleague.body).toBe(200);
+    expect(colleague.json<{ result: { teacherId: string; schoolId: string } }>().result)
+      .toMatchObject({ teacherId: "tch-2", schoolId: "sch-1" });
+
+    // 外校教师：服务端一律拒绝。
+    const foreign = await built.app.inject({
+      method: "POST", url: "/api/scanner/third-party",
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken },
+      payload: { fileId: uploadedId, fileName: "外校.png", targetTeacherId: "tch-3" },
+    });
+    expect(foreign.statusCode).toBe(400);
+    expect(foreign.json<{ error: string }>().error).toContain("本校教师");
+
+    const unknown = await built.app.inject({
+      method: "POST", url: "/api/scanner/third-party",
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken },
+      payload: { fileId: uploadedId, fileName: "未知.png", targetTeacherId: "tch-missing" },
+    });
+    expect(unknown.statusCode).toBe(400);
+  });
+
+  it("only lists teachers of the caller's own school for the picker", async () => {
+    const owner = await login(built.app);
+    const listed = await built.app.inject({ method: "POST", url: "/api/rpc",
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken },
+      payload: { service: "scanner", method: "listSchoolTeachers", args: ["sch-1"] } });
+    expect(listed.statusCode).toBe(200);
+    const teachers = listed.json<{ result: Array<{ id: string; name: string; subject: string }> }>().result;
+    expect(teachers.map((item) => item.id).sort()).toEqual(["tch-1", "tch-2"]);
+    // 只返回展示所需的最小字段，不暴露邮箱、手机号等账号信息。
+    expect(JSON.stringify(teachers)).not.toContain("@");
+    expect(teachers[0]).toEqual({ id: expect.any(String), name: expect.any(String), subject: expect.any(String) });
+
+    const foreign = await built.app.inject({ method: "POST", url: "/api/rpc",
+      headers: { cookie: owner.cookie, "x-inteschool-csrf": owner.csrfToken },
+      payload: { service: "scanner", method: "listSchoolTeachers", args: ["sch-2"] } });
+    expect(foreign.statusCode).toBe(403);
   });
 });
 

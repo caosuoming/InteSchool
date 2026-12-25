@@ -5,6 +5,12 @@ import { matchPublishedSheet, matchScannedStudent, hashImageContent } from "@/li
 import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
 import { readNumberGrid, type ScanViewport } from "@/lib/scanner-omr";
 import { scannerService, type PublishedScannerSheet, type ScannerPageRecord } from "@/services/scanner";
+import {
+  DEFAULT_SCAN_KIND,
+  SCAN_KINDS,
+  SCAN_KIND_META,
+  type ScanKind,
+} from "@/types/scanner";
 import type { Student } from "@/types";
 
 interface Props {
@@ -32,6 +38,8 @@ interface PendingImage {
   sheet?: PublishedScannerSheet;
   hash?: string;
   studentId?: string | null;
+  /** 该图片属于哪一类扫描；重试时沿用采集时选定的分类。 */
+  kind?: ScanKind;
   error?: string;
 }
 
@@ -74,6 +82,8 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyMode, setBusyMode] = useState<RunMode | null>(null);
+  const [busyKind, setBusyKind] = useState<ScanKind | null>(null);
+  const [scanKind, setScanKind] = useState<ScanKind>(DEFAULT_SCAN_KIND);
   const [duplicateName, setDuplicateName] = useState("");
   const [duplicateExisting, setDuplicateExisting] = useState<ScannerPageRecord | undefined>();
   const duplicateResolver = useRef<((continueUpload: boolean) => void) | null>(null);
@@ -150,7 +160,10 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
           const number = await identifyNumber(item.image);
           identity = matchScannedStudent(number?.digits, students)?.id || null;
         }
-        const record = await scannerService.uploadPage(item.image, schoolId, sheet, item.qr, identity);
+        // 每张图片按采集时选定的分类入库；历史待处理图片按“未批扫描”处理。
+        const record = await scannerService.uploadPage(
+          item.image, schoolId, sheet, item.qr, identity, item.kind || DEFAULT_SCAN_KIND,
+        );
         known.set(hash, record);
         onSaved(record);
         saved++;
@@ -162,11 +175,12 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     setMessage(`已上传 ${saved} 张，跳过重复 ${skipped} 张，异常 ${failed.length} 张。`);
   };
 
-  // 本机扫描与本地二维码归类不需要登录；只有真正上传到平台才需要本校教师账号。
+  // 三个扫描入口都需要先完成“本校任一老师登录认证”；应急上传仍可本机识别。
   const externalBlocker = busy ? "" : (disabledReason || (disabled ? "页面正忙，请稍候" : ""));
   const scanBlockers = [
     ...(busy ? ["正在处理上一批图片，请稍候"] : []),
     ...(externalBlocker ? [externalBlocker] : []),
+    ...(canUpload ? [] : ["请先完成“本校任一老师登录认证”"]),
     ...(deviceId ? [] : ["未选择扫描仪，请先连接扫描仪并点击“刷新设备”"]),
     ...(directory || !pickerSupported ? [] : ["未选择扫描保存位置，请点击“选择扫描保存位置”"]),
   ];
@@ -184,15 +198,15 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
   const scanHint = scanBlockers.length
     ? `暂不可扫描：${scanBlockers.join("；")}。`
     : directory
-      ? "扫描仪与保存位置已就绪，点击“扫描”即可采集并自动归类。"
-      : "扫描仪已就绪，点击“扫描”即可采集；当前浏览器无法选择文件夹，图片将保留在待处理列表供下载。";
+      ? "扫描仪与保存位置已就绪，点击上方任一扫描入口即可采集并自动归类。"
+      : "扫描仪已就绪，点击上方任一扫描入口即可采集；当前浏览器无法选择文件夹，图片将保留在待处理列表供下载。";
   const uploadHint = uploadBlockers.length
     ? `暂不可上传：${uploadBlockers.join("；")}。`
     : canUpload
       ? `已选择 ${files.length} 张图片，点击“上传”将按二维码与学号归类上传。`
       : `已选择 ${files.length} 张图片，点击“上传”将先按二维码识别并归类；${LOGIN_HINT}。`;
 
-  const run = async (mode: RunMode) => {
+  const run = async (mode: RunMode, kind: ScanKind = DEFAULT_SCAN_KIND) => {
     if (running.current) return;
     const blockers = mode === "scan" ? scanBlockers : mode === "upload" ? uploadBlockers : retryBlockers;
     if (blockers.length) {
@@ -201,6 +215,7 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     }
     running.current = true;
     setBusyMode(mode);
+    setBusyKind(mode === "scan" ? kind : null);
     setBusy(true);
     onBusy(true);
     setMessage("");
@@ -215,7 +230,7 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
         const name = image instanceof File ? image.name : `scan-${crypto.randomUUID()}.${image.type === "image/jpeg" ? "jpg" : "png"}`;
         let qr: string | null = null;
         try { qr = await readAnswerSheetQr(image); } catch { /* unreadable code stays in the exception list */ }
-        items.push({ image, name, qr, sheet: matchPublishedSheet(qr, sheets) });
+        items.push({ image, name, qr, sheet: matchPublishedSheet(qr, sheets), kind });
       }
       if (mode === "scan" && directory) {
         for (const item of items) {
@@ -241,6 +256,7 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     } finally {
       running.current = false;
       setBusyMode(null);
+      setBusyKind(null);
       setBusy(false);
       onBusy(false);
     }
@@ -250,33 +266,60 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     setPending((current) => current.map((entry, i) => i === index ? { ...entry, sheet, error: undefined } : entry));
   };
 
+  const setPendingKind = (index: number, kind: ScanKind) => {
+    setPending((current) => current.map((entry, i) => i === index ? { ...entry, kind } : entry));
+  };
+
   return <section className="space-y-4 rounded-xl border border-ink-100 bg-paper p-5" aria-label="批量扫描与上传">
-    <div className="grid gap-5 sm:grid-cols-2">
-      <div className="space-y-3">
-        <Button onClick={() => void run("scan")} disabled={scanBlockers.length > 0}
-          aria-describedby={`${hintId}-scan`}
-          loading={busy && busyMode === "scan"} className="w-full">扫描</Button>
-        <p id={`${hintId}-scan`} className={`text-xs ${scanBlockers.length ? "text-amber-700" : "text-ink-500"}`}>{scanHint}</p>
-        <p className="text-xs text-ink-500">使用本机扫描仪采集，并自动保存到下方本地文件夹，随后上传至平台图片池。</p>
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {SCAN_KINDS.map((kind) => {
+          const meta = SCAN_KIND_META[kind];
+          return <div key={kind} className="space-y-1.5">
+            <Button size="lg" onClick={() => void run("scan", kind)} disabled={scanBlockers.length > 0}
+              aria-describedby={`${hintId}-${kind}`}
+              loading={busy && busyMode === "scan" && busyKind === kind}
+              className="w-full py-4 text-base font-semibold">{meta.button}</Button>
+            <p id={`${hintId}-${kind}`} className="text-xs leading-5 text-ink-600">{meta.description}</p>
+            <p className="text-xs text-ink-500">归入{meta.library} · {meta.category}</p>
+          </div>;
+        })}
+      </div>
+      <p id={`${hintId}-scan`} className={`text-xs ${scanBlockers.length ? "text-amber-700" : "text-ink-500"}`}>{scanHint}</p>
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" disabled={busy || disabled} onClick={() => void pickDirectory()}>
           {directory ? `扫描保存位置：${directory.name}` : pickerSupported ? "选择扫描保存位置" : "当前浏览器不支持选择文件夹"}
         </Button>
         {directory && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setDirectory(null)}>清除保存位置</Button>}
       </div>
-      <div className="space-y-3">
-        <Button onClick={() => void run("upload")} disabled={uploadBlockers.length > 0}
+    </div>
+    <div className="space-y-1 border-t border-ink-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink-500">应急备用：</span>
+        <button type="button" onClick={() => void run("upload", scanKind)} disabled={uploadBlockers.length > 0}
           aria-describedby={`${hintId}-upload`}
-          loading={busy && busyMode === "upload"} className="w-full">上传</Button>
-        <p id={`${hintId}-upload`} className={`text-xs ${uploadBlockers.length ? "text-amber-700" : "text-ink-500"}`}>{uploadHint}</p>
-        <p className="text-xs text-ink-500">选择本地文件夹，将其中的 PNG/JPEG 图片按二维码与学号上传至平台图片池。</p>
-        <input ref={folderInput} type="file" multiple {...{ webkitdirectory: "" }} hidden onChange={(event) => {
-          setFiles(Array.from(event.currentTarget.files || []).filter((file) => /\.(png|jpe?g)$/i.test(file.name)));
-          event.currentTarget.value = "";
-        }} />
-        <Button variant="outline" size="sm" disabled={busy || disabled} onClick={() => folderInput.current?.click()}>
-          {files.length ? `本地文件夹：${files.length} 张图片` : "选择本地文件夹"}
-        </Button>
+          className="rounded border border-ink-200 px-1.5 py-0.5 text-[11px] leading-4 text-ink-500 hover:bg-mist disabled:cursor-not-allowed disabled:opacity-50">
+          {busy && busyMode === "upload" ? "上传中…" : "上传"}
+        </button>
+        <span className="text-[11px] text-ink-400">上传本地文件夹图片，仅在扫描仪不可用时应急使用</span>
       </div>
+      <p id={`${hintId}-upload`} className={`text-[11px] ${uploadBlockers.length ? "text-amber-700" : "text-ink-400"}`}>{uploadHint}</p>
+      <input ref={folderInput} type="file" multiple {...{ webkitdirectory: "" }} hidden onChange={(event) => {
+        setFiles(Array.from(event.currentTarget.files || []).filter((file) => /\.(png|jpe?g)$/i.test(file.name)));
+        event.currentTarget.value = "";
+      }} />
+      <button type="button" disabled={busy || disabled} onClick={() => folderInput.current?.click()}
+        className="rounded border border-ink-200 px-1.5 py-0.5 text-[11px] leading-4 text-ink-500 hover:bg-mist disabled:cursor-not-allowed disabled:opacity-50">
+        {files.length ? `本地文件夹：${files.length} 张图片` : "选择本地文件夹"}
+      </button>
+      {files.length > 0 && <label className="block text-[11px] text-ink-500">上传归入
+        <select aria-label="应急上传归入分类" className="ml-1 rounded border border-ink-200 px-1 py-0.5 text-[11px]"
+          value={scanKind} onChange={(event) => setScanKind(event.target.value as ScanKind)}>
+          {SCAN_KINDS.map((kind) => <option key={kind} value={kind}>
+            {SCAN_KIND_META[kind].library} · {SCAN_KIND_META[kind].category}
+          </option>)}
+        </select>
+      </label>}
     </div>
     {duplicateName && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
       <p>图片「{duplicateName}」已上传过{duplicateExisting ? `（${duplicateExisting.sheetType === "paper" ? "试卷" : "讲义"} ${duplicateExisting.sheetId}）` : ""}，请选择处理方式：</p>
@@ -288,11 +331,14 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     {message && <p role="status" className="text-sm">{message}</p>}
     {pending.length > 0 && <div className="space-y-2">
       <h3 className="font-medium">待处理图片（{pending.length}）</h3>
-      <p className="text-xs text-ink-500">无法识别二维码或学号的图片保留在此处，不匹配任何学生；可人工指定试卷后重试上传。未登录时这里仅用于查看识别结果，图片不会上传。</p>
+      <p className="text-xs text-ink-500">无法识别二维码或学号的图片保留在此处，不匹配任何学生；可人工指定试卷或归类后重试上传。未登录时这里仅用于查看识别结果，图片不会上传。</p>
       {pending.map((item, index) => <div key={`${item.name}-${index}`} className="space-y-1 rounded border border-ink-100 p-2 text-sm">
         <p>{item.name}</p>
         <p className="text-xs text-ink-500">
           {item.sheet ? `已按二维码识别为「${item.sheet.title}」` : item.qr ? "二维码未匹配本校已发布的答题卡" : "未识别到答题卡二维码"}
+        </p>
+        <p className="text-xs text-ink-500">
+          归入 {SCAN_KIND_META[item.kind || DEFAULT_SCAN_KIND].library} · {SCAN_KIND_META[item.kind || DEFAULT_SCAN_KIND].category}
         </p>
         {item.error && <p className="text-xs text-amber-700">{item.error}</p>}
         {!item.sheet && sheets.length > 0 && <select aria-label={`指定试卷 ${item.name}`} value="" disabled={busy}
@@ -301,6 +347,12 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
           <option value="">请选择试卷</option>
           {sheets.map((sheet) => <option key={`${sheet.type}:${sheet.id}`} value={`${sheet.type}:${sheet.id}`}>{sheet.title}</option>)}
         </select>}
+        <select aria-label={`指定归类 ${item.name}`} value={item.kind || DEFAULT_SCAN_KIND} disabled={busy}
+          onChange={(event) => setPendingKind(index, event.target.value as ScanKind)}>
+          {SCAN_KINDS.map((kind) => <option key={kind} value={kind}>
+            {SCAN_KIND_META[kind].library} · {SCAN_KIND_META[kind].category}
+          </option>)}
+        </select>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => downloadBlob(item.image, item.name)}>下载原图</Button>
       </div>)}
       <div className="flex gap-2">
