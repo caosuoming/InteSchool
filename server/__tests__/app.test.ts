@@ -1001,6 +1001,51 @@ describe("production backend", () => {
     } });
   });
 
+  it("labels unlabelled resources with the previous subject before switching subjects", async () => {
+    const teacherSession = await login(built.app);
+    const before = built.store.loadState();
+    const state = structuredClone(before);
+    const subjectTeacher = state.teachers.find((item) => item.id === teacherSession.teacher.id)!;
+    const active = subjectTeacher.affiliations.find((item) => item.id === subjectTeacher.currentAffiliationId)!;
+    active.subjects = ["数学", "物理"];
+    active.subject = "数学";
+    subjectTeacher.subject = "数学";
+    subjectTeacher.subjects = ["数学", "物理"];
+    const base = {
+      teacherId: subjectTeacher.id,
+      schoolId: subjectTeacher.schoolId,
+      chapterIds: [] as string[],
+      knowledgePointIds: [] as string[],
+      grade: "高一",
+      schoolYear: "2026-2027",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    (state.materials as Array<Record<string, unknown>>).push(
+      { ...base, id: "legacy-material", title: "未标记素材", type: "text", content: "", tags: [] },
+      { ...base, id: "math-material", title: "数学素材", subject: "数学", type: "text", content: "", tags: [] },
+    );
+    (state.baskets as Array<Record<string, unknown>>).push(
+      { id: "legacy-basket", teacherId: subjectTeacher.id, name: "未标记资源篮", questionIds: [], materialIds: [], createdAt: base.createdAt, updatedAt: base.updatedAt },
+    );
+    await built.store.saveState(before, state);
+
+    const switched = await built.app.inject({
+      method: "POST",
+      url: `/api/auth/affiliations/${active.id}/subject`,
+      headers: { cookie: teacherSession.cookie, "x-inteschool-csrf": teacherSession.csrfToken },
+      payload: { subject: "物理" },
+    });
+    expect(switched.statusCode, switched.body).toBe(200);
+
+    const after = built.store.loadState();
+    const materials = after.materials as Array<Record<string, unknown>>;
+    expect(materials.find((item) => item.id === "legacy-material")?.subject).toBe("数学");
+    expect(materials.find((item) => item.id === "math-material")?.subject).toBe("数学");
+    expect((after.baskets as Array<Record<string, unknown>>)
+      .find((item) => item.id === "legacy-basket")?.subject).toBe("数学");
+  });
+
   it("lets platform admins enter any active school and use any teaching subject without joining", async () => {
     const ordinary = await login(built.app);
     const url = "/api/auth/platform-school/activate";

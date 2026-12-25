@@ -6,6 +6,7 @@ import type { ServerConfig } from "../config.js";
 import type { AppState, SessionUser, TeacherRecord } from "../types.js";
 import { withSerializedState } from "../rpc.js";
 import { generateSchoolCode } from "../lib/school-code.js";
+import { backfillResourceSubjects } from "../lib/resource-subject.js";
 import { canManageTeachingProfiles } from "../../src/lib/teaching-profile-permissions.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
 import { SUBJECT_OPTIONS } from "../../src/lib/education.js";
@@ -1861,6 +1862,8 @@ export async function registerAuthRoutes(
           ? { ...backup, subject: previousSubject }
           : backup,
       );
+      // 未记录学科的历史资源同样归入切换前的学科，避免切换后整库“消失”。
+      backfillResourceSubjects(state, teacher.id, previousSubject);
       state.teachers[index] = {
         ...migrateKnowledgeTreePreferences(teacher), subject, subjects, currentAffiliationId: affiliationId,
         affiliations: teacher.affiliations.map((item) => item.id === affiliationId ? { ...item, subject, subjects } : item),
