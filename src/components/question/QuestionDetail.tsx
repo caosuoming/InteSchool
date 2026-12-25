@@ -197,6 +197,16 @@ export function QuestionDetail({ question, onUpdated }: QuestionDetailProps) {
         </div>
       )}
 
+      {/* 参考译文 */}
+      {question.referenceTranslation && (
+        <div>
+          <div className="text-xs font-medium text-ink-500 mb-1.5">参考译文</div>
+          <div className="p-3 rounded-md bg-violet-50/40 border border-violet-200 text-sm text-violet-900 leading-relaxed whitespace-pre-wrap">
+            <MathHtml>{question.referenceTranslation}</MathHtml>
+          </div>
+        </div>
+      )}
+
       <QuestionSupplementaryDetails
         board={question.board}
         boardImages={question.boardImages}

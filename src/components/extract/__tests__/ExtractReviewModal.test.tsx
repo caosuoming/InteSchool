@@ -1461,3 +1461,126 @@ describe("Shanghai chemistry extraction review (#1532)", () => {
     expect(mocks.confirmExtract.mock.calls[0][12][1].content).toContain("24. 选择反应条件");
   });
 });
+
+describe("语文试卷拆解审阅 (#1773)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authState.teacher.subject = "语文";
+    mocks.extractConfig.questionKeywords = ["题目"];
+    mocks.findMathQuestionNumberGaps.mockReturnValue([]);
+    mocks.findSuspectedMathQuestionNumbers.mockReturnValue([]);
+    mocks.findSimilarQuestionsBatch.mockImplementation(async (stems: string[]) => stems.map(() => []));
+    mocks.confirmExtract.mockResolvedValue({
+      createdQuestions: [{ id: "new-q" }], mergedQuestions: [], createdMaterials: [],
+      questionIdByItemId: { "block-question": "new-q" }, materialIdByItemId: {},
+    });
+    mocks.createExamExtractCopy.mockResolvedValue({ id: "new-paper" });
+  });
+
+  it("offers the Chinese question types and the reading subtype selector", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExtractReviewModal
+        open onClose={vi.fn()} resourceId="paper-1" resourceType="examPaper"
+        resourceTitle="语文试卷" chapterIds={[]} knowledgePointIds={[]}
+        grade="高三" schoolYear="2026-2027" semester="上学期"
+        initialBlocks={[{
+          id: "block-question", type: "question", questionType: "chineseClassicalReading",
+          content: "（一）阅读下面的文言文\n1. 下列说法不正确的一项是（ ）",
+          categories: ["文言文阅读·2个小题", "一题多解"],
+          referenceTranslation: "古时候楚国有个人。",
+          order: 0, status: "new",
+        }]}
+      />,
+    );
+
+    const typeSelect = screen.getByLabelText("题型选择");
+    for (const label of ["现代文阅读", "文言文阅读", "古代诗歌阅读", "整本书阅读", "名篇名句默写", "语言文字运用", "作文题"]) {
+      expect(within(typeSelect).getByRole("option", { name: label })).toBeInTheDocument();
+    }
+    expect(screen.queryByText("附加题类")).not.toBeInTheDocument();
+
+    const subtype = screen.getByLabelText("语文细分题型");
+    expect(subtype).toHaveValue("文言文阅读·2个小题");
+    await user.selectOptions(subtype, "文言文阅读·4个及以上小题");
+
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const payload = mocks.confirmExtract.mock.calls[0][2].questions[0];
+    expect(payload.type).toBe("chineseClassicalReading");
+    expect(payload.categories).toEqual(["文言文阅读·4个及以上小题"]);
+    expect(payload.referenceTranslation).toBe("古时候楚国有个人。");
+  });
+
+  it("shows and edits the reference translation field", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExtractReviewModal
+        open onClose={vi.fn()} resourceId="paper-1" resourceType="examPaper"
+        resourceTitle="语文试卷" chapterIds={[]} knowledgePointIds={[]}
+        grade="高三" schoolYear="2026-2027" semester="上学期"
+        initialBlocks={[{
+          id: "block-question", type: "question", questionType: "chineseClassicalReading",
+          content: "1. 下列说法不正确的一项是（ ）", answer: "D",
+          referenceTranslation: "旧译文。", order: 0, status: "new",
+        }]}
+      />,
+    );
+
+    expect(screen.getByText("参考译文：")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑内容" }));
+    const field = screen.getByLabelText("参考译文");
+    expect(field).toHaveValue("旧译文。");
+    await user.clear(field);
+    await user.type(field, "新译文。");
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    expect(mocks.confirmExtract.mock.calls[0][2].questions[0].referenceTranslation).toBe("新译文。");
+  });
+
+  it("omits the reference translation when the question has none", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExtractReviewModal
+        open onClose={vi.fn()} resourceId="paper-1" resourceType="examPaper"
+        resourceTitle="语文试卷" chapterIds={[]} knowledgePointIds={[]}
+        grade="高三" schoolYear="2026-2027" semester="上学期"
+        initialBlocks={[{
+          id: "block-question", type: "question", questionType: "chineseModernReading",
+          content: "1. 下列说法不正确的一项是（ ）", order: 0, status: "new",
+        }]}
+      />,
+    );
+
+    expect(screen.queryByLabelText("参考译文")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const payload = mocks.confirmExtract.mock.calls[0][2].questions[0];
+    expect(payload.referenceTranslation).toBeUndefined();
+    expect(payload.categories).toEqual(["现代文阅读·1个小题"]);
+  });
+
+  it("resets the reading subtype when the question type changes", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExtractReviewModal
+        open onClose={vi.fn()} resourceId="paper-1" resourceType="examPaper"
+        resourceTitle="语文试卷" chapterIds={[]} knowledgePointIds={[]}
+        grade="高三" schoolYear="2026-2027" semester="上学期"
+        initialBlocks={[{
+          id: "block-question", type: "question", questionType: "chineseModernReading",
+          content: "1. 下列说法不正确的一项是（ ）",
+          categories: ["现代文阅读·3个小题"], order: 0, status: "new",
+        }]}
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText("题型选择"), "chineseComposition");
+    expect(screen.queryByLabelText("语文细分题型")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认入库" }));
+    await waitFor(() => expect(mocks.confirmExtract).toHaveBeenCalledOnce());
+    const payload = mocks.confirmExtract.mock.calls[0][2].questions[0];
+    expect(payload.type).toBe("chineseComposition");
+    expect(payload.categories).toEqual([]);
+  });
+});

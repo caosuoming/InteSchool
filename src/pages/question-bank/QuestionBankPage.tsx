@@ -85,6 +85,7 @@ const searchFieldOptions: { value: QuestionSearchField; label: string }[] = [
   { value: "stem", label: "题干" },
   { value: "analysis", label: "解析" },
   { value: "summary", label: "总结" },
+  { value: "referenceTranslation", label: "参考译文" },
   { value: "remark", label: "备注" },
 ];
 

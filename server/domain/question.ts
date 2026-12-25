@@ -40,6 +40,8 @@ export interface QuestionInput {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   board?: string;
   boardImages?: string[];
   links?: QuestionLink[];
@@ -223,7 +225,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
     const keywords = filter.keyword.toLowerCase().split(/\s+/).filter(Boolean);
     const searchFields = filter.searchFields?.length
       ? filter.searchFields
-      : ["stem", "analysis", "summary", "remark"] as const;
+      : ["stem", "analysis", "summary", "referenceTranslation", "remark"] as const;
     const remarkText = [
       q.remark,
       ...(q.remarks?.map((remark) => remark.content) ?? []),
@@ -232,6 +234,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
       stem: q.stem,
       analysis: q.analysis,
       summary: q.summary ?? "",
+      referenceTranslation: q.referenceTranslation ?? "",
       remark: remarkText,
     };
     if (!keywords.every((kw) => searchFields.some((field) => fieldText[field].toLowerCase().includes(kw)))) {
@@ -336,6 +339,7 @@ function buildQuestion(teacherId: string, schoolId: string, input: QuestionInput
     answer: input.answer,
     analysis: input.analysis,
     summary: input.summary || "",
+    referenceTranslation: input.referenceTranslation?.trim() || undefined,
     board: input.board || "",
     boardImages: input.boardImages ? [...input.boardImages] : [],
     links: input.links?.map((link) => ({ ...link })) || [],

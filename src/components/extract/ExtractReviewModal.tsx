@@ -71,6 +71,12 @@ import type {
 } from "@/types";
 import { includeCurrentQuestionType, useQuestionTypeOptions } from "@/hooks/useQuestionTypeOptions";
 import { isChoiceQuestionType, normalizeQuestionTypeForSubject } from "@/lib/question-types";
+import {
+  chineseCategoriesForType,
+  chineseSubtypeOptions,
+  isChineseReadingType,
+  replaceChineseSubtype,
+} from "@/lib/chinese-paper-layout";
 import { emphasizeEnglishQuestionHtml } from "@/lib/english-question-format";
 import {
   QuestionDuplicateReviewModal,
@@ -95,24 +101,31 @@ interface ExtractReviewModalProps {
 }
 
 type Phase = "extracting" | "review" | "confirming";
-type SolutionField = "answer" | "analysis" | "summary";
-type MergeTarget = "content" | "answer" | "analysis" | "summary";
+type SolutionField = "answer" | "analysis" | "summary" | "referenceTranslation";
+type MergeTarget = "content" | "answer" | "analysis" | "summary" | "referenceTranslation";
 
 interface DuplicateCheck {
   candidate: Question;
   similarity: number;
   incoming: Pick<
     ExtractedQuestionItem,
-    "stem" | "options" | "answer" | "analysis" | "summary"
+    "stem" | "options" | "answer" | "analysis" | "summary" | "referenceTranslation"
   >;
   resolution?: QuestionDuplicateResolution;
 }
 
-const solutionFieldOptions: Array<{ value: SolutionField; label: string }> = [
+const baseSolutionFieldOptions: Array<{ value: SolutionField; label: string }> = [
   { value: "answer", label: "答案" },
   { value: "analysis", label: "解析" },
   { value: "summary", label: "总结" },
 ];
+
+/** 语文文言文题额外提供“参考译文”字段（issue #1773）。 */
+function solutionFieldOptions(subject?: string): Array<{ value: SolutionField; label: string }> {
+  return subject?.trim() === "语文"
+    ? [...baseSolutionFieldOptions, { value: "referenceTranslation", label: "参考译文" }]
+    : baseSolutionFieldOptions;
+}
 
 const solutionFieldStyles: Record<SolutionField, {
   border: string;
@@ -134,6 +147,11 @@ const solutionFieldStyles: Record<SolutionField, {
     background: "bg-amber-50/60",
     text: "text-amber-700",
   },
+  referenceTranslation: {
+    border: "border-violet-100",
+    background: "bg-violet-50/60",
+    text: "text-violet-700",
+  },
 };
 
 const blockTypeLabel: Record<BlockType, string> = {
@@ -147,7 +165,8 @@ const blockTypeLabel: Record<BlockType, string> = {
 function withDetectedQuestionCategories(blocks: DocBlock[], subject?: string): DocBlock[] {
   return blocks.map((block) => {
     if (block.type !== "question") return block;
-    if (subject?.trim() === "地理" || subject?.trim() === "化学") {
+    // 地理、化学与语文使用学科专属的细分题型，不再叠加自动题类。
+    if (["地理", "化学", "语文"].includes(subject?.trim() || "")) {
       return {
         ...block,
         suggestedCategories: [],
@@ -681,7 +700,7 @@ export function ExtractReviewModal({
         if (b.id !== id) return b;
         const updated: DocBlock = { ...b, type, status: "edited" };
         if (type === "question" && b.type !== "question") {
-          updated.suggestedCategories = ["地理", "化学"].includes(subject?.trim() || "")
+          updated.suggestedCategories = ["地理", "化学", "语文"].includes(subject?.trim() || "")
             ? [] : filterReviewQuestionCategories(detectQuestionCategories(updated, subject));
           updated.categories = [
             ...new Set([...filterReviewQuestionCategories(updated.categories), ...updated.suggestedCategories]),
@@ -917,6 +936,9 @@ export function ExtractReviewModal({
     if (curr.summary) {
       merged.summary = append(merged.summary, curr.summary);
     }
+    if (curr.referenceTranslation) {
+      merged.referenceTranslation = append(merged.referenceTranslation, curr.referenceTranslation);
+    }
     const newBlocks = [...blocks];
     newBlocks[idx - 1] = merged;
     newBlocks.splice(idx, 1);
@@ -1089,7 +1111,9 @@ export function ExtractReviewModal({
                 || GEOGRAPHY_SUBTYPES[type]![0]]
               : [])
 
-            : filterReviewQuestionCategories(b.categories),
+            : subject?.trim() === "语文"
+              ? chineseCategoriesForType(type, b.categories)
+              : filterReviewQuestionCategories(b.categories),
           stem,
           options: b.options?.map(opt => removeKeywords(opt, questionKeywords)),
           answer: chemistryComposite
@@ -1100,6 +1124,8 @@ export function ExtractReviewModal({
             ), 1)
             : normalizeQuestionField(removeKeywords(b.analysis || "", analysisKeywords), ["待教师补充解析"]),
           summary: normalizeQuestionField(removeKeywords(b.summary || "", summaryKeywords)),
+          // 语文文言文题的参考译文；没有内容时不写入该字段。
+          referenceTranslation: b.referenceTranslation?.trim() || undefined,
           difficulty: b.difficulty || 3,
           status: b.status as "new" | "duplicate" | "confirmed" | "edited",
           duplicateOf: b.duplicateOf as Question | undefined,
@@ -1287,7 +1313,8 @@ export function ExtractReviewModal({
       const value = block[field];
       if (!value) return null;
 
-      const label = solutionFieldOptions.find((option) => option.value === field)?.label || field;
+      const fieldOptions = solutionFieldOptions(subject);
+      const label = fieldOptions.find((option) => option.value === field)?.label || field;
       const styles = solutionFieldStyles[field];
 
       return (
@@ -1303,7 +1330,7 @@ export function ExtractReviewModal({
               }
               className="h-6 rounded border border-ink-200 bg-paper px-1.5 text-[11px] text-ink-600 outline-none transition-colors hover:border-gold-300 focus:border-gold-400"
             >
-              {solutionFieldOptions.map((option) => (
+              {fieldOptions.map((option) => (
                 <option key={option.value} value={option.value}>
                   转为{option.label}
                 </option>
@@ -1410,6 +1437,7 @@ export function ExtractReviewModal({
                   {renderSolutionField("answer")}
                   {renderSolutionField("analysis")}
                   {renderSolutionField("summary")}
+                  {renderSolutionField("referenceTranslation")}
                   {scoreLabelCleanup.labels.length > 0 && (
                     <label className="flex cursor-pointer items-start gap-2 rounded border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-xs text-amber-900">
                       <input
@@ -1443,7 +1471,7 @@ export function ExtractReviewModal({
                   { value: "question", label: "题目" },
                 ]}
               />
-              {block.type === "question" && !["英语", "地理", "化学"].includes(subject?.trim() || "") && (
+              {block.type === "question" && !["英语", "地理", "化学", "语文"].includes(subject?.trim() || "") && (
 
                 <div className={cn(
                   "rounded-lg border p-2.5",
@@ -1526,7 +1554,9 @@ export function ExtractReviewModal({
                       questionType,
                       categories: subject?.trim() === "地理"
                         ? (GEOGRAPHY_SUBTYPES[questionType]?.slice(0, 1) || [])
-                        : block.categories,
+                        : subject?.trim() === "语文"
+                          ? chineseCategoriesForType(questionType, block.categories)
+                          : block.categories,
                     });
                   }}
                 />
@@ -1539,6 +1569,19 @@ export function ExtractReviewModal({
                   options={GEOGRAPHY_SUBTYPES[block.questionType || "single"]!.map((category) => ({ value: category, label: category }))}
                   onChange={(e) => updateBlockField(block.id, {
                     categories: [e.target.value],
+                  })}
+                />
+              )}
+              {block.type === "question" && subject?.trim() === "语文"
+                && isChineseReadingType(block.questionType)
+                && chineseSubtypeOptions(block.questionType).length > 0 && (
+                <Select
+                  label="语文细分题型"
+                  value={(block.categories || []).find((category) => chineseSubtypeOptions(block.questionType).includes(category))
+                    || chineseSubtypeOptions(block.questionType)[0]}
+                  options={chineseSubtypeOptions(block.questionType).map((category) => ({ value: category, label: category }))}
+                  onChange={(e) => updateBlockField(block.id, {
+                    categories: replaceChineseSubtype(block.categories, e.target.value),
                   })}
                 />
               )}
@@ -1575,6 +1618,7 @@ export function ExtractReviewModal({
                   <option value="answer">答案</option>
                   <option value="analysis">解析</option>
                   <option value="summary">总结</option>
+                  {subject?.trim() === "语文" && <option value="referenceTranslation">参考译文</option>}
                 </select>
               </label>
             )}
@@ -1707,6 +1751,14 @@ export function ExtractReviewModal({
                   onChange={(e) => updateBlockField(block.id, { summary: e.target.value })}
                   rows={2}
                 />
+                {subject?.trim() === "语文" && (
+                  <Textarea
+                    label="参考译文"
+                    value={block.referenceTranslation || ""}
+                    onChange={(e) => updateBlockField(block.id, { referenceTranslation: e.target.value })}
+                    rows={3}
+                  />
+                )}
                 <Select
                   label="难度"
                   value={String(block.difficulty || 3)}

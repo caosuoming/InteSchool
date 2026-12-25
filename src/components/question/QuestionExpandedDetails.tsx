@@ -6,15 +6,14 @@ import { QuestionSupplementaryDetails } from "@/components/question/QuestionSupp
 
 type QuestionExpandedDetailsProps = {
   question: Pick<Question, "id" | "answer" | "analysis" | "summary" | "board" | "boardImages" | "links" | "explanationVideo" | "listeningAudios">
-    & Partial<Pick<Question, "stem" | "type" | "subject">>;
+    & Partial<Pick<Question, "stem" | "type" | "subject" | "referenceTranslation">>;
   wideLayout?: boolean;
 };
 
 export function QuestionExpandedDetails({
   question,
   wideLayout = false,
-}: QuestionExpandedDetailsProps) {
-  const contentClassName = wideLayout ? "text-base" : "text-sm";
+}: QuestionExpandedDetailsProps) {  const contentClassName = wideLayout ? "text-base" : "text-sm";
   const displayAnswer = alignGeographyQuestionAnswer(question.stem || "", question.answer, question.type || "", question.subject);
   const displayAnalysis = alignGeographyQuestionAnswer(question.stem || "", question.analysis, question.type || "", question.subject);
 
@@ -58,6 +57,20 @@ export function QuestionExpandedDetails({
             )}
           >
             <MathHtml>{question.summary}</MathHtml>
+          </div>
+        </div>
+      )}
+
+      {question.referenceTranslation && (
+        <div>
+          <div className="text-xs font-medium text-ink-500 mb-1">参考译文</div>
+          <div
+            className={cn(
+              "p-2.5 rounded-md bg-violet-50/40 border border-violet-200 text-violet-900 leading-relaxed whitespace-pre-wrap",
+              contentClassName,
+            )}
+          >
+            <MathHtml>{question.referenceTranslation}</MathHtml>
           </div>
         </div>
       )}

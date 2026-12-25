@@ -1696,6 +1696,8 @@ export interface Question {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   /** 板书内容；课堂手写板书保存后为图片文件地址，也可保存为文本。 */
   board?: string;
   /** 课堂板书中各书写区保存的截图，按书写区顺序排列。 */
@@ -2431,7 +2433,7 @@ export interface ResourceBase {
 }
 
 export type FilterLogic = "or" | "and";
-export type QuestionSearchField = "stem" | "analysis" | "summary" | "remark";
+export type QuestionSearchField = "stem" | "analysis" | "summary" | "referenceTranslation" | "remark";
 
 export interface QuestionPageDirectoryNames {
   chapter: Record<string, string>;
@@ -2787,6 +2789,8 @@ export interface ExtractedQuestionItem {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   difficulty: number;
   status: "new" | "duplicate" | "confirmed" | "edited";
   duplicateOf?: Question;
