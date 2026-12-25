@@ -15,6 +15,7 @@ import {
   CheckSquare, Square, SquareX, WandSparkles, Link2, Video, NotebookPen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { activeTeacherSubject } from "@/lib/math-subject";
 import { questionService, type QuestionPage } from "@/services/question";
 import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { knowledgeService } from "@/services/knowledge";
@@ -188,7 +189,8 @@ export default function QuestionBankPage({
 }: QuestionBankPageProps = {}) {
   const { teacher } = useAuthStore();
   const [firstPageScope, setFirstPageScope] = useState("");
-  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject } : null;
+  const activeSubject = activeTeacherSubject(teacher);
+  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined } : null;
   const scopeKey = resourceScope ? resourceCacheKey("scope", resourceScope, null) : "";
   const firstPageReady = !!scopeKey && firstPageScope === scopeKey;
   const metadataSchoolId = firstPageReady ? teacher?.schoolId : undefined;
@@ -198,7 +200,7 @@ export default function QuestionBankPage({
   const isTreeEnabled = useCallback((kind: LeftTab) => enabledTreeKinds.includes(kind), [enabledTreeKinds]);
   const hasEnabledTree = enabledTreeKinds.length > 0;
   const { gradeOptions, schoolYearOptions, semesterOptions } = useSchoolResourceOptions(metadataSchoolId);
-  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(metadataSchoolId, teacher?.subject);
+  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(metadataSchoolId, activeSubject);
   const {
     sourceOptions,
     categoryOptions,
@@ -485,7 +487,7 @@ export default function QuestionBankPage({
       }
       if (questionsLoadIdRef.current !== loadId) return;
       const cacheKey = resourceCacheKey("question", {
-        teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject,
+        teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined,
       }, { filter, currentPage, pageSize, sortKey, ...(criteria.directory ? { directory: criteria.directory } : {}) });
       const cached = mode === "manage" ? readResourceCache<QuestionPage>(cacheKey) : null;
       if (cached && Array.isArray(cached.items) && Number.isFinite(cached.total)) {
@@ -513,7 +515,7 @@ export default function QuestionBankPage({
     } finally {
       if (questionsLoadIdRef.current === loadId) {
         setLoading(false);
-        setFirstPageScope(resourceCacheKey("scope", { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject }, null));
+        setFirstPageScope(resourceCacheKey("scope", { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined }, null));
       }
     }
   }, [
@@ -521,7 +523,7 @@ export default function QuestionBankPage({
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
     selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, siblingStudentIds, siblingDoneFilterActive, siblingRosterReady, sortKey, trainingStatus, dateRange,
-    currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort,
+    currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort, activeSubject,
   ]);
 
   useEffect(() => {
@@ -555,7 +557,7 @@ export default function QuestionBankPage({
   useEffect(() => {
     if (!teacher || !firstPageReady || !isTreeEnabled(visibleLeftTab)) return;
     let cancelled = false;
-    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject };
+    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined };
     const requests = {
       chapter: { label: "章节课", request: () => knowledgeService.getChapterTree(teacher.id, false), update: setChapterTree },
       knowledge: { label: "知识点", request: () => knowledgeService.getKnowledgeTree(teacher.id, false), update: setKnowledgeTree },
@@ -583,7 +585,7 @@ export default function QuestionBankPage({
       if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, label])]);
     });
     return () => { cancelled = true; };
-  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken]);
+  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken, activeSubject]);
 
   useEffect(() => {
     if (!teacher || !firstPageReady) return;
@@ -701,7 +703,7 @@ export default function QuestionBankPage({
     }
 
     let cancelled = false;
-    const cacheKey = resourceCacheKey("question-stats", { teacherId: teacher.id, schoolId, subject: teacher.subject }, questions.map((question) => question.id));
+    const cacheKey = resourceCacheKey("question-stats", { teacherId: teacher.id, schoolId, subject: activeSubject || undefined }, questions.map((question) => question.id));
     const cached = readResourceCache<SchoolQuestionStat[]>(cacheKey, 30 * 1000);
     if (cached) setSchoolQuestionStats(new Map(cached.map((stat) => [stat.questionId, stat])));
     analyticsService.getSchoolQuestionStats(schoolId, questions.map((question) => question.id))
@@ -717,7 +719,7 @@ export default function QuestionBankPage({
     return () => {
       cancelled = true;
     };
-  }, [teacher, firstPageReady, questions, studentAnswerRecords]);
+  }, [teacher, firstPageReady, questions, studentAnswerRecords, activeSubject]);
 
   useEffect(() => {
     if (refreshToken === 0) return;

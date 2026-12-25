@@ -42,6 +42,7 @@ import { inferMaterialTypeFromFile } from "@/lib/material-media";
 import { countPptxSlides } from "@/lib/pptx";
 import { findFileNameDuplicates, type FileNameCandidate } from "@/lib/file-name-duplicate";
 import { teacherResourceScopeId } from "@/lib/personal-resource-scope";
+import { activeTeacherSubject } from "@/lib/math-subject";
 
 type TabKey = "upload" | "share" | "ai";
 
@@ -153,7 +154,9 @@ export function UploadPage() {
   const [searchParams] = useSearchParams();
   const { teacher } = useAuthStore();
   const resourceScopeId = teacher ? teacherResourceScopeId(teacher) : undefined;
-  const { getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(resourceScopeId, teacher?.subject);
+  // 上传的资源归入当前身份下选中的学科。
+  const activeSubject = activeTeacherSubject(teacher);
+  const { getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(resourceScopeId, activeSubject);
   const { gradeOptions, schoolYearOptions, semesterOptions, defaultGrade, defaultSchoolYear, defaultSemester } = useSchoolResourceOptions(resourceScopeId);
   const {
     examPaperTypeOptions,
@@ -257,7 +260,7 @@ export function UploadPage() {
       knowledgeService.getChapterTree(teacher?.id || resourceScopeId).then(setChapterTree);
       knowledgeService.getKnowledgeTree(teacher?.id || resourceScopeId).then(setKnowledgeTree);
     }
-  }, [resourceScopeId, teacher?.id, teacher?.subject]);
+  }, [resourceScopeId, teacher?.id, activeSubject]);
 
   useEffect(() => {
     if (!teacher) return;
@@ -469,7 +472,7 @@ export function UploadPage() {
           resourceId = lecture.id;
         } else if (currentType === "courseware") {
           const resolvedCoursewareType = (item.coursewareType || coursewareType) as CoursewareType;
-          if (teacher.subject === "数学" && (!/\.pptx?$/i.test(item.file.name) || resolvedCoursewareType !== "ppt")) {
+          if (activeSubject === "数学" && (!/\.pptx?$/i.test(item.file.name) || resolvedCoursewareType !== "ppt")) {
             throw new Error("数学课件库仅接受 PPT/PPTX；其他文件请上传至素材库");
           }
           const pageCount = resolvedCoursewareType === "ppt"
@@ -805,7 +808,7 @@ export function UploadPage() {
                         label="课件类型（默认）"
                         value={coursewareType}
                         onChange={(e) => setCoursewareType(e.target.value)}
-                        options={teacher?.subject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
+                        options={activeSubject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
                       />
                     )}
                     {selectedType === "material" && (
@@ -911,7 +914,7 @@ export function UploadPage() {
                           <Upload className="w-8 h-8 mx-auto text-ink-300 mb-2" />
                           <div className="text-sm text-ink-700">拖拽文件到此处，或点击选择多个文件</div>
                           <div className="text-xs text-ink-400 mt-1">
-                            支持格式：{selectedType === "courseware" && teacher?.subject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
+                            支持格式：{selectedType === "courseware" && activeSubject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
                           </div>
                         </>
                       )}
@@ -920,7 +923,7 @@ export function UploadPage() {
                       ref={fileInputRef}
                       type="file"
                       multiple
-                      accept={selectedType === "courseware" && teacher?.subject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
+                      accept={selectedType === "courseware" && activeSubject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
                       onChange={handleFileInput}
                       className="hidden"
                     />
@@ -1043,7 +1046,7 @@ export function UploadPage() {
                                 label="课件类型"
                                 value={item.coursewareType || coursewareType}
                                 onChange={(e) => updateBatchItem(item.id, { coursewareType: e.target.value })}
-                                options={teacher?.subject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
+                                options={activeSubject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
                                 disabled={isLocked}
                               />
                             )}

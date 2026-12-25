@@ -1,7 +1,7 @@
 import { DocumentAnnotationSummaryActions } from "@/components/resources/DocumentAnnotationSummaryActions";
 import { QuestionAnnotationSummary } from "@/components/resources/QuestionAnnotationSummary";
 import { openPage } from "@/lib/navigation";
-import { isMathSubjectTeacher } from "@/lib/math-subject";
+import { activeTeacherSubject, isMathSubjectTeacher } from "@/lib/math-subject";
 import { lazy, Suspense, useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -536,6 +536,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const { search } = useLocation();
   const shortcutStarted = useRef(false);
   const { teacher } = useAuthStore();
+  // 资源的上传与展示都按当前学科隔离；切换学科后列表随之重新加载。
+  const activeSubject = activeTeacherSubject(teacher);
   const enabledTreeKinds = useMemo(() => knowledgeTreeKinds
     .map(({ kind }) => kind)
     .filter((kind) => isKnowledgeTreeEnabled(teacher, kind)), [teacher]);
@@ -730,7 +732,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       resourceId: resource.id,
       resourceType: type,
       resourceTitle: resource.title,
-      subject: teacher?.subject,
+      subject: activeSubject,
       chapterIds: resource.chapterIds,
       knowledgePointIds: resource.knowledgePointIds,
       grade: resource.grade,
@@ -1108,7 +1110,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     const ownedFilter = { ...baseFilter, teacherId: teacher?.id };
     const listCacheKey = teacher
       ? resourceCacheKey(activeTab, {
-          teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject,
+          teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined,
         }, ownedFilter)
       : null;
     const cached = listCacheKey ? readResourceCache<{
@@ -1264,6 +1266,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     selectedYear,
     selectedSemester,
     teacher,
+    activeSubject,
     isTreeEnabled,
   ]);
 
@@ -1273,7 +1276,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [directoryRetry, setDirectoryRetry] = useState(0);
   const directoryTeacherId = teacher?.id || schoolId;
-  const directorySubject = teacher?.subject;
+  const directorySubject = activeSubject;
   useEffect(() => {
     setChapterTree(null);
     setKnowledgeTree(null);
@@ -1293,7 +1296,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     } as const;
     const [request, update] = requests[directoryKind];
     const key = resourceCacheKey("question-directory", {
-      teacherId: directoryTeacherId, schoolId: schoolId || undefined, subject: directorySubject,
+      teacherId: directoryTeacherId, schoolId: schoolId || undefined, subject: directorySubject || undefined,
     }, directoryKind);
     const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
     if (cached) {
@@ -1846,7 +1849,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       analysis: q.analysis,
       score: subjectAwareDefaultQuestionScore(
         q.type,
-        teacher?.subject,
+        activeSubject,
         q.type === "essay" ? 15 : q.type === "short" ? 5 : 2,
       ),
       type: q.type,
