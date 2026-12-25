@@ -257,7 +257,7 @@ function migrateKnowledgeTreePreferences(teacher: TeacherRecord): TeacherRecord 
   return { ...teacher, knowledgeTreeEnabledBySubject: { [subject]: { ...legacy } } };
 }
 
-function publicTeacher(teacher: TeacherRecord): TeacherRecord {
+export function publicTeacher(teacher: TeacherRecord): TeacherRecord {
   const copy = structuredClone(teacher);
   delete copy.password;
   delete copy.wechatOpenId;
@@ -469,7 +469,7 @@ function sessionTeacher(store: DatabaseStore, session: SessionUser): TeacherReco
   return teacher;
 }
 
-function setSessionCookie(reply: FastifyReply, token: string, config: ServerConfig): void {
+export function setSessionCookie(reply: FastifyReply, token: string, config: ServerConfig): void {
   reply.setCookie(SESSION_COOKIE, token, {
     path: "/",
     httpOnly: true,
@@ -558,6 +558,26 @@ function activateAffiliation(
     affiliations: [...affiliations, active],
     currentAffiliationId: affiliationId,
   };
+}
+
+const scannerLoginSchema = z.object({
+  schoolId: z.string().min(1).max(160),
+  identifier: z.string().trim().min(1).max(254),
+  password: z.string().min(1).max(128),
+});
+
+/**
+ * 扫描端“本校任一老师登录认证”：账号必须在本校有在职身份。
+ * 平台管理员的临时学校上下文（platformContext）不算本校任职，不予通过。
+ */
+export function teacherSchoolMembership(
+  teacher: TeacherRecord,
+  schoolId: string,
+): { affiliationId: string } | null {
+  const affiliation = teacher.affiliations?.find((item) => item.schoolId === schoolId
+    && item.status === "active" && item.platformContext !== true);
+  if (!affiliation) return null;
+  return { affiliationId: String(affiliation.id) };
 }
 
 export async function registerAuthRoutes(
@@ -880,6 +900,73 @@ export async function registerAuthRoutes(
     const { token, session } = await store.createSession(user);
     setSessionCookie(reply, token, config);
     return { teacher: publicTeacher(teacher), csrfToken: session.csrfToken };
+  });
+
+  /**
+   * 扫描端“本校任一老师登录认证”。
+   *
+   * 与普通登录共用同一套密码校验（scrypt + 常量时间比较）与会话机制，
+   * 差别只有两点：必须指定扫描页绑定的学校，且账号必须在该校有在职身份。
+   * 认证成功后会自动切换到该校身份，并返回只属于该校的会话。
+   */
+  app.post("/api/auth/scanner-login", { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } }, async (request, reply) => {
+    // 先做结构校验：密码长度等错误直接返回 400，不进入下方任何日志分支。
+    const input = scannerLoginSchema.parse(request.body);
+    // 账号不存在、密码错误、账号不属于本校：一律返回同一个 401，避免泄露账号归属。
+    const unauthorized = () => {
+      const error = new Error("用户名或密码错误") as Error & { statusCode: number };
+      error.statusCode = 401;
+      throw error;
+    };
+    const user = await store.authenticate(input.identifier, input.password);
+    if (!user) unauthorized();
+    const teacher = store.getTeacherById(user!.teacher_id);
+    if (!teacher) throw new Error("账号关联的教师资料不存在");
+    if (teacher.accountDisabled) {
+      const error = new Error("账号已被平台管理员停用") as Error & { statusCode: number };
+      error.statusCode = 403;
+      throw error;
+    }
+    const school = (store.loadState().schools as Array<{ id: string; accountsDisabled?: boolean }> | undefined)
+      ?.find((item) => item.id === input.schoolId);
+    if (!school) throw new Error("绑定的学校不存在");
+    if (school.accountsDisabled) {
+      const error = new Error("该学校账号已停用") as Error & { statusCode: number };
+      error.statusCode = 403;
+      throw error;
+    }
+    const membership = teacherSchoolMembership(teacher, input.schoolId);
+    if (!membership) unauthorized();
+    // 切换到本校身份，使后续所有按教师当前单位生效的接口都能正确鉴权。
+    // 字段与 /api/auth/affiliations/:id/activate 保持一致，避免出现“半切换”身份。
+    await withSerializedState(store, (state) => {
+      const index = state.teachers.findIndex((item) => item.id === teacher.id);
+      if (index < 0) throw new Error("教师不存在");
+      const current = state.teachers[index];
+      const target = current.affiliations.find((item) => item.id === membership!.affiliationId);
+      if (!target) throw new Error("所属单位不存在或不可用");
+      state.teachers[index] = {
+        ...migrateKnowledgeTreePreferences(current),
+        schoolId: (target.schoolId as string | null) || null,
+        subject: String(target.subject || ""),
+        subjects: Array.isArray(target.subjects) && target.subjects.length ? target.subjects as string[] : [String(target.subject || "")],
+        teachingGrades: Array.isArray(target.teachingGrades) ? target.teachingGrades as string[] : [],
+        teachingClassIds: Array.isArray(target.teachingClassIds) ? target.teachingClassIds as string[] : [],
+        homeroomClassIds: Array.isArray(target.homeroomClassIds) ? target.homeroomClassIds as string[] : [],
+        employeeNo: typeof target.employeeNo === "string" ? target.employeeNo : undefined,
+        status: target.status as TeacherRecord["status"],
+        role: target.role as TeacherRecord["role"],
+        roles: target.roles as string[],
+        subjectGroupIds: target.subjectGroupIds as string[],
+        prepGroupIds: target.prepGroupIds as string[],
+        affiliations: current.affiliations.map((item) => ({ ...item, isCurrent: item.id === membership!.affiliationId })),
+        currentAffiliationId: membership!.affiliationId,
+      };
+    });
+    const refreshed = store.getTeacherById(teacher.id) || teacher;
+    const { token, session } = await store.createSession(user!);
+    setSessionCookie(reply, token, config);
+    return { teacher: publicTeacher(refreshed), csrfToken: session.csrfToken };
   });
 
   app.get("/api/auth/current", async (request) => {

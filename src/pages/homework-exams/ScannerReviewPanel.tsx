@@ -4,6 +4,7 @@ import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
+import { SCAN_KINDS, SCAN_KIND_META, scanKindOf, type ScanKind } from "@/types/scanner";
 import type { Student } from "@/types";
 import { ScannerGradeDraftEditor } from "./ScannerGradeDraftEditor";
 
@@ -11,10 +12,12 @@ interface ScannerReviewPanelProps {
   schoolId: string;
   students: Student[];
   sheetId?: string;
+  /** 只展示这些扫描分类；不传时展示全部分类。 */
+  kinds?: ScanKind[];
   onRecordsChange?: (records: ScannerPageRecord[]) => void;
 }
 
-export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChange }: ScannerReviewPanelProps) {
+export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecordsChange }: ScannerReviewPanelProps) {
   const yantiSchoolCode = useYantiSchoolCode();
   const [assistedId, setAssistedId] = useState<string | null>(null);
   const [numberInputs, setNumberInputs] = useState<Record<string, string>>({});
@@ -62,10 +65,17 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChang
     finally { setSavingId(null); }
   };
 
-  const matchingRecords = sheetId ? records.filter((record) => record.sheetType === "paper" && record.sheetId === sheetId) : records;
+  const matchingRecords = (kinds?.length
+    ? records.filter((record) => kinds.includes(scanKindOf(record.scanKind)))
+    : records)
+    .filter((record) => !sheetId || (record.sheetType === "paper" && record.sheetId === sheetId));
   const isException = (record: ScannerPageRecord) => !(record.qrCurrent ?? record.verified) || !record.studentId;
   const exceptions = matchingRecords.filter(isException).length;
   const visibleRecords = exceptionsOnly ? matchingRecords.filter(isException) : matchingRecords;
+  // 按归类分组展示：未批扫描→作业和答题卡·答题原图，手阅扫描/订正扫描→试卷和答题卡。
+  const groupedRecords = (kinds?.length ? SCAN_KINDS.filter((kind) => kinds.includes(kind)) : SCAN_KINDS)
+    .map((kind) => ({ kind, meta: SCAN_KIND_META[kind], records: visibleRecords.filter((record) => scanKindOf(record.scanKind) === kind) }))
+    .filter((group) => group.records.length > 0);
   const verify = async (record: ScannerPageRecord) => {
     const confirm = !record.manualVerifiedAt;
     if (confirm && !window.confirm("请先查看原图，确认与当前发布的答题卡版本一致，再进行人工核对。")) return;
@@ -87,11 +97,14 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChang
       </div>
       {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
       {!loading && !error && visibleRecords.length === 0 && <p className="py-4 text-sm text-ink-500">{exceptionsOnly ? "没有异常扫描记录" : sheetId ? "这份试卷暂无答题卡扫描记录" : "暂无扫描记录"}</p>}
-      {visibleRecords.length > 0 && <div className="max-h-[32rem] space-y-3 overflow-y-auto">{visibleRecords.map((record) => (
+      {groupedRecords.map((group) => <div key={group.kind} className="mb-4 space-y-3">
+        <h3 className="text-sm font-semibold text-ink-800">{group.meta.library} · {group.meta.category}（{group.records.length} 张）</h3>
+        <div className="max-h-[32rem] space-y-3 overflow-y-auto">{group.records.map((record) => (
         <div key={record.id} className="flex flex-wrap items-center gap-4 rounded-lg border border-ink-100 p-3">
           <a href={`/api/files/${encodeURIComponent(record.fileId)}`} target="_blank" rel="noreferrer" className="shrink-0"><img src={`/api/files/${encodeURIComponent(record.fileId)}`} alt="扫描卷原图" loading="lazy" className="h-28 w-24 object-contain bg-mist" /></a>
           <div className="min-w-0 flex-1 space-y-1 text-xs text-ink-600">
             <p className="font-medium text-ink-900">{record.sheetType === "paper" ? "试卷" : "讲义"} · {record.sheetId}</p>
+            <p>归类：{SCAN_KIND_META[scanKindOf(record.scanKind)].library} · {SCAN_KIND_META[scanKindOf(record.scanKind)].category}</p>
             <p>{record.qrCurrent ?? record.verified ? (record.manualVerifiedAt ? "已人工确认答题卡版本" : "二维码已核对") : record.qrPayload ? "二维码版本已变化（异常）" : "二维码缺失，待核对"}</p>
             <p>{new Date(record.createdAt).toLocaleString("zh-CN")}</p>
             <p>{record.studentId ? `已关联：${students.find((student) => student.id === record.studentId)?.name || record.studentId}${record.studentClassName ? ` · ${record.studentClassName}` : ""}` : "尚未匹配学生（异常卷）"}</p>
@@ -126,7 +139,8 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, onRecordsChang
             }} />}
           {gradingId === record.id && <ScannerGradeDraftEditor record={record} onUpdated={apply} />}
         </div>
-      ))}</div>}
+        ))}</div>
+      </div>)}
     </section>
   );
 }
