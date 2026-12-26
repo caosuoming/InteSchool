@@ -11,7 +11,7 @@ export default function PdfCover({ fileUrl }: { fileUrl: string }) {
       const pdfjs = await import("pdfjs-dist");
       if (!active) return;
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-      const task = pdfjs.getDocument({ url: fileUrl, isEvalSupported: false });
+      const task = pdfjs.getDocument({ url: fileUrl, isEvalSupported: false } as { url: string; isEvalSupported: boolean });
       destroy = () => task.destroy();
       const document = await task.promise;
       if (!active) return;
