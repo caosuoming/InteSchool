@@ -37,4 +37,31 @@ describe("ScannerReviewPanel", () => {
     await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: "student-1", reviewed: true }));
     expect(within(panel).getByRole("button", { name: "撤销复查" })).toBeInTheDocument();
   });
+
+  it("groups scans into 作业和答题卡·答题原图 and 试卷和答题卡·手阅原图/订正图象", async () => {
+    vi.mocked(scannerService.listPages).mockResolvedValue([
+      { ...scanned, id: "scan-ungraded" },
+      { ...scanned, id: "scan-manual", scanKind: "manual" },
+      { ...scanned, id: "scan-correction", scanKind: "correction" },
+    ]);
+    render(<ScannerReviewPanel schoolId="sch-1" students={students} />);
+    const panel = await screen.findByRole("region", { name: "扫描件处理" });
+    expect(await within(panel).findByRole("heading", { name: "作业和答题卡 · 答题原图（1 张）" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "试卷和答题卡 · 手阅原图（1 张）" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "试卷和答题卡 · 订正图象（1 张）" })).toBeInTheDocument();
+    // 历史记录没有 scanKind 时按“未批扫描”归类。
+    expect(within(panel).getAllByText("归类：作业和答题卡 · 答题原图")).toHaveLength(1);
+  });
+
+  it("shows only the requested categories when the caller filters by kind", async () => {
+    vi.mocked(scannerService.listPages).mockResolvedValue([
+      { ...scanned, id: "scan-ungraded" },
+      { ...scanned, id: "scan-manual", scanKind: "manual" },
+    ]);
+    render(<ScannerReviewPanel schoolId="sch-1" students={students} kinds={["manual", "correction"]} />);
+    const panel = await screen.findByRole("region", { name: "扫描件处理" });
+    expect(await within(panel).findByRole("heading", { name: "试卷和答题卡 · 手阅原图（1 张）" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("heading", { name: /答题原图/ })).not.toBeInTheDocument();
+    expect(within(panel).getByText("扫描件处理（1 张，异常 1 张）")).toBeInTheDocument();
+  });
 });

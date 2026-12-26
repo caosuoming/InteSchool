@@ -119,28 +119,72 @@ describe("student learning question filters", () => {
     ).map((item) => item.id)).toEqual(["q-other"]);
   });
 
-  it("drops questions answered by sibling classes when exclusion ids are provided", () => {
+  it("keeps only questions the taught class has not done but sibling classes have done (#1768)", () => {
     const unseen = question("q-unseen", ["chapter-root"], ["kp-root"]);
     const siblingDone = question("q-sibling", ["chapter-root"], ["kp-root"]);
+    const bothDone = question("q-both", ["chapter-root"], ["kp-root"]);
     const selectedChapters = expandedChapterSelection(chapters, new Set(["chapter-root"]));
-    const questions = [unseen, siblingDone];
+    const questions = [rootQuestion, unseen, siblingDone, bothDone];
+    // 所教班级（所选学生）已做：rootQuestion（来自 answerDetails）与 bothDone。
+    const details = [...answerDetails, detail(bothDone, "record-both")];
 
+    // 未勾选：不限制，列出所教班级没做过的题。
     expect(filterUnansweredQuestions(
       questions,
-      answerDetails,
+      details,
       "chapter",
       selectedChapters,
-      new Set(),
-      new Set(["q-sibling"]),
-    ).map((item) => item.id)).toEqual(["q-unseen"]);
-
-    expect(filterUnansweredQuestions(
-      questions,
-      answerDetails,
-      "chapter",
-      selectedChapters,
-      new Set(),
       new Set(),
     ).map((item) => item.id)).toEqual(["q-unseen", "q-sibling"]);
+
+    // 勾选“兄弟班级做过”：只保留兄弟班级做过的题（白名单/交集）。
+    expect(filterUnansweredQuestions(
+      questions,
+      details,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      new Set(["q-sibling", "q-both", "q-deleted"]),
+    ).map((item) => item.id)).toEqual(["q-sibling"]);
+
+    // 所教班级自己做过的题不会因为兄弟班级也做过而重新出现。
+    expect(filterUnansweredQuestions(
+      questions,
+      details,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      new Set(["q-root", "q-both"]),
+    ).map((item) => item.id)).toEqual([]);
+
+    // 兄弟班级没有任何做题记录：没有符合条件的题目（而不是回退到全部未做题）。
+    expect(filterUnansweredQuestions(
+      questions,
+      details,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      new Set(),
+    )).toEqual([]);
+
+    // 兄弟班级做题情况尚未就绪（null）：不做限制。
+    expect(filterUnansweredQuestions(
+      questions,
+      details,
+      "chapter",
+      selectedChapters,
+      new Set(),
+      null,
+    ).map((item) => item.id)).toEqual(["q-unseen", "q-sibling"]);
+
+    // 白名单仍受所选目录约束。
+    expect(filterUnansweredQuestions(
+      questions,
+      details,
+      "chapter",
+      expandedChapterSelection(chapters, new Set(["chapter-other"])),
+      new Set(),
+      new Set(["q-sibling"]),
+    )).toEqual([]);
   });
 });

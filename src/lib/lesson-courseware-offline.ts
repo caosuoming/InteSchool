@@ -5,6 +5,10 @@ import type {
   LessonSlideElement,
 } from "@/types";
 import { renderMathHtml } from "@/lib/math-html";
+import {
+  parseMathLabExperiment,
+  serializeMathLabExperiment,
+} from "@/lib/math-lab-material";
 
 export interface OfflineCoursewareExportResult {
   fileName: string;
@@ -175,6 +179,10 @@ async function prepareOfflineCourseware(
         content: await renderRichText(element.content) || "",
       };
     }
+    if (element.kind === "mathLab") {
+      const snapshot = parseMathLabExperiment(element.content);
+      return { ...element, content: snapshot ? serializeMathLabExperiment(snapshot) : element.content };
+    }
     return {
       ...element,
       src: await inlineAsset(element.src) || element.src,
@@ -241,7 +249,7 @@ export async function buildOfflineLessonCoursewareHtml(
 <meta name="color-scheme" content="dark">
 <title>${title} · 研题台 · ItemLab 脱机课件</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eef1f5;color:#18212f;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}button,input,select{font:inherit}.app{height:100%;display:grid;grid-template-rows:50px minmax(0,1fr) 64px}.topbar,.bottombar{display:flex;align-items:center;gap:8px;padding:7px 12px;background:rgba(255,255,255,.96);border-color:#d8dee8;z-index:30;box-shadow:0 1px 10px rgba(15,23,42,.08)}.topbar{border-bottom:1px solid #d8dee8}.bottombar{border-top:1px solid #d8dee8;justify-content:center;overflow:visible}.brand{font-weight:800;white-space:nowrap;color:#111827}.title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#475569}.spacer{flex:1}.stage-shell{min-height:0;display:flex;position:relative}.sidebar{width:220px;min-width:220px;overflow:auto;border-right:1px solid #d8dee8;background:#f8fafc;padding:10px;transition:.18s;z-index:18}.sidebar.hidden{display:none}.thumb{display:block;width:100%;text-align:left;background:#fff;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer}.thumb:hover{border-color:#d6aa4b}.thumb.active{border-color:#d6aa4b;background:#fff8e7;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.thumb-number{font-size:11px;color:#94a3b8}.thumb-title{margin-top:3px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage{min-width:0;min-height:0;flex:1;display:flex;align-items:center;justify-content:center;padding:18px;position:relative;overflow:hidden}.slide{position:relative;width:min(100%,calc((100vh - 164px)*16/9));aspect-ratio:16/9;background:#fffef8;color:#111827;overflow:hidden;box-shadow:0 16px 50px rgba(15,23,42,.18)}.layer{position:absolute;inset:0}.element{position:absolute;overflow:hidden}.element.selected{outline:2px solid #d6aa4b;outline-offset:2px}.element.text{white-space:pre-wrap;line-height:1.45}.element.text a{color:#a16207}.element img,.element video{width:100%;height:100%;object-fit:contain}.element audio{width:100%}.rich img{max-width:100%;max-height:100%;object-fit:contain}.rich table{border-collapse:collapse;max-width:100%}.rich td,.rich th{border:1px solid #94a3b8;padding:.25em .45em}.katex-html{display:none!important}.katex-mathml{display:inline!important}.katex-formula-block .katex-mathml{display:block!important;text-align:center;margin:.35em 0}.courseware-file{position:absolute;inset:7%;border:1px solid #d7dce6;border-radius:18px;background:white;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:16px}.courseware-file iframe,.courseware-file img,.courseware-file video{width:100%;height:100%;border:0;object-fit:contain}.file-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.action,.tool{border:1px solid #d8dee8;background:#fff;color:#334155;border-radius:9px;padding:7px 10px;cursor:pointer;white-space:nowrap}.action:hover,.tool:hover{border-color:#d6aa4b;background:#fff8e7}.action.active,.tool.active{border-color:#d6aa4b;background:#fff1c9;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.action:disabled,.tool:disabled{opacity:.4;cursor:not-allowed}.page{min-width:72px;text-align:center;color:#64748b}.answer-controls,.drawing-tools,.tool-group{display:flex;align-items:center;gap:5px}.separator{width:1px;height:30px;background:#d8dee8;margin:0 2px}.annotation{position:absolute;inset:0;z-index:8;touch-action:none;pointer-events:none}.annotation.enabled{pointer-events:auto;cursor:crosshair}.empty{color:#94a3b8;text-align:center;padding:40px}.offline-badge{font-size:11px;color:#8a6518;border:1px solid #d6aa4b;border-radius:999px;padding:3px 8px;background:#fff8e7}.preset-wrap,.popup-wrap{position:relative}.swatch{display:inline-block;width:12px;height:12px;border-radius:999px;border:1px solid rgba(15,23,42,.18);vertical-align:-1px;margin-right:5px}.settings-toggle{position:absolute;right:-4px;top:-5px;width:16px;height:16px;border:0;border-radius:999px;background:#334155;color:#fff;font-size:10px;line-height:16px;padding:0;cursor:pointer}.popup{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);min-width:220px;border:1px solid #d8dee8;border-radius:12px;background:#fff;padding:10px;color:#334155;box-shadow:0 18px 40px rgba(15,23,42,.2);z-index:80}.popup.right{left:auto;right:0;transform:none}.popup.hidden{display:none}.popup-row{display:flex;align-items:center;gap:8px;margin-top:7px}.popup-row:first-child{margin-top:0}.popup label{font-size:11px;color:#64748b}.popup input[type=color]{width:34px;height:26px;padding:1px;border:1px solid #d8dee8;border-radius:6px;background:#fff}.popup input[type=range]{width:130px}.mini{font-size:11px;padding:5px 7px}.board-panel{position:absolute;z-index:22;right:2%;top:5%;width:min(42%,620px);height:80%;min-width:360px;min-height:260px;border:1px solid #cbd5e1;border-radius:16px;background:#fff;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden;resize:both}.board-panel.board-fullscreen{inset:1%!important;width:auto!important;height:auto!important;min-width:0;min-height:0;resize:none}.board-panel.hidden{display:none}.board-header{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid #e2e8f0;background:#f8fafc}.board-title{font-size:13px;font-weight:700}.board-tabs{display:flex;gap:4px;min-width:0;overflow:auto;flex:1}.board-tab{border:1px solid #d8dee8;background:#fff;border-radius:7px;padding:4px 7px;font-size:11px;cursor:pointer}.board-tab.active{border-color:#d6aa4b;background:#fff1c9}.board-area{position:relative;flex:1;min-height:0;background:#fffef8}.board-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}.color-grid{display:grid;grid-template-columns:auto auto;gap:8px;align-items:center}.font-control{display:flex;align-items:center;gap:4px;border:1px solid #d8dee8;border-radius:9px;padding:3px 6px;background:#fff;color:#64748b;font-size:11px}.font-control select{border:0;background:transparent;color:#334155;outline:none}.enter-fade{animation:fade .35s ease-out both}.enter-rise{animation:rise .4s cubic-bezier(.16,1,.3,1) both}.enter-zoom{animation:zoom .32s ease-out both}@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}@keyframes zoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media(max-width:1050px){.answer-controls{display:none}.bottombar{justify-content:flex-start;overflow-x:auto}.board-panel{left:4%;right:4%;width:auto;min-width:0}}@media(max-width:800px){.sidebar{position:absolute;z-index:25;left:0;top:0;bottom:0;width:190px}.stage{padding:8px}.topbar{padding:7px 9px}.brand{display:none}.action,.tool{padding:6px 8px}.bottombar{padding:7px;gap:5px}.drawing-tools{gap:4px}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eef1f5;color:#18212f;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}button,input,select{font:inherit}.app{height:100%;display:grid;grid-template-rows:50px minmax(0,1fr) 64px}.topbar,.bottombar{display:flex;align-items:center;gap:8px;padding:7px 12px;background:rgba(255,255,255,.96);border-color:#d8dee8;z-index:30;box-shadow:0 1px 10px rgba(15,23,42,.08)}.topbar{border-bottom:1px solid #d8dee8}.bottombar{border-top:1px solid #d8dee8;justify-content:center;overflow:visible}.brand{font-weight:800;white-space:nowrap;color:#111827}.title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#475569}.spacer{flex:1}.stage-shell{min-height:0;display:flex;position:relative}.sidebar{width:220px;min-width:220px;overflow:auto;border-right:1px solid #d8dee8;background:#f8fafc;padding:10px;transition:.18s;z-index:18}.sidebar.hidden{display:none}.thumb{display:block;width:100%;text-align:left;background:#fff;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer}.thumb:hover{border-color:#d6aa4b}.thumb.active{border-color:#d6aa4b;background:#fff8e7;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.thumb-number{font-size:11px;color:#94a3b8}.thumb-title{margin-top:3px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage{min-width:0;min-height:0;flex:1;display:flex;align-items:center;justify-content:center;padding:18px;position:relative;overflow:hidden}.slide{position:relative;width:min(100%,calc((100vh - 164px)*16/9));aspect-ratio:16/9;background:#fffef8;color:#111827;overflow:hidden;box-shadow:0 16px 50px rgba(15,23,42,.18)}.layer{position:absolute;inset:0}.element{position:absolute;overflow:hidden}.element.selected{outline:2px solid #d6aa4b;outline-offset:2px}.element.text{white-space:pre-wrap;line-height:1.45}.element.text a{color:#a16207}.element img,.element video{width:100%;height:100%;object-fit:contain}.element audio{width:100%}.rich img{max-width:100%;max-height:100%;object-fit:contain}.rich table{border-collapse:collapse;max-width:100%}.rich td,.rich th{border:1px solid #94a3b8;padding:.25em .45em}.katex-html{display:none!important}.katex-mathml{display:inline!important}.katex-formula-block .katex-mathml{display:block!important;text-align:center;margin:.35em 0}.courseware-file{position:absolute;inset:7%;border:1px solid #d7dce6;border-radius:18px;background:white;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:16px}.courseware-file iframe,.courseware-file img,.courseware-file video{width:100%;height:100%;border:0;object-fit:contain}.file-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.action,.tool{border:1px solid #d8dee8;background:#fff;color:#334155;border-radius:9px;padding:7px 10px;cursor:pointer;white-space:nowrap}.action:hover,.tool:hover{border-color:#d6aa4b;background:#fff8e7}.action.active,.tool.active{border-color:#d6aa4b;background:#fff1c9;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.action:disabled,.tool:disabled{opacity:.4;cursor:not-allowed}.page{min-width:72px;text-align:center;color:#64748b}.answer-controls,.drawing-tools,.tool-group{display:flex;align-items:center;gap:5px}.separator{width:1px;height:30px;background:#d8dee8;margin:0 2px}.annotation{position:absolute;inset:0;z-index:8;touch-action:none;pointer-events:none}.annotation.enabled{pointer-events:auto;cursor:crosshair}.empty{color:#94a3b8;text-align:center;padding:40px}.mathlab-dock{position:absolute;left:6px;top:50%;transform:translateY(-50%);z-index:95;display:none;flex-direction:column;align-items:center;gap:4px;width:44px;padding:4px;border-radius:12px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(15,23,42,.25)}.offline-badge{font-size:11px;color:#8a6518;border:1px solid #d6aa4b;border-radius:999px;padding:3px 8px;background:#fff8e7}.preset-wrap,.popup-wrap{position:relative}.swatch{display:inline-block;width:12px;height:12px;border-radius:999px;border:1px solid rgba(15,23,42,.18);vertical-align:-1px;margin-right:5px}.settings-toggle{position:absolute;right:-4px;top:-5px;width:16px;height:16px;border:0;border-radius:999px;background:#334155;color:#fff;font-size:10px;line-height:16px;padding:0;cursor:pointer}.popup{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);min-width:220px;border:1px solid #d8dee8;border-radius:12px;background:#fff;padding:10px;color:#334155;box-shadow:0 18px 40px rgba(15,23,42,.2);z-index:80}.popup.right{left:auto;right:0;transform:none}.popup.hidden{display:none}.popup-row{display:flex;align-items:center;gap:8px;margin-top:7px}.popup-row:first-child{margin-top:0}.popup label{font-size:11px;color:#64748b}.popup input[type=color]{width:34px;height:26px;padding:1px;border:1px solid #d8dee8;border-radius:6px;background:#fff}.popup input[type=range]{width:130px}.mini{font-size:11px;padding:5px 7px}.board-panel{position:absolute;z-index:22;right:2%;top:5%;width:min(42%,620px);height:80%;min-width:360px;min-height:260px;border:1px solid #cbd5e1;border-radius:16px;background:#fff;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden;resize:both}.board-panel.board-fullscreen{inset:1%!important;width:auto!important;height:auto!important;min-width:0;min-height:0;resize:none}.board-panel.hidden{display:none}.board-header{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid #e2e8f0;background:#f8fafc}.board-title{font-size:13px;font-weight:700}.board-tabs{display:flex;gap:4px;min-width:0;overflow:auto;flex:1}.board-tab{border:1px solid #d8dee8;background:#fff;border-radius:7px;padding:4px 7px;font-size:11px;cursor:pointer}.board-tab.active{border-color:#d6aa4b;background:#fff1c9}.board-area{position:relative;flex:1;min-height:0;background:#fffef8}.board-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}.color-grid{display:grid;grid-template-columns:auto auto;gap:8px;align-items:center}.font-control{display:flex;align-items:center;gap:4px;border:1px solid #d8dee8;border-radius:9px;padding:3px 6px;background:#fff;color:#64748b;font-size:11px}.font-control select{border:0;background:transparent;color:#334155;outline:none}.enter-fade{animation:fade .35s ease-out both}.enter-rise{animation:rise .4s cubic-bezier(.16,1,.3,1) both}.enter-zoom{animation:zoom .32s ease-out both}@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}@keyframes zoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media(max-width:1050px){.answer-controls{display:none}.bottombar{justify-content:flex-start;overflow-x:auto}.board-panel{left:4%;right:4%;width:auto;min-width:0}}@media(max-width:800px){.sidebar{position:absolute;z-index:25;left:0;top:0;bottom:0;width:190px}.stage{padding:8px}.topbar{padding:7px 9px}.brand{display:none}.action,.tool{padding:6px 8px}.bottombar{padding:7px;gap:5px}.drawing-tools{gap:4px}}
 </style>
 </head>
 <body>
@@ -258,6 +266,7 @@ export async function buildOfflineLessonCoursewareHtml(
     <aside id="sidebar" class="sidebar"></aside>
     <section class="stage">
       <div id="slide" class="slide" aria-live="polite"></div>
+      <aside id="mathLabDock" class="mathlab-dock" aria-label="数学实验工具栏"></aside>
       <canvas id="annotation" class="annotation" aria-label="课件批注画布"></canvas>
       <section id="boardPanel" class="board-panel hidden" aria-label="板书 1">
         <header class="board-header">
@@ -356,6 +365,7 @@ export async function buildOfflineLessonCoursewareHtml(
 (function(){
 "use strict";
 var deck=${data};
+var mathLabSubject=${safeJsonForScript((courseware.subject || "").trim())};
 var index=0;
 var animationProgress=Object.create(null);
 var visibility={options:true,answer:false,analysis:false,supplementary:false};
@@ -468,6 +478,714 @@ function maskInlineAnswers(node,slide){
     if(Number(answer.getAttribute("data-answer-step"))>last)answer.textContent="______";
   });
 }
+function hexWithAlpha(hex,alpha){
+  if(!/^#[0-9a-fA-F]{6}$/.test(String(hex||"")))return hex;
+  var r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+  return "rgba("+r+", "+g+", "+b+", "+alpha+")";
+}
+function parseMathLabSnapshot(content){
+  if(typeof content!=="string"||!content.trim())return null;
+  try{
+    var parsed=JSON.parse(content);
+    if(!parsed||typeof parsed!=="object"||parsed.kind!=="mathLab")return null;
+    var version=typeof parsed.version==="number"?parsed.version:0;
+    if(version<=0||version>1)return null;
+    var objects2d=parsed.geometry2d&&Array.isArray(parsed.geometry2d.objects)?parsed.geometry2d.objects:[];
+    var objects3d=parsed.geometry3d&&Array.isArray(parsed.geometry3d.objects)?parsed.geometry3d.objects:[];
+    return {
+      tab:parsed.tab==="3d"?"3d":"2d",
+      objects2d:objects2d.filter(function(item){return item&&typeof item==="object";}),
+      objects3d:objects3d.filter(function(item){return item&&typeof item==="object";})
+    };
+  }catch(error){return null;}
+}
+function mathLabPoint2D(objects,id){
+  for(var i=0;i<objects.length;i++){
+    var object=objects[i];
+    if(object.id!==id||object.type!=="point")continue;
+    if(object.kind==="free")return {x:Number(object.x)||0,y:Number(object.y)||0};
+    if(object.kind==="midpoint"){
+      var first=mathLabPoint2D(objects,object.parents&&object.parents[0]);
+      var second=mathLabPoint2D(objects,object.parents&&object.parents[1]);
+      if(first&&second)return {x:(first.x+second.x)/2,y:(first.y+second.y)/2};
+    }
+    return null;
+  }
+  return null;
+}
+function mathLabResolveLinear2D(objects,id,visited){
+  var map={};objects.forEach(function(item){if(item&&item.id)map[item.id]=item;});
+  var object=map[id];
+  if(!object||(object.type!=="segment"&&object.type!=="line"&&object.type!=="ray"))return null;
+  if(object.kind==="two-point"){
+    var a=mathLabPoint2D(objects,object.parents&&object.parents[0]);
+    var b=mathLabPoint2D(objects,object.parents&&object.parents[1]);
+    if(!a||!b)return null;
+    var dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+    if(len<1e-9)return null;
+    return {origin:a,direction:{x:dx/len,y:dy/len},from:a,to:b};
+  }
+  var through=mathLabPoint2D(objects,object.parents&&object.parents[0]);
+  var baseId=object.parents&&object.parents[1];
+  if(!through||!baseId||(visited&&visited[baseId]))return null;
+  var nextVisited={};if(visited)Object.keys(visited).forEach(function(key){nextVisited[key]=true;});nextVisited[baseId]=true;
+  var base=mathLabResolveLinear2D(objects,baseId,nextVisited);
+  if(!base)return null;
+  var direction=object.kind==="perpendicular"?{x:-base.direction.y,y:base.direction.x}:base.direction;
+  return {origin:through,direction:direction,from:through,to:{x:through.x+direction.x,y:through.y+direction.y}};
+}
+function drawMathLab2D(canvas,snapshot,palette){
+  var rect=canvas.getBoundingClientRect();
+  var width=Math.max(1,Math.round(rect.width||canvas.clientWidth||320));
+  var height=Math.max(1,Math.round(rect.height||canvas.clientHeight||180));
+  var dpr=window.devicePixelRatio||1;
+  canvas.width=Math.max(1,Math.round(width*dpr));canvas.height=Math.max(1,Math.round(height*dpr));
+  var ctx=canvas.getContext("2d");if(!ctx)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle=palette.background;ctx.fillRect(0,0,width,height);
+  var objects=snapshot.objects2d;
+  var view=snapshot.view;
+  var transform=view||{scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
+  var toScreen=function(point){return {x:transform.originX+point.x*transform.scale,y:transform.originY-point.y*transform.scale};};
+  ctx.lineWidth=1;ctx.strokeStyle=palette.gridMinor;
+  if(snapshot.gridVisible!==false){
+  for(var gx=-8;gx<=8;gx++){
+    var sx=transform.originX+gx*transform.scale;
+    ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,height);ctx.stroke();
+  }
+  for(var gy=-8;gy<=8;gy++){
+    var sy=transform.originY-gy*transform.scale;
+    ctx.beginPath();ctx.moveTo(0,sy);ctx.lineTo(width,sy);ctx.stroke();
+  }
+  ctx.strokeStyle=palette.axis;ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.moveTo(0,transform.originY);ctx.lineTo(width,transform.originY);
+  ctx.moveTo(transform.originX,0);ctx.lineTo(transform.originX,height);ctx.stroke();
+  }
+  objects.forEach(function(object){
+    if(!object||object.visible===false)return;
+    var style=object.style||{};
+    var color=style.color||palette.line;
+    var lineWidth=style.lineWidth||2;
+    if(object.type==="point"){
+      var point=mathLabPoint2D(objects,object.id);if(!point)return;
+      var screen=toScreen(point);
+      ctx.beginPath();ctx.arc(screen.x,screen.y,style.pointSize||4.5,0,Math.PI*2);
+      ctx.fillStyle=color;ctx.fill();
+      if(style.showLabel!==false&&object.label){ctx.fillStyle=palette.text;ctx.font="12px ui-monospace,monospace";ctx.fillText(object.label,screen.x+7,screen.y-7);}
+      return;
+    }
+    if(object.type==="polygon"){
+      var points=(object.parents||[]).map(function(id){return mathLabPoint2D(objects,id);}).filter(Boolean);
+      if(points.length<3)return;
+      ctx.beginPath();
+      points.forEach(function(point,index){var screen=toScreen(point);if(index===0)ctx.moveTo(screen.x,screen.y);else ctx.lineTo(screen.x,screen.y);});
+      ctx.closePath();ctx.fillStyle=hexWithAlpha(color,style.fillOpacity!=null?style.fillOpacity:0.16);ctx.fill();
+      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;ctx.stroke();
+      return;
+    }
+    if(object.type==="circle"){
+      var center=mathLabPoint2D(objects,object.parents&&object.parents[0]);
+      var through=mathLabPoint2D(objects,object.parents&&object.parents[1]);
+      if(!center||!through)return;
+      var centerScreen=toScreen(center),radius=Math.hypot(through.x-center.x,through.y-center.y)*transform.scale;
+      ctx.beginPath();ctx.arc(centerScreen.x,centerScreen.y,radius,0,Math.PI*2);
+      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;ctx.stroke();
+      return;
+    }
+    if(object.type==="segment"||object.type==="line"||object.type==="ray"){
+      var geometry=mathLabResolveLinear2D(objects,object.id);
+      if(!geometry)return;
+      var fromScreen=toScreen(geometry.from),toScreenPoint=toScreen(geometry.to);
+      if(object.type!=="segment"){
+        var span=width+height;
+        fromScreen=toScreen({x:geometry.origin.x-geometry.direction.x*span/transform.scale,y:geometry.origin.y-geometry.direction.y*span/transform.scale});
+        if(object.type==="ray"){toScreenPoint=toScreen({x:geometry.origin.x+geometry.direction.x*span/transform.scale,y:geometry.origin.y+geometry.direction.y*span/transform.scale});}
+        else{toScreenPoint=toScreen({x:geometry.origin.x+geometry.direction.x*span/transform.scale,y:geometry.origin.y+geometry.direction.y*span/transform.scale});}
+      }
+      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;
+      if(object.type==="line")ctx.setLineDash([6,4]);
+      ctx.beginPath();ctx.moveTo(fromScreen.x,fromScreen.y);ctx.lineTo(toScreenPoint.x,toScreenPoint.y);ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+    if(object.type==="function"){
+      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;
+      ctx.beginPath();
+      var started=false;
+      for(var px=0;px<=width;px+=3){
+        var worldX=(px-transform.originX)/transform.scale;
+        var worldY=NaN;
+        try{worldY=safeEvalMathExpression(object.expression,worldX);}catch(error){worldY=NaN;}
+        if(!Number.isFinite(worldY)||Math.abs(worldY)>1e5){started=false;continue;}
+        var py=transform.originY-worldY*transform.scale;
+        if(!started){ctx.moveTo(px,py);started=true;}else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+    }
+  });
+  if(objects.length===0){
+    ctx.fillStyle=palette.mutedText;ctx.font="12px system-ui,sans-serif";ctx.textAlign="center";
+    ctx.fillText("空白数学实验",width/2,height/2);
+  }
+}
+function safeEvalMathExpression(expression,x){
+  var source=String(expression||"").replace(/^y\\s*=\\s*/i,"").replace(/\\bx\\b/g,"("+x+")");
+  if(/[^0-9+\\-*/().,^\\s]|Math\\./.test(source.replace(/\\b(sin|cos|tan|sqrt|abs|ln|log|exp|pow|pi|e)\\b/g,"")))return Number.NaN;
+  var mapped=source
+    .replace(/\\^/g,"**")
+    .replace(/\\bsin\\s*\\(/g,"Math.sin(")
+    .replace(/\\bcos\\s*\\(/g,"Math.cos(")
+    .replace(/\\btan\\s*\\(/g,"Math.tan(")
+    .replace(/\\bsqrt\\s*\\(/g,"Math.sqrt(")
+    .replace(/\\babs\\s*\\(/g,"Math.abs(")
+    .replace(/\\bln\\s*\\(/g,"Math.log(")
+    .replace(/\\blog\\s*\\(/g,"Math.log10(")
+    .replace(/\\bexp\\s*\\(/g,"Math.exp(")
+    .replace(/\\bpi\\b/g,"Math.PI");
+  if(/[A-Za-z_]/.test(mapped.replace(/Math\\.[a-zA-Z0-9]+/g,"")))return Number.NaN;
+  return Function("return ("+mapped+");")();
+}
+var mathLabSeed=0;
+function mathLabNewId(prefix){mathLabSeed+=1;return prefix+"-"+Date.now().toString(36)+"-"+mathLabSeed.toString(36);}
+function mathLabNextLabel(objects,prefix,alphabet){
+  var used={};objects.forEach(function(item){if(item&&item.label)used[item.label]=true;});
+  if(alphabet){
+    var letters="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for(var round=0;round<20;round+=1){
+      for(var i=0;i<letters.length;i+=1){
+        var candidate=round===0?letters[i]:letters[i]+round;
+        if(!used[candidate])return candidate;
+      }
+    }
+  }
+  for(var index=1;index<500;index+=1){if(!used[prefix+index])return prefix+index;}
+  return prefix+(objects.length+1);
+}
+function mathLabAddPoint2D(objects,world){
+  var point={id:mathLabNewId("geo"),type:"point",label:mathLabNextLabel(objects,"P",true),kind:"free",x:world.x,y:world.y,parents:[],visible:true};
+  return {objects:objects.concat([point]),id:point.id};
+}
+function mathLabHitObject2D(objects,object,screen,view){
+  var toScreen=function(point){return {x:view.originX+point.x*view.scale,y:view.originY-point.y*view.scale};};
+  if(object.type==="segment"||object.type==="line"||object.type==="ray"){
+    var geometry=mathLabResolveLinear2D(objects,object.id);
+    if(!geometry)return false;
+    var a=toScreen(geometry.from),b=toScreen(geometry.to);
+    var dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+    if(len2<1e-9)return Math.hypot(screen.x-a.x,screen.y-a.y)<=9;
+    var t=Math.max(0,Math.min(1,((screen.x-a.x)*dx+(screen.y-a.y)*dy)/len2));
+    return Math.hypot(screen.x-(a.x+dx*t),screen.y-(a.y+dy*t))<=9;
+  }
+  if(object.type==="circle"){
+    var center=mathLabPoint2D(objects,object.parents&&object.parents[0]);
+    var through=mathLabPoint2D(objects,object.parents&&object.parents[1]);
+    if(!center||!through)return false;
+    var radius=Math.hypot(through.x-center.x,through.y-center.y)*view.scale;
+    var centerScreen=toScreen(center);
+    return Math.abs(Math.hypot(screen.x-centerScreen.x,screen.y-centerScreen.y)-radius)<=9;
+  }
+  if(object.type==="polygon"){
+    var points=(object.parents||[]).map(function(id){return mathLabPoint2D(objects,id);}).filter(Boolean);
+    if(points.length<3)return false;
+    var inside=false;
+    for(var i=0,j=points.length-1;i<points.length;j=i,i+=1){
+      var pi=toScreen(points[i]),pj=toScreen(points[j]);
+      if((pi.y>screen.y)!==(pj.y>screen.y)&&screen.x<((pj.x-pi.x)*(screen.y-pi.y))/(pj.y-pi.y||1e-9)+pi.x)inside=!inside;
+    }
+    return inside;
+  }
+  return false;
+}
+function mathLabObjectById(objects,id){
+  for(var i=0;i<objects.length;i+=1){if(objects[i]&&objects[i].id===id)return objects[i];}
+  return null;
+}
+/** 脱机课件中的作图工具：仅实现平面几何，立体几何需在线课堂。 */
+function applyMathLabToolClick(snapshot,input){
+  var objects=input.tab==="3d"?snapshot.objects3d:snapshot.objects2d;
+  var tool=input.tool,pending=input.pendingIds.slice(),world=input.world,selectedId=input.selectedId||null;
+  var next=objects.slice(),changed=false,message="",newSelected=selectedId;
+  if(input.tab==="3d"){
+    return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"脱机课件暂不支持立体几何作图，请在在线课堂中操作"};
+  }
+  if(tool==="move"){return {objects:objects,pendingIds:[],selectedId:input.pointId||input.objectId||null,changed:false,message:""};}
+  if(tool==="point"){
+    var addedPoint=mathLabAddPoint2D(next,world);next=addedPoint.objects;newSelected=addedPoint.id;changed=true;
+    return {objects:next,pendingIds:[],selectedId:newSelected,changed:changed,message:"已添加点"};
+  }
+  if(tool==="segment"||tool==="line"||tool==="ray"||tool==="circle"){
+    var pickedId=input.pointId;
+    if(!pickedId){var created=mathLabAddPoint2D(next,world);next=created.objects;pickedId=created.id;changed=true;}
+    if(pending.length===0)return {objects:next,pendingIds:[pickedId],selectedId:pickedId,changed:changed,message:"请再点击一个点"};
+    if(pending[0]===pickedId)return {objects:next,pendingIds:[],selectedId:pickedId,changed:changed,message:"请选择另一个点"};
+    var linear={id:mathLabNewId("geo"),type:tool==="circle"?"circle":tool,label:mathLabNextLabel(next,tool==="circle"?"c":"l"),kind:tool==="circle"?undefined:"two-point",parents:[pending[0],pickedId],visible:true};
+    if(tool==="circle")delete linear.kind;
+    next=next.concat([linear]);
+    return {objects:next,pendingIds:[],selectedId:linear.id,changed:true,message:"已创建对象"};
+  }
+  if(tool==="polygon"){
+    var vertexId=input.pointId;
+    if(vertexId&&pending.length>=3&&vertexId===pending[0]){
+      var closed={id:mathLabNewId("geo"),type:"polygon",label:mathLabNextLabel(next,"poly"),parents:pending.slice(),visible:true};
+      return {objects:next.concat([closed]),pendingIds:[],selectedId:closed.id,changed:true,message:"已创建多边形"};
+    }
+    if(!vertexId){var newVertex=mathLabAddPoint2D(next,world);next=newVertex.objects;vertexId=newVertex.id;changed=true;}
+    if(pending.indexOf(vertexId)>=0){
+      return {objects:next,pendingIds:pending,selectedId:vertexId,changed:changed,message:"该点已加入多边形，点击第一个点或“完成多边形”闭合"};
+    }
+    var nextPending=pending.concat([vertexId]);
+    return {objects:next,pendingIds:nextPending,selectedId:vertexId,changed:changed,message:nextPending.length>=3?"点击第一个点或“完成多边形”闭合":"继续点击添加顶点"};
+  }
+  if(tool==="midpoint"){
+    if(!input.pointId)return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"请依次点击两个已有点"};
+    if(pending.length===0)return {objects:objects,pendingIds:[input.pointId],selectedId:input.pointId,changed:false,message:""};
+    if(pending[0]===input.pointId)return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"请选择两个不同的点"};
+    var midpoint={id:mathLabNewId("geo"),type:"point",label:mathLabNextLabel(next,"M",true),kind:"midpoint",x:0,y:0,parents:[pending[0],input.pointId],visible:true};
+    return {objects:next.concat([midpoint]),pendingIds:[],selectedId:midpoint.id,changed:true,message:"已创建中点"};
+  }
+  if(tool==="length"||tool==="angle"){
+    if(!input.pointId)return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:tool==="length"?"请点击两个已有点":"请依次点击三个已有点"};
+    var measurePending=pending.concat([input.pointId]);
+    var required=tool==="length"?2:3;
+    if(measurePending.length<required)return {objects:objects,pendingIds:measurePending,selectedId:input.pointId,changed:false,message:""};
+    if(Object.keys(measurePending.reduce(function(acc,id){acc[id]=true;return acc;},{})).length<required){
+      return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"请选择不同的点"};
+    }
+    var measure={id:mathLabNewId("geo"),type:tool,label:mathLabNextLabel(next,tool==="length"?"d":"α"),parents:measurePending,visible:true};
+    return {objects:next.concat([measure]),pendingIds:[],selectedId:measure.id,changed:true,message:tool==="length"?"已度量长度":"已度量角度"};
+  }
+  if(tool==="area"){
+    var target=input.objectId?mathLabObjectById(objects,input.objectId):null;
+    if(!target||target.type!=="polygon")return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"请点击一个多边形"};
+    var area={id:mathLabNewId("geo"),type:"area",label:mathLabNextLabel(next,"S"),parents:[target.id],visible:true};
+    return {objects:next.concat([area]),pendingIds:[],selectedId:area.id,changed:true,message:"已度量面积"};
+  }
+  return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"脱机课件暂不支持该工具"};
+}
+function finishMathLabPending(snapshot,input){
+  var objects=input.tab==="3d"?snapshot.objects3d:snapshot.objects2d;
+  if(input.tab==="3d"||input.tool!=="polygon"){
+    return {objects:objects,pendingIds:input.pendingIds,selectedId:input.selectedId||null,changed:false,message:"脱机课件暂不支持该操作"};
+  }
+  if(input.pendingIds.length<3){
+    return {objects:objects,pendingIds:input.pendingIds,selectedId:input.selectedId||null,changed:false,message:"至少需要 3 个顶点"};
+  }
+  var polygon={id:mathLabNewId("geo"),type:"polygon",label:mathLabNextLabel(objects,"poly"),parents:input.pendingIds.slice(),visible:true};
+  return {objects:objects.concat([polygon]),pendingIds:[],selectedId:polygon.id,changed:true,message:"已创建多边形"};
+}
+function mathLabRing3D(radius,sides,z){
+  var ring=[];
+  for(var index=0;index<sides;index+=1){
+    var angle=Math.PI/2+(index/sides)*Math.PI*2;
+    ring.push({x:Math.cos(angle)*radius,y:Math.sin(angle)*radius,z:z});
+  }
+  return ring;
+}
+function mathLabAddPoint3D(objects,coordinate){
+  var point={id:mathLabNewId("solid"),type:"point3d",label:mathLabNextLabel(objects,"P",true),kind:"free",x:coordinate.x,y:coordinate.y,z:coordinate.z,parents:[],visible:true};
+  return {objects:objects.concat([point]),id:point.id};
+}
+function mathLabAppendPrism(objects,base,offset){
+  var next=objects.slice(),pointIds=[],count=base.length;
+  var coordinates=base.concat(base.map(function(point){return {x:point.x+offset.x,y:point.y+offset.y,z:point.z+offset.z};}));
+  coordinates.forEach(function(coordinate){var added=mathLabAddPoint3D(next,coordinate);next=added.objects;pointIds.push(added.id);});
+  function addEdge(a,b){next=next.concat([{id:mathLabNewId("solid"),type:"edge3d",label:mathLabNextLabel(next,"e"),parents:[a,b],visible:true}]);}
+  function addFace(ids){next=next.concat([{id:mathLabNewId("solid"),type:"face3d",label:mathLabNextLabel(next,"f"),parents:ids,color:"#5A95BF",visible:true}]);}
+  for(var index=0;index<count;index+=1){
+    var nextIndex=(index+1)%count;
+    addEdge(pointIds[index],pointIds[nextIndex]);
+    addEdge(pointIds[count+index],pointIds[count+nextIndex]);
+    addEdge(pointIds[index],pointIds[count+index]);
+  }
+  var bottom=[],top=[];
+  for(var i=0;i<count;i+=1){bottom.unshift(pointIds[count-1-i]);top.push(pointIds[count+i]);}
+  addFace(bottom);addFace(top);
+  for(var side=0;side<count;side+=1){
+    var sideNext=(side+1)%count;
+    addFace([pointIds[side],pointIds[sideNext],pointIds[count+sideNext],pointIds[count+side]]);
+  }
+  return {objects:next,pointIds:pointIds};
+}
+function mathLabAppendPyramid(objects,base,apex){
+  var next=objects.slice(),pointIds=[],count=base.length;
+  base.concat([apex]).forEach(function(coordinate){var added=mathLabAddPoint3D(next,coordinate);next=added.objects;pointIds.push(added.id);});
+  function addEdge(a,b){next=next.concat([{id:mathLabNewId("solid"),type:"edge3d",label:mathLabNextLabel(next,"e"),parents:[a,b],visible:true}]);}
+  function addFace(ids){next=next.concat([{id:mathLabNewId("solid"),type:"face3d",label:mathLabNextLabel(next,"f"),parents:ids,color:"#D4A24C",visible:true}]);}
+  var apexIndex=count;
+  for(var index=0;index<count;index+=1){
+    var nextIndex=(index+1)%count;
+    addEdge(pointIds[index],pointIds[nextIndex]);
+    addEdge(pointIds[index],pointIds[apexIndex]);
+  }
+  var bottom=[];
+  for(var i=0;i<count;i+=1)bottom.unshift(pointIds[count-1-i]);
+  addFace(bottom);
+  for(var side=0;side<count;side+=1)addFace([pointIds[side],pointIds[(side+1)%count],pointIds[apexIndex]]);
+  return {objects:next,pointIds:pointIds};
+}
+function mathLabAppendBox(objects,size){
+  var hx=size.x/2,hy=size.y/2,hz=size.z/2;
+  var base=[
+    {x:-hx,y:-hy,z:-hz},{x:hx,y:-hy,z:-hz},{x:hx,y:hy,z:-hz},{x:-hx,y:hy,z:-hz}
+  ];
+  return mathLabAppendPrism(objects,base,{x:0,y:0,z:size.z});
+}
+function buildMathLabModel(id,objects){
+  var result=null;
+  if(id==="cube")result=mathLabAppendBox(objects,{x:3,y:3,z:3});
+  else if(id==="cuboid")result=mathLabAppendBox(objects,{x:4,y:3,z:3});
+  else if(id==="parallelepiped")result=mathLabAppendPrism(objects,[
+    {x:-2,y:-1.2,z:-1.5},{x:2,y:-1.2,z:-1.5},{x:2,y:1.2,z:-1.5},{x:-2,y:1.2,z:-1.5}
+  ],{x:0.9,y:0.6,z:3});
+  else if(id==="prism")result=mathLabAppendPrism(objects,[
+    {x:-2,y:-1.5,z:-1.5},{x:2,y:-1.5,z:-1.5},{x:0,y:2,z:-1.5}
+  ],{x:0,y:0,z:3});
+  else if(id==="regularPrism")result=mathLabAppendPrism(objects,mathLabRing3D(1.8,6,-1.5),{x:0,y:0,z:3});
+  else if(id==="pyramid")result=mathLabAppendPyramid(objects,[
+    {x:-2,y:-1.5,z:-1.5},{x:2,y:-1.5,z:-1.5},{x:2,y:-1.5,z:1.5},{x:-2,y:-1.5,z:1.5}
+  ],{x:0,y:0,z:2.4});
+  else if(id==="tetrahedron")result=mathLabAppendPyramid(objects,mathLabRing3D(2,3,-1.4),{x:0,y:0,z:2});
+  else if(id==="cylinder")result=mathLabAppendPrism(objects,mathLabRing3D(1.6,20,-1.6),{x:0,y:0,z:3.2});
+  else if(id==="cone")result=mathLabAppendPyramid(objects,mathLabRing3D(1.8,20,-1.6),{x:0,y:0,z:1.6});
+  if(!result)return {objects:objects,pointIds:[]};
+  return {objects:result.objects,pointIds:result.pointIds};
+}
+var MATH_LAB_TOOL2D=[
+  {id:"move",label:"移动/选择"},{id:"point",label:"点"},{id:"segment",label:"线段"},{id:"line",label:"直线"},
+  {id:"ray",label:"射线"},{id:"polygon",label:"多边形"},{id:"circle",label:"圆"},{id:"midpoint",label:"中点"},
+  {id:"length",label:"度量长度"},{id:"angle",label:"度量角度"},{id:"area",label:"度量面积"}
+];
+var MATH_LAB_TOOL3D=[
+  {id:"move",label:"移动/旋转"},{id:"point",label:"顶点"},{id:"edge",label:"棱"},{id:"face",label:"面"},
+  {id:"midpoint",label:"中点"},{id:"distance",label:"度量距离"},{id:"angle",label:"度量角度"},
+  {id:"area",label:"度量面积"},{id:"volume",label:"度量体积"}
+];
+var MATH_LAB_MODELS=[
+  {id:"cube",label:"正方体"},{id:"cuboid",label:"长方体"},{id:"parallelepiped",label:"平行六面体"},
+  {id:"prism",label:"三棱柱"},{id:"regularPrism",label:"棱柱"},{id:"pyramid",label:"四棱锥"},
+  {id:"tetrahedron",label:"三棱锥"},{id:"cylinder",label:"圆柱"},{id:"cone",label:"圆锥"}
+];
+/** 折叠在上课页面左侧的数学实验工具栏；按钮尺寸固定，不随画布缩放变化。 */
+var MathLabDock=(function(){
+  var host=null,sessions=[],expanded=false,modelsExpanded=false,showModels=false,scrollStep=108;
+  var activeSession=function(){return sessions.length?sessions[sessions.length-1]:null;};
+  var buttonStyle="width:36px;height:36px;flex:0 0 36px;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:#334155;cursor:pointer;font-size:11px;font-weight:600";
+  function makeButton(text,label,onClick,active){
+    var node=document.createElement("button");
+    node.type="button";
+    node.setAttribute("aria-label",label);
+    node.title=label;
+    node.textContent=text;
+    node.style.cssText=buttonStyle+(active?";background:#111827;color:#f6c453":"");
+    node.addEventListener("click",function(event){event.stopPropagation();onClick();});
+    return node;
+  }
+  function render(){
+    if(!host)return;
+    host.innerHTML="";
+    var session=activeSession();
+    if(!session){host.style.display="none";return;}
+    host.style.display="flex";
+    host.setAttribute("data-dock-state",expanded?"expanded":"collapsed");
+    host.setAttribute("data-models-state",showModels?(modelsExpanded?"expanded":"collapsed"):"hidden");
+    host.appendChild(makeButton(expanded?"◂":"▸",expanded?"折叠工具栏":"展开工具栏",function(){expanded=!expanded;render();}));
+    if(!expanded)return;
+    host.appendChild(makeButton("▲","向上滚动工具",function(){
+      var list=host.querySelector(".mathlab-dock-tools");
+      if(list)list.scrollTop-=scrollStep;
+    }));
+    var list=document.createElement("div");
+    list.className="mathlab-dock-tools";
+    list.style.cssText="max-height:38vh;width:100%;display:flex;flex-direction:column;align-items:center;gap:4px;overflow-y:auto;overscroll-behavior:contain";
+    host.appendChild(list);
+    var tab=session.getTab(),tool=session.getTool();
+    function addGroup(title,tools,dimension){
+      var heading=document.createElement("span");
+      heading.textContent=title;
+      heading.style.cssText="font-size:9px;font-weight:600;color:#94a3b8;line-height:1";
+      list.appendChild(heading);
+      tools.forEach(function(item){
+        var node=makeButton(item.label.slice(0,2),(dimension==="2d"?"平面几何":"立体几何")+item.label,function(){
+          if(session.getTab()!==dimension)session.setTab(dimension);
+          session.setTool(item.id);
+        },tab===dimension&&tool===item.id);
+        node.setAttribute("data-tool-dimension",dimension);
+        node.setAttribute("data-tool",item.id);
+        list.appendChild(node);
+      });
+    }
+    addGroup("平面",MATH_LAB_TOOL2D,"2d");
+    addGroup("立体",MATH_LAB_TOOL3D,"3d");
+    var viewHeading=document.createElement("span");
+    viewHeading.textContent="视图";
+    viewHeading.style.cssText="font-size:9px;font-weight:600;color:#94a3b8;line-height:1";
+    list.appendChild(viewHeading);
+    list.appendChild(makeButton("＋","放大画布",function(){session.zoomIn();}));
+    list.appendChild(makeButton("－","缩小画布",function(){session.zoomOut();}));
+    list.appendChild(makeButton("⌖","重置视图",function(){session.resetView();}));
+    list.appendChild(makeButton("▦",session.getShowGrid()?"隐藏网格":"显示网格",function(){session.toggleGrid();}));
+    list.appendChild(makeButton("↺","重置实验",function(){session.resetExperiment();}));
+    if(session.getPendingIds().length>=3&&tab==="2d"&&tool==="polygon"){
+      list.appendChild(makeButton("✓","完成多边形",function(){session.finishPending();}));
+    }
+    host.appendChild(makeButton("▼","向下滚动工具",function(){
+      var target=host.querySelector(".mathlab-dock-tools");
+      if(target)target.scrollTop+=scrollStep;
+    }));
+    if(showModels){
+      var models=document.createElement("div");
+      models.className="mathlab-dock-models";
+      models.style.cssText="width:100%;display:flex;flex-direction:column;align-items:center;gap:4px;border-top:1px solid #e2e8f0;padding-top:4px";
+      models.appendChild(makeButton(modelsExpanded?"▾":"◈",modelsExpanded?"折叠常见数学模型":"展开常见数学模型",function(){modelsExpanded=!modelsExpanded;render();}));
+      if(modelsExpanded){
+        MATH_LAB_MODELS.forEach(function(model){
+          var node=makeButton(model.label.slice(0,2),"插入"+model.label,function(){session.insertModel(model.id);});
+          node.setAttribute("data-model",model.id);
+          models.appendChild(node);
+        });
+      }
+      host.appendChild(models);
+    }
+    var status=document.createElement("span");
+    status.className="sr-only";
+    status.setAttribute("data-testid","math-lab-embed-dock-status");
+    status.style.cssText="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)";
+    status.textContent=session.getHint();
+    host.appendChild(status);
+  }
+  return {
+    mount:function(node){host=node;render();},
+    isAvailable:function(){return Boolean(host);},
+    attach:function(controller){sessions.push(controller);render();},
+    reset:function(){sessions=[];render();},
+    setShowModels:function(value){showModels=Boolean(value);render();},
+    render:render,
+    initial:function(content){return parseMathLabSnapshot(content);}
+  };
+})();
+function renderMathLabEmbed(element){
+  var snapshot=parseMathLabSnapshot(element.content);
+  var wrap=document.createElement("div");
+  wrap.className="mathlab-embed";
+  wrap.style.cssText="position:relative;width:100%;height:100%;overflow:hidden;border-radius:8px;background:#fff;border:1px solid #d8dee8";
+  if(!snapshot){
+    wrap.innerHTML='<div style="height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;color:#64748b">数学实验内容无效或已损坏</div>';
+    return wrap;
+  }
+  var activeTab=snapshot.tab;
+  if(activeTab==="2d"&&snapshot.objects2d.length===0&&snapshot.objects3d.length>0)activeTab="3d";
+  if(activeTab==="3d"&&snapshot.objects3d.length===0&&snapshot.objects2d.length>0)activeTab="2d";
+  var canvas=document.createElement("canvas");
+  canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab";
+  wrap.appendChild(canvas);
+  var palette={background:"#ffffff",gridMinor:"#eef2f7",axis:"#94a3b8",text:"#102a43",mutedText:"#64748b",line:"#243b53",point:"#b8842f",selection:"#b8842f",pointFill:"#ffffff",dependentPoint:"#94a3b8",polygonStroke:"#243b53",circle:"#243b53",measurement:"#475569",draft:"#b8842f"};
+  canvas.setAttribute("data-math-lab-tab",activeTab);
+  var selectedId=null;
+  var drag=null;
+  var pendingIds=[];
+  var tool="move";
+  var hint="";
+  // 画图工具由页面左侧的折叠工具栏统一提供，离线版与在线版保持一致。
+  var applyToolClick=function(payload){
+    var result=applyMathLabToolClick(snapshot,{
+      tab:activeTab,tool:tool,pendingIds:pendingIds,world:payload.world,pointId:payload.pointId,
+      objectId:payload.objectId,selectedId:selectedId
+    });
+    pendingIds=result.pendingIds;
+    selectedId=result.selectedId;
+    hint=result.message||"";
+    if(result.changed){
+      if(activeTab==="3d")snapshot.objects3d=result.objects3d;else snapshot.objects2d=result.objects2d;
+    }
+    wrap.setAttribute("data-selected-id",selectedId||"");
+    wrap.setAttribute("data-active-tool",tool);
+    draw();
+    renderDock();
+  };
+  var finishPending=function(){
+    var result=finishMathLabPending(snapshot,{tab:activeTab,tool:tool,pendingIds:pendingIds,selectedId:selectedId});
+    pendingIds=result.pendingIds;
+    selectedId=result.selectedId;
+    hint=result.message||"";
+    if(result.changed){
+      if(activeTab==="3d")snapshot.objects3d=result.objects3d;else snapshot.objects2d=result.objects2d;
+    }
+    wrap.setAttribute("data-selected-id",selectedId||"");
+    draw();
+    renderDock();
+  };
+  var draw=function(){
+    if(activeTab==="3d"){
+      var ctx=canvas.getContext("2d");if(!ctx)return;
+      var rect=canvas.getBoundingClientRect(),width=Math.max(1,Math.round(rect.width||320)),height=Math.max(1,Math.round(rect.height||180)),dpr=window.devicePixelRatio||1;
+      canvas.width=Math.max(1,Math.round(width*dpr));canvas.height=Math.max(1,Math.round(height*dpr));ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.fillStyle=palette.background;ctx.fillRect(0,0,width,height);
+      ctx.fillStyle=palette.text;ctx.font="12px system-ui,sans-serif";ctx.textAlign="center";
+      ctx.fillText("立体几何实验 · "+snapshot.objects3d.length+" 个对象",width/2,height/2-8);
+      ctx.fillStyle=palette.mutedText;ctx.fillText("脱机课件中可查看立体几何实验（在线端支持旋转与拖动）",width/2,height/2+12);
+      return;
+    }
+    drawMathLab2D(canvas,snapshot,palette);
+    if(selectedId){
+      var ctx2=canvas.getContext("2d");
+      var rect2=canvas.getBoundingClientRect();
+      var width2=Math.max(1,Math.round(rect2.width||320)),height2=Math.max(1,Math.round(rect2.height||180)),dpr2=window.devicePixelRatio||1;
+      if(!ctx2)return;
+      ctx2.setTransform(dpr2,0,0,dpr2,0,0);
+      var view2=snapshot.view||{scale:Math.max(18,Math.min(width2,height2)/8),originX:width2/2,originY:height2/2};
+      for(var i=0;i<snapshot.objects2d.length;i++){
+        var object=snapshot.objects2d[i];
+        if(!object||object.id!==selectedId||object.type!=="point")continue;
+        var point=mathLabPoint2D(snapshot.objects2d,object.id);
+        if(!point)continue;
+        var sx=view2.originX+point.x*view2.scale,sy=view2.originY-point.y*view2.scale;
+        ctx2.beginPath();ctx2.arc(sx,sy,10,0,Math.PI*2);
+        ctx2.strokeStyle=palette.selection;ctx2.lineWidth=2;ctx2.stroke();
+      }
+    }
+  };
+  snapshot.view=null;
+  var viewFor=function(width,height){
+    if(!snapshot.view)snapshot.view={scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
+    return snapshot.view;
+  };
+  var canvasSize=function(){
+    var rect=canvas.getBoundingClientRect();
+    return {width:Math.max(1,Math.round(rect.width||canvas.clientWidth||320)),height:Math.max(1,Math.round(rect.height||canvas.clientHeight||180))};
+  };
+  var localPoint=function(event){
+    var rect=canvas.getBoundingClientRect(),size=canvasSize();
+    return {x:(event.clientX-rect.left)*(size.width/(rect.width||size.width)),y:(event.clientY-rect.top)*(size.height/(rect.height||size.height))};
+  };
+  var updateView=function(transform){snapshot.view=transform;};
+  var zoomBy=function(factor){
+    if(activeTab!=="2d")return;
+    var size=canvasSize(),view=viewFor(size.width,size.height);
+    var nextScale=Math.min(240,Math.max(10,view.scale*factor));
+    var center={x:size.width/2,y:size.height/2};
+    var world={x:(center.x-view.originX)/view.scale,y:(view.originY-center.y)/view.scale};
+    updateView({scale:nextScale,originX:center.x-world.x*nextScale,originY:center.y+world.y*nextScale});
+    draw();
+  };
+  canvas.addEventListener("wheel",function(event){
+    if(activeTab!=="2d")return;
+    event.preventDefault();
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var factor=event.deltaY<0?1.1:1/1.1;
+    var nextScale=Math.min(240,Math.max(10,view.scale*factor));
+    var world={x:(screen.x-view.originX)/view.scale,y:(view.originY-screen.y)/view.scale};
+    updateView({scale:nextScale,originX:screen.x-world.x*nextScale,originY:screen.y+world.y*nextScale});
+    draw();
+  },{passive:false});
+  canvas.addEventListener("pointerdown",function(event){
+    if(activeTab!=="2d")return;
+    if(event.button!==undefined&&event.button!==0)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var hitPoint=null;
+    snapshot.objects2d.forEach(function(object){
+      if(!object||object.visible===false||object.type!=="point"||object.kind!=="free")return;
+      var point=mathLabPoint2D(snapshot.objects2d,object.id);if(!point)return;
+      var sx=view.originX+point.x*view.scale,sy=view.originY-point.y*view.scale;
+      if(Math.hypot(sx-screen.x,sy-screen.y)<=12)hitPoint={id:object.id,point:point};
+    });
+    drag={kind:hitPoint?"point":"pan",pointerId:event.pointerId,pointId:hitPoint?hitPoint.id:null,lastX:screen.x,lastY:screen.y,startX:screen.x,startY:screen.y,moved:false};
+    try{canvas.setPointerCapture(event.pointerId);}catch(error){}
+  });
+  canvas.addEventListener("pointermove",function(event){
+    if(activeTab!=="2d"||!drag||drag.pointerId!==event.pointerId)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height),screen=localPoint(event);
+    var dx=screen.x-drag.lastX,dy=screen.y-drag.lastY;
+    if(Math.hypot(screen.x-drag.startX,screen.y-drag.startY)>4)drag.moved=true;
+    if(drag.kind==="point"&&drag.pointId){
+      if(!drag.moved)return;
+      var target=null;
+      snapshot.objects2d.forEach(function(object){if(object&&object.id===drag.pointId)target=object;});
+      if(target&&target.kind==="free"){
+        target.x=(screen.x-view.originX)/view.scale;
+        target.y=(view.originY-screen.y)/view.scale;
+      }
+    } else {
+      updateView({scale:view.scale,originX:view.originX+dx,originY:view.originY+dy});
+    }
+    drag.lastX=screen.x;drag.lastY=screen.y;
+    draw();
+  });
+  var endDrag=function(event){
+    if(!drag||drag.pointerId!==event.pointerId)return;
+    var size=canvasSize(),view=viewFor(size.width,size.height);
+    if(!drag.moved){
+      var screen=localPoint(event),hitPointId=null,hitObjectId=null;
+      snapshot.objects2d.forEach(function(object){
+        if(!object||object.visible===false)return;
+        if(object.type!=="point"){return;}
+        var point=mathLabPoint2D(snapshot.objects2d,object.id);
+        if(!point)return;
+        var sx=view.originX+point.x*view.scale,sy=view.originY-point.y*view.scale;
+        if(Math.hypot(sx-screen.x,sy-screen.y)<=12)hitPointId=object.id;
+      });
+      if(!hitPointId){
+        snapshot.objects2d.forEach(function(object){
+          if(!object||object.visible===false||object.type==="point")return;
+          if(mathLabHitObject2D(snapshot.objects2d,object,screen,view))hitObjectId=object.id;
+        });
+      }
+      if(tool==="move"){
+        selectedId=hitPointId||hitObjectId;
+        wrap.setAttribute("data-selected-id",selectedId||"");
+        draw();
+      } else {
+        applyToolClick({
+          world:{x:(screen.x-view.originX)/view.scale,y:(view.originY-screen.y)/view.scale},
+          pointId:hitPointId,objectId:hitObjectId
+        });
+      }
+    }
+    drag=null;
+  };
+  canvas.addEventListener("pointerup",endDrag);
+  canvas.addEventListener("pointercancel",endDrag);
+  draw();
+  requestAnimationFrame(draw);
+  wrap.setAttribute("data-math-lab-tab",activeTab);
+  wrap.setAttribute("data-toolbar-state","collapsed");
+  wrap.setAttribute("data-selected-id","");
+  wrap.setAttribute("data-active-tool",tool);
+  wrap.setAttribute("data-dock",MathLabDock.isAvailable()?"mounted":"unavailable");
+  MathLabDock.attach({
+    getTab:function(){return activeTab;},
+    setTab:function(next){activeTab=next;pendingIds=[];selectedId=null;hint="";wrap.setAttribute("data-math-lab-tab",next);wrap.setAttribute("data-selected-id","");draw();renderDock();},
+    getTool:function(){return tool;},
+    setTool:function(next){tool=next;pendingIds=[];hint="";wrap.setAttribute("data-active-tool",next);draw();renderDock();},
+    getPendingIds:function(){return pendingIds;},
+    getHint:function(){return hint;},
+    getShowGrid:function(){return snapshot.gridVisible!==false;},
+    toggleGrid:function(){snapshot.gridVisible=snapshot.gridVisible===false;draw();renderDock();},
+    zoomIn:function(){zoomBy(1.2);},
+    zoomOut:function(){zoomBy(1/1.2);},
+    resetView:function(){snapshot.view=null;draw();},
+    resetExperiment:function(){
+      var initial=MathLabDock.initial(element.content);
+      if(initial){snapshot.objects2d=initial.objects2d;snapshot.objects3d=initial.objects3d;}
+      selectedId=null;pendingIds=[];hint="";snapshot.view=null;
+      wrap.setAttribute("data-selected-id","");
+      draw();renderDock();
+    },
+    finishPending:finishPending,
+    insertModel:function(id){
+      var result=buildMathLabModel(id,snapshot.objects3d);
+      if(result.objects.length===snapshot.objects3d.length)return;
+      snapshot.objects3d=result.objects;
+      activeTab="3d";pendingIds=[];selectedId=result.pointIds[0]||null;hint="已插入立体模型";
+      wrap.setAttribute("data-math-lab-tab","3d");
+      wrap.setAttribute("data-selected-id",selectedId||"");
+      draw();renderDock();
+    },
+    onStateChange:function(){renderDock();}
+  });
+  var renderDock=function(){MathLabDock.render();};
+  renderDock();
+  return wrap;
+}
 function renderCoursewareSlide(slide){
   var box=document.createElement("div"); box.className="courseware-file";
   var type=slide.coursewareType||"other", url=slide.fileUrl||"";
@@ -496,6 +1214,7 @@ function appendSupplementary(slide){
   slideEl.appendChild(wrap);
 }
 function renderSlide(){
+  MathLabDock.reset();
   slideEl.innerHTML="";
   var slide=deck.slides[index];
   if(!slide){slideEl.innerHTML='<div class="empty">暂无课件页面</div>';updateUi();resizeCanvas();return;}
@@ -514,6 +1233,8 @@ function renderSlide(){
         link.textContent="下载 GeoGebra 课件："+(element.title||"GeoGebra");
         link.style.cssText="display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:12px;text-align:center;color:#1d4ed8;text-decoration:underline";
         node.appendChild(link);
+      } else if(element.kind==="mathLab"){
+        node.appendChild(renderMathLabEmbed(element));
       } else if(element.kind==="video"){
         var video=document.createElement("video");video.src=element.src;video.controls=true;video.preload="metadata";node.appendChild(video);
       } else if(element.kind==="audio"){
@@ -769,7 +1490,7 @@ document.addEventListener("keydown",function(event){
   else if(event.key==="End"){event.preventDefault();go(deck.slides.length-1);}
   else if(event.key.toLowerCase()==="f"){event.preventDefault();$("fullscreen").click();}
 });
-buildPresetSettings();buildBoardTabs();buildSidebar();renderSlide();
+buildPresetSettings();buildBoardTabs();buildSidebar();MathLabDock.mount($("mathLabDock"));MathLabDock.setShowModels(mathLabSubject==="数学");renderSlide();
 })();
 </script>
 </body>

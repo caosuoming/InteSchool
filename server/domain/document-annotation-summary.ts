@@ -1,5 +1,6 @@
 import type { ExamPaper, Lecture, LectureSection, Question, QuestionAnnotationSummary } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 function lectureQuestionIds(sections: LectureSection[]): (string | undefined)[] {
   return sections.flatMap((section) => [
@@ -41,7 +42,7 @@ function questionIndex(): Map<string, Question> {
 export function withPaperAnnotationSummary(papers: ExamPaper[]): ExamPaper[] {
   const questions = questionIndex();
   const extracts = new Map<string, ExamPaper>();
-  for (const paper of (db.read("examPapers") || []) as ExamPaper[]) {
+  for (const paper of activeRecords<ExamPaper>("examPapers")) {
     if (paper.isExtractCopy && paper.sourceResourceId) {
       const previous = extracts.get(paper.sourceResourceId);
       if (!previous || previous.updatedAt < paper.updatedAt) extracts.set(paper.sourceResourceId, paper);
@@ -56,7 +57,7 @@ export function withPaperAnnotationSummary(papers: ExamPaper[]): ExamPaper[] {
 export function withLectureAnnotationSummary(lectures: Lecture[]): Lecture[] {
   const questions = questionIndex();
   const extracts = new Map<string, Lecture>();
-  for (const lecture of (db.read("lectures") || []) as Lecture[]) {
+  for (const lecture of activeRecords<Lecture>("lectures")) {
     if (lecture.isExtractCopy && lecture.sourceResourceId) {
       const previous = extracts.get(lecture.sourceResourceId);
       if (!previous || previous.updatedAt < lecture.updatedAt) extracts.set(lecture.sourceResourceId, lecture);

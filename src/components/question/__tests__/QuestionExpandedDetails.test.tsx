@@ -60,6 +60,34 @@ describe("QuestionExpandedDetails", () => {
     expect(answer?.querySelector(".katex-formula:not(.katex-formula-block) > .katex")).not.toBeNull();
   });
 
+  it("renders the reference translation for Chinese classical reading questions", () => {
+    render(
+      <QuestionExpandedDetails
+        question={{
+          id: "question-chinese-1",
+          type: "chineseClassicalReading",
+          subject: "语文",
+          answer: "D",
+          analysis: "考查文言实词。",
+          referenceTranslation: "古时候楚国有个人，他家的院子里有一棵大树。",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("参考译文")).toBeInTheDocument();
+    expect(screen.getByText("古时候楚国有个人，他家的院子里有一棵大树。")).toBeInTheDocument();
+  });
+
+  it("does not render an empty reference translation section for historical questions", () => {
+    const { container } = render(
+      <QuestionExpandedDetails
+        question={{ id: "question-chinese-2", type: "chineseClassicalReading", answer: "D", analysis: "略" }}
+      />,
+    );
+
+    expect(within(container).queryByText("参考译文")).not.toBeInTheDocument();
+  });
+
   it("does not render an empty summary section", () => {
     const { container } = render(
       <QuestionExpandedDetails

@@ -1,24 +1,57 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Minus, Plus, RotateCcw } from "lucide-react";
+import { BookOpen, Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
 import type { ClassroomHomeworkAnswer } from "@/types";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
+import { useFullscreen } from "@/hooks/useFullscreen";
+import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "@/components/homework/HomeworkAnnotationToolbar";
+import { HomeworkInkLayer, type Stroke } from "@/components/homework/HomeworkPaperAnnotation";
+import {
+  filterChoiceAnswerQuestions,
+  HOMEWORK_ANSWER_ERASER_WIDTH,
+  HOMEWORK_ANSWER_PEN_COLOR,
+  HOMEWORK_ANSWER_PEN_WIDTH,
+  HOMEWORK_ANSWER_SCROLL_SPEEDS,
+} from "@/lib/homework-answer-questions";
 
 const DEFAULT_ANSWER_SIZE = 18;
 const MIN_ANSWER_SIZE = 14;
 const MAX_ANSWER_SIZE = 40;
+
+const ANSWER_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
+  toolbar: "作业答案批注工具栏",
+  browse: "浏览答案",
+  annotate: "批注答案",
+  eraser: "橡皮擦",
+  penWidth: "笔画粗细",
+  color: "批注笔颜色",
+  undo: "撤销批注",
+  clear: "清空答案批注",
+  close: "关闭批注",
+  drag: "按住拖动工具栏",
+};
 
 export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAnswer[] }) {
   const subjects = useMemo(() => [...new Set(answers.map((item) => item.subject))]
     .sort((a, b) => a.localeCompare(b, "zh-CN")), [answers]);
   const [subject, setSubject] = useState("");
   const [fontSize, setFontSize] = useState(DEFAULT_ANSWER_SIZE);
+  const [onlyChoice, setOnlyChoice] = useState(false);
   useEffect(() => {
     if (!subjects.includes(subject)) setSubject(subjects[0] || "");
   }, [subject, subjects]);
-  const selected = answers.filter((item) => item.subject === subject)
-    .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate));
+  const selected = useMemo(() => answers.filter((item) => item.subject === subject)
+    .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate)), [answers, subject]);
+  const visible = useMemo(() => selected
+    .map((item) => ({ ...item, questions: filterChoiceAnswerQuestions(item.questions, onlyChoice) }))
+    .filter((item) => item.questions.length > 0), [onlyChoice, selected]);
   const [speed, setSpeed] = useState(0);
+  const [drawing, setDrawing] = useState(false);
+  const [eraser, setEraser] = useState(false);
+  const [color, setColor] = useState(HOMEWORK_ANSWER_PEN_COLOR);
+  const [penWidth, setPenWidth] = useState(HOMEWORK_ANSWER_PEN_WIDTH);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const fullscreen = useFullscreen();
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -49,20 +82,34 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
       <div className="flex min-h-52 flex-col items-center justify-center gap-3 text-center text-neutral-500">
         <BookOpen className="h-10 w-10 text-neutral-700" />
         <div className="text-sm">暂无可查看的作业答案</div>
-        <div className="text-xs">完成对应日期的作业批改后，或独立试卷经过扫描复查后，即可查看参考答案。</div>
+        <div className="text-xs">完成对应日期的作业批改后，或试卷添加了使用记录（录入学生答题情况、上传使用数据）后，即可查看参考答案。</div>
       </div>
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div role="toolbar" aria-label="答案缩放" className="flex shrink-0 items-center justify-end gap-2 border-b border-neutral-800 px-4 py-2">
-        <label className="mr-auto flex items-center gap-2 text-xs text-neutral-300">
+    <div
+      data-testid="homework-answers-panel"
+      data-fullscreen={fullscreen.isFullscreen ? "true" : "false"}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col",
+        fullscreen.isFullscreen && "fixed inset-0 z-[70] bg-neutral-950",
+      )}
+    >
+      <div role="toolbar" aria-label="答案缩放" className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-neutral-800 px-4 py-2">
+        <label className="flex items-center gap-2 text-xs text-neutral-300">
           自动滚动
           <select aria-label="自动滚动速度" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}
             className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white">
-            <option value={0}>关闭</option><option value={20}>慢速</option>
-            <option value={45}>中速</option><option value={90}>快速</option>
+            {HOMEWORK_ANSWER_SCROLL_SPEEDS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
           </select>
+        </label>
+        <label className="mr-auto flex items-center gap-2 text-xs text-neutral-300">
+          <input type="checkbox" aria-label="只显示选择题答案" checked={onlyChoice}
+            onChange={(event) => setOnlyChoice(event.target.checked)}
+            className="h-4 w-4 accent-amber-400" />
+          只显示选择题答案
         </label>
         <button type="button" aria-label="缩小答案" title="缩小答案"
           disabled={fontSize <= MIN_ANSWER_SIZE} onClick={() => setFontSize((size) => Math.max(MIN_ANSWER_SIZE, size - 2))}
@@ -93,28 +140,79 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
             </button>
           ))}
         </nav>
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6" role="region" tabIndex={0} aria-label="作业答案列表">
-          <div className="space-y-5">
-            {selected.map((item) => (
-              <article key={item.id} className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/50">
-                <header className="border-b border-neutral-800 px-4 py-3">
-                  <div className="text-xs text-amber-300">{item.assignedDate}</div>
-                  {item.homeworkTitle && <div className="mt-1 text-sm text-neutral-300">作业：{item.homeworkTitle}</div>}
-                  <h3 className="mt-1 font-semibold text-white" style={{ fontSize: `${fontSize + 2}px` }}>{item.title}</h3>
-                </header>
-                <ol className="divide-y divide-neutral-800">
-                  {item.questions.map((question) => (
-                    <li key={question.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-5" style={{ fontSize: `${fontSize}px` }}>
-                      <span className="shrink-0 text-neutral-400 sm:min-w-[5.5em]">第 {question.number} 题</span>
-                      <div className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-100", !question.answer && "text-neutral-500")}>
-                        {question.answer ? <MathHtml>{question.answer}</MathHtml> : "暂无答案"}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </article>
-            ))}
-          </div>
+        <div className="relative min-h-0 flex-1">
+        <div ref={scrollRef} className="h-full min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6" role="region" tabIndex={0} aria-label="作业答案列表">
+          {visible.length === 0 ? (
+            <div className="flex min-h-40 items-center justify-center text-sm text-neutral-500">当前学科没有选择题答案</div>
+          ) : (
+            <div className="relative space-y-5">
+              {visible.map((item) => (
+                <article key={item.id} className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/50">
+                  <header className="border-b border-neutral-800 px-4 py-3">
+                    <div className="text-xs text-amber-300">{item.assignedDate}</div>
+                    {item.homeworkTitle && <div className="mt-1 text-sm text-neutral-300">作业：{item.homeworkTitle}</div>}
+                    <h3 className="mt-1 font-semibold text-white" style={{ fontSize: `${fontSize + 2}px` }}>{item.title}</h3>
+                  </header>
+                  <ol className="divide-y divide-neutral-800">
+                    {item.questions.map((question) => (
+                      <li key={question.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-5" style={{ fontSize: `${fontSize}px` }}>
+                        <span className="shrink-0 text-neutral-400 sm:min-w-[5.5em]">第 {question.number} 题</span>
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-col gap-1 sm:flex-row sm:gap-3">
+                            <span className="shrink-0 text-neutral-500">答案</span>
+                            <div data-testid="homework-answer-text"
+                              className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-100", !question.answer && "text-neutral-500")}>
+                              {question.answer ? <MathHtml>{question.answer}</MathHtml> : "暂无答案"}
+                            </div>
+                          </div>
+                          <div className="flex flex-col gap-1 sm:flex-row sm:gap-3">
+                            <span className="shrink-0 text-neutral-500">解析</span>
+                            <div data-testid="homework-answer-analysis"
+                              className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-300", !question.analysis && "text-neutral-500")}>
+                              {question.analysis ? <MathHtml>{question.analysis}</MathHtml> : "暂无解析"}
+                            </div>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </article>
+              ))}
+              <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? HOMEWORK_ANSWER_ERASER_WIDTH : penWidth}
+                kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="作业答案批注画布" />
+            </div>
+          )}
+        </div>
+        <HomeworkAnnotationToolbar
+          labels={ANSWER_TOOLBAR_LABELS}
+          drawing={drawing}
+          eraser={eraser}
+          color={color}
+          penWidth={penWidth}
+          canUndo={strokes.length > 0}
+          onBrowse={() => setDrawing(false)}
+          onAnnotate={() => { setEraser(false); setDrawing(true); }}
+          onEraser={() => { setEraser(true); setDrawing(true); }}
+          onColorChange={setColor}
+          onPenWidthChange={setPenWidth}
+          onUndo={() => setStrokes((current) => current.slice(0, -1))}
+          onClear={() => setStrokes([])}
+          onClose={() => { setDrawing(false); setEraser(false); setStrokes([]); }}
+          className="absolute right-2 top-2 z-10 sm:right-4 sm:top-4"
+        >
+          <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
+          <button
+            type="button"
+            aria-label={fullscreen.label}
+            aria-pressed={fullscreen.isFullscreen}
+            title={fullscreen.label}
+            onClick={fullscreen.toggle}
+            className="flex h-9 items-center gap-1 rounded-lg bg-neutral-800 px-2 text-xs hover:bg-neutral-700"
+          >
+            {fullscreen.isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            <span>{fullscreen.label}</span>
+          </button>
+        </HomeworkAnnotationToolbar>
         </div>
       </div>
     </div>

@@ -25,6 +25,7 @@ import { resourceSubject, selectedSubject } from "../lib/resource-subject.js";
 import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 import { assertResourceCapacity } from "./quota.js";
 import { linkSameQuestions } from "./sameQuestion.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import {
   HIGH_SIMILARITY_THRESHOLD,
   questionContentSimilarity,
@@ -39,6 +40,8 @@ export interface QuestionInput {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   board?: string;
   boardImages?: string[];
   links?: QuestionLink[];
@@ -72,8 +75,9 @@ function collectLectureQuestionIds(sections: readonly LectureSection[]): string[
 const usageCountsCache = new WeakMap<Lecture[], WeakMap<ExamPaper[], Map<string, number>>>();
 
 function currentQuestionUsageCounts(): Map<string, number> {
-  const lectures = (db.read("lectures") || []) as Lecture[];
-  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  // 回收站中的文档不再计入题目使用次数。
+  const lectures = activeRecords<Lecture>("lectures");
+  const papers = activeRecords<ExamPaper>("examPapers");
   const immutable = Object.isFrozen(lectures) && Object.isFrozen(papers);
   const cached = immutable ? usageCountsCache.get(lectures)?.get(papers) : undefined;
   if (cached) return cached;
@@ -221,7 +225,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
     const keywords = filter.keyword.toLowerCase().split(/\s+/).filter(Boolean);
     const searchFields = filter.searchFields?.length
       ? filter.searchFields
-      : ["stem", "analysis", "summary", "remark"] as const;
+      : ["stem", "analysis", "summary", "referenceTranslation", "remark"] as const;
     const remarkText = [
       q.remark,
       ...(q.remarks?.map((remark) => remark.content) ?? []),
@@ -230,6 +234,7 @@ function matchFilter(q: Question, filter: QuestionFilter): boolean {
       stem: q.stem,
       analysis: q.analysis,
       summary: q.summary ?? "",
+      referenceTranslation: q.referenceTranslation ?? "",
       remark: remarkText,
     };
     if (!keywords.every((kw) => searchFields.some((field) => fieldText[field].toLowerCase().includes(kw)))) {
@@ -334,6 +339,7 @@ function buildQuestion(teacherId: string, schoolId: string, input: QuestionInput
     answer: input.answer,
     analysis: input.analysis,
     summary: input.summary || "",
+    referenceTranslation: input.referenceTranslation?.trim() || undefined,
     board: input.board || "",
     boardImages: input.boardImages ? [...input.boardImages] : [],
     links: input.links?.map((link) => ({ ...link })) || [],
@@ -430,8 +436,10 @@ export const questionService = {
 
     const data = await this.listQuestions(filter);
     const answered = Array.isArray(criteria?.answeredOnlyIds) ? new Set(criteria.answeredOnlyIds) : null;
+    const only = Array.isArray(criteria?.onlyQuestionIds) ? new Set(criteria.onlyQuestionIds) : null;
     let visible = data.filter((question) => (question.teacherId === teacher.id || question.isShared)
-      && (!answered || answered.has(question.id)));
+      && (!answered || answered.has(question.id))
+      && (!only || only.has(question.id)));
     const directory = criteria?.directory;
     const kinds: QuestionDirectoryKind[] = ["chapter", "knowledge", "method"];
     const kind = directory && kinds.includes(directory.kind) ? directory.kind : undefined;

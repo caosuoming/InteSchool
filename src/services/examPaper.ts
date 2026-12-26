@@ -2,6 +2,7 @@ import { rpcCall } from "./api";
 import type { UsageImportItem, UsageMetadataUpdate } from "@/lib/exam-usage-spreadsheet";
 
 import type {
+  AnswerSheetSnapshot,
   ExamPaper,
   ExamPaperQuestion,
   ExtractedDocumentBlock,
@@ -77,6 +78,24 @@ export const examPaperService = {
     return rpcCall("examPaper", "markAnswerSheetExported", [id, settings]) as any;
   },
 
+  /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */
+  async revokeAnswerSheetDownload(id: string): Promise<ExamPaper> {
+    return rpcCall("examPaper", "revokeAnswerSheetDownload", [id]) as any;
+  },
+
+  /** 撤销扫描：解除版面锁定；历史扫描件仍按原版面识别。 */
+  async revokeAnswerSheetScan(id: string): Promise<ExamPaper> {
+    return rpcCall("examPaper", "revokeAnswerSheetScan", [id]) as any;
+  },
+
+  async listAnswerSheetSnapshots(id: string): Promise<AnswerSheetSnapshot[]> {
+    return rpcCall("examPaper", "listAnswerSheetSnapshots", [id]) as any;
+  },
+
+  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
+    return rpcCall("examPaper", "getAnswerSheetSnapshot", [id, revisionId]) as any;
+  },
+
   async invalidateAnswerSheet(id: string): Promise<ExamPaper> {
     return rpcCall("examPaper", "invalidateAnswerSheet", [id]) as any;
   },
@@ -96,8 +115,21 @@ export const examPaperService = {
     return rpcCall("examPaper", "updatePaper", [id, patch]) as any;
   },
 
+  /** 软删除：试卷进入回收站。 */
   async deletePaper(id: string): Promise<void> {
     return rpcCall("examPaper", "deletePaper", [id]) as any;
+  },
+
+  async listPaperRecycleBin(): Promise<ExamPaper[]> {
+    return rpcCall("examPaper", "listPaperRecycleBin", []) as any;
+  },
+
+  async restorePaper(id: string): Promise<ExamPaper> {
+    return rpcCall("examPaper", "restorePaper", [id]) as any;
+  },
+
+  async purgePaper(id: string): Promise<void> {
+    return rpcCall("examPaper", "purgePaper", [id]) as any;
   },
 
   async duplicatePaper(sourceId: string, newTitle?: string): Promise<ExamPaper> {

@@ -32,7 +32,7 @@ export const COLLECTIONS = [
   "directoryCatalogs", "directoryDonations", "directoryNodeAssociations",
   "schoolChapters", "schoolKnowledgePoints", "questions",
   "lectures", "lectureColumnTemplates", "examPapers", "coursewares", "materials", "resourceFolders", "baskets", "documents",
-  "recognitions", "answerRecords", "scannerPages", "subjectGroups", "prepGroups", "organizationDepartments", "onlineResources",
+  "recognitions", "answerRecords", "scannerPages", "answerSheetSnapshots", "subjectGroups", "prepGroups", "organizationDepartments", "onlineResources",
   "prepTasks", "questionReferences", "schoolSettings", "examPaperTypes", "lectureTypes",
   "shareRecords", "creditTransactions", "platformCreditSettings", "platformAccessSettings", "examPublications", "lessonCoursewares", "boards", "reflections",
   "classroomHomeworks", "classroomNotices", "classroomDevices", "classroomDeviceEvents", "thirdPartyCards",
@@ -134,7 +134,9 @@ function questionSearchWhere(filter: QuestionFilter): { clauses: string[]; param
   };
 
   if (filter.keyword?.trim()) {
-    const fields = filter.searchFields?.length ? filter.searchFields : ["stem", "analysis", "summary", "remark"];
+    const fields = filter.searchFields?.length
+      ? filter.searchFields
+      : ["stem", "analysis", "summary", "referenceTranslation", "remark"];
     const expressions = fields.map((field) => {
       if (field === "remark") return `(coalesce(data_json->>'remark','') || ' ' || coalesce((data_json->'remarks')::text,''))`;
       return `coalesce(data_json->>'${field}','')`;

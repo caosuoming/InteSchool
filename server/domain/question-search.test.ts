@@ -166,6 +166,23 @@ describe("question pagination", () => {
       expect(done.items.map((item) => item.id)).toEqual(["high"]);
       const empty = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { answeredOnlyIds: [] });
       expect(empty.total).toBe(0);
+      // #1768：“兄弟班级做过的题”白名单，只保留所选班级没做过但同年级其它班级做过的题。
+      const siblingOnly = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { onlyQuestionIds: ["low", "untrained", "private"] });
+      expect(siblingOnly.total).toBe(2);
+      expect(siblingOnly.items.map((item) => item.id).sort()).toEqual(["low", "untrained"]);
+      const siblingNone = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { onlyQuestionIds: [] });
+      expect(siblingNone.total).toBe(0);
+      expect(siblingNone.items).toEqual([]);
+      // 与 answeredOnlyIds 同时给出时取交集。
+      const both = await questionService.listQuestionPage({}, 1, 20, "newest", teacher, { answeredOnlyIds: ["low", "high"], onlyQuestionIds: ["low", "untrained"] });
+      expect(both.items.map((item) => item.id)).toEqual(["low"]);
+      // 白名单不影响分页：先过滤再分页。
+      const siblingPage1 = await questionService.listQuestionPage({}, 1, 1, "newest", teacher, { onlyQuestionIds: ["low", "untrained"] });
+      const siblingPage2 = await questionService.listQuestionPage({}, 2, 1, "newest", teacher, { onlyQuestionIds: ["low", "untrained"] });
+      expect(siblingPage1.total).toBe(2);
+      expect(siblingPage2.total).toBe(2);
+      expect([...siblingPage1.items, ...siblingPage2.items].map((item) => item.id).sort())
+        .toEqual(["low", "untrained"]);
     });
   });
 

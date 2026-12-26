@@ -4,6 +4,36 @@ const PROTECTED_CONTENT_PATTERN = new RegExp(
   "gim",
 );
 
+/** 保护区间内出现反斜杠命令（如 \left、\begin、\frac）时，判定为跨行公式。 */
+const LATEX_COMMAND_PATTERN = /\\[A-Za-z]+/;
+
+/**
+ * 已配对的 `$…$` 公式区间（允许跨行）。
+ *
+ * `PROTECTED_CONTENT_PATTERN` 的行内公式分支不允许换行，遇到跨行公式会跳过
+ * 并重新配对，把 `$ 和 $` 这类普通文本包成公式，甚至在公式内部再插入新的
+ * `$…$`。这里按 `$` 的真实配对顺序扫描，并只在区间内含 LaTeX 命令时才认定
+ * 为公式，避免把普通换行文本误判。跨行的 `$$…$$` 已被现有保护分支覆盖。
+ */
+function findPairedFormulaRegions(value: string): Array<[number, number]> {
+  if (!value.includes("$")) return [];
+
+  const regions: Array<[number, number]> = [];
+  let cursor = 0;
+  while (cursor < value.length) {
+    const open = value.indexOf("$", cursor);
+    if (open < 0) break;
+    const close = value.indexOf("$", open + 1);
+    if (close < 0) break;
+    const body = value.slice(open + 1, close);
+    if (body.includes("\n") && LATEX_COMMAND_PATTERN.test(body)) {
+      regions.push([open, close + 1]);
+    }
+    cursor = close + 1;
+  }
+  return regions;
+}
+
 const PLAIN_MATH_CHUNK_PATTERN =
   /[A-Za-z0-9\u0370-\u03ffℓ₀-₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾()[\]{}^+\-−－*/×÷·⋅=＝<>≤≥≠≈≡⊥∥∈∉∋⊂⊃⊆⊇⊊⊋⫋⫌∪∩∅|:：,.， \t]+/g;
 
@@ -145,16 +175,8 @@ function normalizePlainChunk(value: string): string {
   return normalizeProseMathLabels(mathNormalized);
 }
 
-/**
- * Converts obvious plain-text mathematical expressions into InteSchool's
- * canonical dollar-delimited LaTeX representation. The heuristic is
- * intentionally conservative: it requires a mathematical relation or a
- * coordinate-like point, and leaves prose, existing formulas, images and HTML
- * untouched.
- */
-export function normalizePlainMathText(value: string): string {
-  if (!value) return value;
-
+/** 对一段不含跨行公式的文本执行 plain-math 归一化。 */
+function normalizePlainSegments(value: string): string {
   const result: string[] = [];
   let cursor = 0;
   PROTECTED_CONTENT_PATTERN.lastIndex = 0;
@@ -167,5 +189,31 @@ export function normalizePlainMathText(value: string): string {
     cursor = PROTECTED_CONTENT_PATTERN.lastIndex;
   }
   if (cursor < value.length) result.push(normalizePlainChunk(value.slice(cursor)));
+  return result.join("");
+}
+
+/**
+ * Converts obvious plain-text mathematical expressions into InteSchool's
+ * canonical dollar-delimited LaTeX representation. The heuristic is
+ * intentionally conservative: it requires a mathematical relation or a
+ * coordinate-like point, and leaves prose, existing formulas, images and HTML
+ * untouched. Dollar-delimited formulas that span multiple lines are protected
+ * as a whole so their interior is never rewritten.
+ */
+export function normalizePlainMathText(value: string): string {
+  if (!value) return value;
+
+  const multilineRegions = findPairedFormulaRegions(value);
+  if (!multilineRegions.length) return normalizePlainSegments(value);
+
+  // 跨行公式区间整体保护：区间内部不做任何 plain-math 改写。
+  const result: string[] = [];
+  let cursor = 0;
+  for (const [start, end] of multilineRegions) {
+    if (start > cursor) result.push(normalizePlainSegments(value.slice(cursor, start)));
+    result.push(value.slice(start, end));
+    cursor = end;
+  }
+  if (cursor < value.length) result.push(normalizePlainSegments(value.slice(cursor)));
   return result.join("");
 }

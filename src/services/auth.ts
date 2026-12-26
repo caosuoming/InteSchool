@@ -100,6 +100,17 @@ export const authService = {
     }));
   },
 
+  /**
+   * 扫描端“本校任一老师登录认证”。与普通登录共用同一套密码校验与会话，
+   * 服务端会校验账号必须在所绑定学校有在职身份，并自动切换到该校身份。
+   */
+  async scannerLogin(schoolId: string, identifier: string, password: string): Promise<Teacher> {
+    return storeAuth(await apiRequest<AuthPayload>("/api/auth/scanner-login", {
+      method: "POST",
+      body: JSON.stringify({ schoolId, identifier, password }),
+    }));
+  },
+
   async logout(): Promise<void> {
     await apiRequest("/api/auth/logout", { method: "POST" }, true);
     currentTeacher = null;

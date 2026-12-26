@@ -21,6 +21,7 @@ import { createAsyncLimiter } from "../lib/async-limiter.js";
 import { withReadOnlyState, withSerializedState } from "../rpc.js";
 import { buildDynamicWebpageCoverDocument } from "../../src/lib/webpage-cover.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
+import { isTrashed } from "../domain/resource-recycle-bin.js";
 
 function buildSections(text: string): Array<{
   id: string;
@@ -293,10 +294,12 @@ export async function registerFileRoutes(
     const coursewares = store.loadState().coursewares as Array<{
       teacherId: string;
       schoolId: string;
+      deletedAt?: string;
       fileUrl?: string;
       onlineAccessToken?: string;
     }>;
-    const courseware = coursewares.find((item) => item.onlineAccessToken === token);
+    // 回收站中的课件不再对外提供在线预览。
+    const courseware = coursewares.find((item) => item.onlineAccessToken === token && !isTrashed(item));
     if (!courseware?.fileUrl) return reply.code(404).send({ error: "课件文件不存在" });
     const match = courseware.fileUrl.match(/^\/api\/files\/([^/?#]+)/);
     const file = match ? await store.getFile(match[1]) : null;

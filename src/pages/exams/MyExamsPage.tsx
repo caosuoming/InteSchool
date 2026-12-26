@@ -812,8 +812,8 @@ function GradePreprocessing({
         </Card>
       ) : (
         <>
-          <Card className="p-4">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,26rem)_minmax(0,18rem)_1fr] md:items-end">
+          <Card className="p-4 space-y-3">
+            <div className="grid gap-3 md:grid-cols-[minmax(0,26rem)_minmax(0,18rem)] md:items-end">
               <Select
                 label="统计数据来源"
                 value={selectedExam?.id || ""}
@@ -833,17 +833,17 @@ function GradePreprocessing({
                     ? [{ value: "exam", label: "本次成绩统计独立配置" }] : []),
                 ]}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-500 md:pb-2">
-                <span>已上传 {exams.length} 次考试；未单独保存时沿用同届配置，保存后可独立调整本次统计。</span>
-                <span className="flex items-center gap-2">
-                  {readOnly && <Badge variant="amber">只读</Badge>}
-                  {selectedExam && canEditSelected && (
-                    <Button variant="ghost" size="sm" onClick={() => void deleteExam()}>
-                      <Trash2 className="h-3.5 w-3.5 text-red-500" />移入回收站
-                    </Button>
-                  )}
-                </span>
-              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3 text-xs text-ink-500">
+              <span data-testid="grade-source-hint">已上传 {exams.length} 次考试；未单独保存时沿用同届配置，保存后可独立调整本次统计。</span>
+              <span className="flex items-center gap-2">
+                {readOnly && <Badge variant="amber">只读</Badge>}
+                {selectedExam && canEditSelected && (
+                  <Button variant="ghost" size="sm" onClick={() => void deleteExam()}>
+                    <Trash2 className="h-3.5 w-3.5 text-red-500" />移入回收站
+                  </Button>
+                )}
+              </span>
             </div>
           </Card>
           {selectedExam?.accessControl?.locked ? (

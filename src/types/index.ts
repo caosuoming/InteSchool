@@ -1696,6 +1696,8 @@ export interface Question {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   /** 板书内容；课堂手写板书保存后为图片文件地址，也可保存为文本。 */
   board?: string;
   /** 课堂板书中各书写区保存的截图，按书写区顺序排列。 */
@@ -1889,6 +1891,8 @@ export interface ExamPaper {
   paperDownloadedAt?: string;
   /** 最近一次答题卡下载或打印时间；未作废时锁定试卷编排。 */
   answerSheetExportedAt?: string;
+  /** 首次扫描该答题卡的时间；撤销扫描前锁定答题卡版面。 */
+  answerSheetScannedAt?: string;
   /** 是否已制作答题卡。 */
   hasAnswerSheet?: boolean;
   /** 首次制作答题卡的时间。 */
@@ -1897,6 +1901,8 @@ export interface ExamPaper {
   answerSheetRevisionId?: string;
   /** 题卡库封面，不改变答题卡版式。 */
   answerSheetCoverUrl?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */
@@ -1973,6 +1979,8 @@ export interface Courseware {
   platformSourceDonationIds?: string[];
   /** 从校本资源另存时记录备份来源，用于阻止重复创建副本。 */
   schoolSourceBackupIds?: string[];
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -2009,6 +2017,8 @@ export interface Material {
   tags: string[];
   /** 查重哈希：用于知识块查重 */
   duplicateHash?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 源资源ID（从哪个试卷/讲义拆解而来） */
   sourceResourceId?: string;
   /** 从平台资源创建副本时记录来源；此类副本不可再次捐赠。 */
@@ -2423,7 +2433,7 @@ export interface ResourceBase {
 }
 
 export type FilterLogic = "or" | "and";
-export type QuestionSearchField = "stem" | "analysis" | "summary" | "remark";
+export type QuestionSearchField = "stem" | "analysis" | "summary" | "referenceTranslation" | "remark";
 
 export interface QuestionPageDirectoryNames {
   chapter: Record<string, string>;
@@ -2442,6 +2452,12 @@ export interface QuestionPageCriteria {
     preferFewer: boolean;
   };
   answeredOnlyIds?: string[];
+  /**
+   * 白名单：仅保留这些题目（空数组表示没有任何符合条件的题目）。
+   * “兄弟班级做过的题”（#1768）= 所选班级没做过、但同校同年级其它班级做过的题，
+   * 由前端算好后传入；与 `answeredOnlyIds` 同时给出时取交集。
+   */
+  onlyQuestionIds?: string[];
   trainingStatus?: "trained" | "untrained";
   mastery?: { knowledgePointId: string; totalAttempts: number; doneCount?: number; correctRate: number }[];
   weakness?: [string, number][];
@@ -2575,12 +2591,18 @@ export interface Lecture {
   hasPreview?: boolean;
   /** 是否有答题卡 */
   hasAnswerSheet?: boolean;
+  /** 最近一次答题卡下载或打印时间；未撤销时锁定答题卡版面。 */
+  answerSheetExportedAt?: string;
+  /** 首次扫描该答题卡的时间；撤销扫描前锁定答题卡版面。 */
+  answerSheetScannedAt?: string;
   /** 首次制作答题卡的时间。 */
   answerSheetCreatedAt?: string;
   /** 本次制作的答题卡唯一版本；旧数据无版本时使用 v1 二维码。 */
   answerSheetRevisionId?: string;
   /** 题卡库封面，不改变答题卡版式。 */
   answerSheetCoverUrl?: string;
+  /** 移入回收站的时间；历史数据无此字段时视为未删除。 */
+  deletedAt?: string;
   /** 答题卡发布时间；撤回后清除，独立于资源本身的发布状态。 */
   answerSheetPublishedAt?: string;
   /** 答题卡的版式设置，用于题卡库和后续预览保持一致。 */
@@ -2767,6 +2789,8 @@ export interface ExtractedQuestionItem {
   answer: string;
   analysis: string;
   summary?: string;
+  /** 语文文言文题的参考译文（issue #1773）；历史数据无此字段视为空。 */
+  referenceTranslation?: string;
   difficulty: number;
   status: "new" | "duplicate" | "confirmed" | "edited";
   duplicateOf?: Question;
@@ -3223,8 +3247,16 @@ export interface LessonSlideWebpageElement extends LessonSlideElementBase {
   backgroundColor?: string;
 }
 
+/** 嵌入课件的数学实验素材，content 为 mathLab 快照 JSON。 */
+export interface LessonSlideMathLabElement extends LessonSlideElementBase {
+  kind: "mathLab";
+  content: string;
+  title: string;
+  materialId?: string;
+}
+
 /** 可在课件画布中自由移动、缩放的元素。 */
-export type LessonSlideElement = LessonSlideTextElement | LessonSlideImageElement | LessonSlideMediaElement | LessonSlideGeoGebraElement | LessonSlideWebpageElement;
+export type LessonSlideElement = LessonSlideTextElement | LessonSlideImageElement | LessonSlideMediaElement | LessonSlideGeoGebraElement | LessonSlideWebpageElement | LessonSlideMathLabElement;
 
 /** 导入外部课件时尚未分配本地 ID 的自由画布元素。 */
 export type PptSlideImportElement =
@@ -3489,7 +3521,17 @@ export interface ClassroomHomeworkAnswer {
   homeworkTitle?: string;
   subject: string;
   assignedDate: string;
-  questions: Array<{ id: string; number: number; answer: string }>;
+  questions: Array<{
+    id: string;
+    number: number;
+    answer: string;
+    /** 题目解析；历史试卷可能没有解析。 */
+    analysis?: string;
+    /** 题型，用于“只显示选择题答案”筛选；历史试卷可能缺失。 */
+    type?: QuestionType;
+    /** 是否为选择题；历史试卷没有题型记录时按是否带选项推断。 */
+    isChoice?: boolean;
+  }>;
 }
 
 export interface ClassroomHomeworkFilter {
@@ -3837,6 +3879,50 @@ export interface SchoolResourceBackup {
   createdAt: string;
   /** 最后更新时间（备课组长修改属性时更新） */
   updatedAt: string;
+}
+
+export type AnswerSheetSnapshotReason = "download" | "scan";
+
+/** 固化后的答题卡版面：已下载或已扫描的答题卡按快照识别，不再跟随文档编辑。 */
+export interface AnswerSheetSnapshotQuestion {
+  id: string;
+  questionId?: string;
+  projectId?: string;
+  label?: string;
+  type: QuestionType;
+  stem: string;
+  options?: string[];
+  score?: number;
+  answer?: string;
+}
+
+export interface AnswerSheetSnapshot {
+  id: string;
+  schoolId: string;
+  teacherId: string;
+  documentType: "paper" | "lecture";
+  documentId: string;
+  /** 绑定二维码的版本号；旧数据无版本时为空。 */
+  revisionId?: string;
+  /** 固化原因：下载/打印或首次扫描。 */
+  reason: AnswerSheetSnapshotReason;
+  frozenAt: string;
+  /** 固化时的标题，用于历史答题卡归档显示。 */
+  title: string;
+  grade: string;
+  schoolYear: string;
+  /** 固化时的版面设置。 */
+  settings?: ExamPaper["answerSheetSettings"];
+  /** 固化时的题目顺序与结构。 */
+  questions: AnswerSheetSnapshotQuestion[];
+  /** 讲义答题卡的栏目（项目）结构。 */
+  projects?: ExamPaperProject[];
+  sourceLayoutMode?: "grouped" | "flat";
+  questionTypeLabels?: Record<string, string>;
+  questionTypeOrder?: string[];
+  totalScore?: number;
+  /** 撤销下载/撤销扫描的时间；撤销后该版本不再锁定版面，但历史扫描件仍按此快照识别。 */
+  revokedAt?: string;
 }
 
 // ============ 工作台待办状态 ============

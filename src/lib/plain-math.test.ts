@@ -98,3 +98,57 @@ describe("normalizePlainMathText", () => {
   });
 
 });
+
+describe("multiline dollar formulas (issue 1752)", () => {
+  it("protects a dollar-delimited formula that spans multiple lines", () => {
+    const source = "将 $\\begin{cases}\n x=1 \\\\ y=2 \\end{cases}$ 和 $\\vec{m}=($ 讨论";
+    expect(normalizePlainMathText(source)).toBe(source);
+  });
+
+  it("protects a multiline system that follows ordinary prose", () => {
+    const source = "解得 $\\begin{cases}\na=1 \\\\\nb=\\frac{1}{2}\n\\end{cases}$，即 $x=1$。";
+    expect(normalizePlainMathText(source)).toBe(source);
+  });
+
+  it("never injects new dollar delimiters inside a multiline formula", () => {
+    const normalized = normalizePlainMathText("由 $\\begin{cases}\nx=\\frac{\\sqrt{7}}{2} \\\\\ny=3\n\\end{cases}$ 代入得");
+    expect(normalized).not.toContain("$\\$");
+    expect(normalized).not.toContain("\\$frac");
+    expect(normalized).toBe("由 $\\begin{cases}\nx=\\frac{\\sqrt{7}}{2} \\\\\ny=3\n\\end{cases}$ 代入得");
+  });
+
+  it("still normalizes plain math outside a multiline formula", () => {
+    expect(normalizePlainMathText("ax=1\n$\\begin{cases}\nx=1\n\\end{cases}$\nby=2"))
+      .toBe("$ax=1$\n$\\begin{cases}\nx=1\n\\end{cases}$\n$by=2$");
+  });
+
+  it("still protects a multiline formula that follows an unpaired dollar", () => {
+    const source = "价格 $5 与 $\\begin{cases}\nx=1\n\\end{cases}$";
+    expect(normalizePlainMathText(source)).toBe(source);
+  });
+
+  it("keeps block formulas spanning lines untouched", () => {
+    const source = "$$x=1\n\\\\\ny=2$$";
+    expect(normalizePlainMathText(source)).toBe(source);
+  });
+
+  it("still normalizes plain math between two multiline formulas", () => {
+    expect(normalizePlainMathText(
+      "$\\begin{cases}\nx=1\n\\end{cases}$ 由此 ax=1 得 $\\begin{cases}\ny=2\n\\end{cases}$",
+    )).toBe(
+      "$\\begin{cases}\nx=1\n\\end{cases}$ 由此 $ax=1$ 得 $\\begin{cases}\ny=2\n\\end{cases}$",
+    );
+  });
+});
+
+describe("multiline prose between dollars (issue 1752)", () => {
+  it("leaves price-like text spanning lines untouched", () => {
+    const source = "价格 $5 和 $10\n第二行 $20";
+    expect(normalizePlainMathText(source)).toBe(source);
+  });
+
+  it("still normalizes single-line plain math next to a multiline formula", () => {
+    expect(normalizePlainMathText("ax=1\n$\\begin{cases}\nx=1\n\\end{cases}$"))
+      .toBe("$ax=1$\n$\\begin{cases}\nx=1\n\\end{cases}$");
+  });
+});

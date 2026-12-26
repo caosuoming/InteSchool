@@ -1,5 +1,10 @@
 import { homeworkPlainText } from "../../src/lib/homework-rich-text.js";
+import {
+  inferChoiceFromOptions,
+  isChoiceAnswerType,
+} from "../../src/lib/homework-answer-questions.js";
 import type {
+  AnswerRecord,
   ClassroomHomework,
   ClassroomHomeworkAnswer,
   ExamPaper,
@@ -9,6 +14,7 @@ import type {
   Teacher,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 interface ScannedPaper {
   schoolId: string;
@@ -75,32 +81,58 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
     }
   }
 
+  // 试卷只要录入过本班学生的使用记录（学生答题情况 / 上传使用数据 / 课堂作答），
+  // 同样视为已经批改过，可以查看参考答案；其他班级的作答记录不会解锁本班答案。
+  const answerRecords = (db.read("answerRecords") || []) as AnswerRecord[];
+  const singleClassPaperIds = new Set(
+    activeRecords<ExamPaper>("examPapers")
+      .filter((paper) => paper.classIds?.length === 1 && paper.classIds[0] === classId)
+      .map((paper) => paper.id),
+  );
+  const usedPaperIds = new Set<string>();
+  const usedPaperDates = new Map<string, string[]>();
+  for (const record of answerRecords) {
+    if (!record?.lectureId) continue;
+    if (!classStudentIds.has(record.studentId) && !singleClassPaperIds.has(record.lectureId)) continue;
+    usedPaperIds.add(record.lectureId);
+    const date = String(record.answeredAt || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    usedPaperDates.set(record.lectureId, [...(usedPaperDates.get(record.lectureId) || []), date]);
+  }
+
   const teachers = new Map(
     (db.read("teachers") as Teacher[]).map((teacher) => [teacher.id, teacher.subject]),
   );
-  return ((db.read("examPapers") || []) as ExamPaper[])
+  return activeRecords<ExamPaper>("examPapers")
     .flatMap((paper): ClassroomHomeworkAnswer[] => {
       if (paper.schoolId !== schoolId || paper.managementCategory === "exam"
         || paper.isExtractCopy || !(paper.classIds || []).includes(classId)
         || !paper.questions?.some((question) => question.answer?.trim())) return [];
 
       const assignments = linkedAssignments.get(paper.id);
+      const usageDates = usedPaperDates.get(paper.id) || [];
+      const latestUsageDate = usageDates.length ? [...usageDates].sort().at(-1) : undefined;
       let eligible: Array<{ date: string; homeworkTitle: string }>;
       if (assignments?.length) {
-        // Linked papers cannot be unlocked by scans or unrelated records.
-        eligible = assignments.filter((item) =>
+        // Linked papers cannot be unlocked by scans or unrelated records,
+        // but their own recorded usage does release the answers.
+        const corrected = assignments.filter((item) =>
           item.published && !!item.date && [...correctedDays].some((key) => {
             const prefix = `${item.teacherId}: `;
             const date = key.slice(prefix.length);
             return key.startsWith(prefix) && date >= item.date && date <= item.endDate;
           }));
+        const used = assignments.filter((item) => item.published && !!item.date
+          && usageDates.some((date) => date >= item.date && date <= item.endDate));
+        eligible = [...corrected, ...used];
       } else {
         const reviewed = reviewedScans.find((scan) => scan.sheetId === paper.id
           && (scan.studentId ? classStudentIds.has(scan.studentId)
             : paper.classIds?.length === 1 && paper.classIds[0] === classId));
         const corrected = !!paper.assignedDate && correctedDays.has(`${paper.teacherId}: ${paper.assignedDate}`);
-        const date = paper.assignedDate || reviewed?.createdAt.slice(0, 10);
-        eligible = (date && (corrected || !!reviewed)) ? [{ date, homeworkTitle: "" }] : [];
+        const date = paper.assignedDate || reviewed?.createdAt.slice(0, 10) || latestUsageDate;
+        eligible = (date && (corrected || !!reviewed || usedPaperIds.has(paper.id)))
+          ? [{ date, homeworkTitle: "" }] : [];
       }
 
       const seenDates = new Set<string>();
@@ -117,6 +149,11 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
             id: question.id,
             number: index + 1,
             answer: question.answer?.trim() || "",
+            // 解析与题型随答案一起返回；解锁条件与答案完全一致，不额外放宽权限。
+            analysis: question.analysis?.trim() || "",
+            type: question.type || "",
+            // 历史试卷可能没有题型记录，此时带选项的题目按选择题处理。
+            isChoice: isChoiceAnswerType(question.type) || inferChoiceFromOptions(question.options),
           })),
         }];
       });

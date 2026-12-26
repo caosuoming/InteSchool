@@ -56,8 +56,13 @@ describe("HomeworkAnswersPanel", () => {
     expect(within(region).getAllByRole("article").map((article) => article.querySelector("h3")?.textContent))
       .toEqual(["周三数学作业", "周一数学作业"]);
     const speed = screen.getByRole("combobox", { name: "自动滚动速度" });
-    await user.selectOptions(speed, "45");
-    expect(speed).toHaveValue("45");
+    // #1807：原“慢速”档位改为“快速”，其余两档整体放慢。
+    expect(Array.from(speed.querySelectorAll("option")).map((option) => option.textContent))
+      .toEqual(["关闭", "慢速", "中速", "快速"]);
+    await user.selectOptions(speed, "20");
+    expect(speed).toHaveValue("20");
+    await user.selectOptions(speed, "14");
+    expect(speed).toHaveValue("14");
     await user.selectOptions(speed, "0");
     expect(speed).toHaveValue("0");
   });

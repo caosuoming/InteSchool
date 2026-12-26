@@ -40,8 +40,9 @@ import { timeAgo } from "@/lib/service-utils";
 import { cn } from "@/lib/utils";
 import { inferMaterialTypeFromFile } from "@/lib/material-media";
 import { countPptxSlides } from "@/lib/pptx";
-import { findFileNameDuplicates, type FileNameCandidate } from "@/lib/file-name-duplicate";
+import { uploadDuplicateService } from "@/services/uploadDuplicate";
 import { teacherResourceScopeId } from "@/lib/personal-resource-scope";
+import { activeTeacherSubject } from "@/lib/math-subject";
 
 type TabKey = "upload" | "share" | "ai";
 
@@ -153,7 +154,9 @@ export function UploadPage() {
   const [searchParams] = useSearchParams();
   const { teacher } = useAuthStore();
   const resourceScopeId = teacher ? teacherResourceScopeId(teacher) : undefined;
-  const { getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(resourceScopeId, teacher?.subject);
+  // 上传的资源归入当前身份下选中的学科。
+  const activeSubject = activeTeacherSubject(teacher);
+  const { getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(resourceScopeId, activeSubject);
   const { gradeOptions, schoolYearOptions, semesterOptions, defaultGrade, defaultSchoolYear, defaultSemester } = useSchoolResourceOptions(resourceScopeId);
   const {
     examPaperTypeOptions,
@@ -257,7 +260,7 @@ export function UploadPage() {
       knowledgeService.getChapterTree(teacher?.id || resourceScopeId).then(setChapterTree);
       knowledgeService.getKnowledgeTree(teacher?.id || resourceScopeId).then(setKnowledgeTree);
     }
-  }, [resourceScopeId, teacher?.id, teacher?.subject]);
+  }, [resourceScopeId, teacher?.id, activeSubject]);
 
   useEffect(() => {
     if (!teacher) return;
@@ -334,67 +337,6 @@ export function UploadPage() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const loadDuplicateCandidates = async (resourceType: ResourceType): Promise<FileNameCandidate[]> => {
-    if (!teacher || !resourceScopeId) return [];
-    const filter = { teacherId: teacher.id, schoolId: resourceScopeId };
-
-    if (resourceType === "examPaper") {
-      const resources = await examPaperService.listPapers(filter);
-      return resources
-        .filter((resource) => Boolean(resource.originalFileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.originalFileName || resource.title,
-          description: resource.description,
-          fileSize: resource.originalFileSize,
-          fileUrl: resource.originalFileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-    if (resourceType === "lecture") {
-      const resources = await lectureService.listLectures(filter);
-      return resources
-        .filter((resource) => Boolean(resource.originalFileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.originalFileName || resource.title,
-          description: resource.description,
-          fileSize: resource.originalFileSize,
-          fileUrl: resource.originalFileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-    if (resourceType === "courseware") {
-      const resources = await coursewareService.listCoursewares(filter);
-      return resources
-        .filter((resource) => Boolean(resource.fileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.fileName || resource.title,
-          description: resource.description,
-          fileSize: resource.fileSize,
-          fileUrl: resource.fileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-
-    const resources = await materialService.listMaterials(filter);
-    return resources
-      .filter((resource) => Boolean(resource.fileUrl))
-      .map((resource) => ({
-        id: resource.id,
-        title: resource.title,
-        fileName: resource.fileName || resource.title,
-        description: resource.description,
-        fileSize: resource.fileSize,
-        fileUrl: resource.fileUrl,
-        updatedAt: resource.updatedAt,
-      }));
-  };
-
   const uploadBatchItems = async (items: BatchFileItem[], currentType: ResourceType) => {
     if (!teacher || !resourceScopeId || items.length === 0) return;
 
@@ -469,7 +411,7 @@ export function UploadPage() {
           resourceId = lecture.id;
         } else if (currentType === "courseware") {
           const resolvedCoursewareType = (item.coursewareType || coursewareType) as CoursewareType;
-          if (teacher.subject === "数学" && (!/\.pptx?$/i.test(item.file.name) || resolvedCoursewareType !== "ppt")) {
+          if (activeSubject === "数学" && (!/\.pptx?$/i.test(item.file.name) || resolvedCoursewareType !== "ppt")) {
             throw new Error("数学课件库仅接受 PPT/PPTX；其他文件请上传至素材库");
           }
           const pageCount = resolvedCoursewareType === "ppt"
@@ -551,16 +493,19 @@ export function UploadPage() {
 
     setCheckingDuplicates(true);
     try {
-      const candidates = await loadDuplicateCandidates(selectedType);
+      // 查重由服务端统一判定（文件名相似 80% 以上 且 文件大小接近 90% 以上），
+      // 前端不再自行拉全量资源列表计算，避免两端口径不一致。
+      const results = await Promise.all(pendingItems.map((item) => uploadDuplicateService.checkUploadDuplicates({
+        resourceType: selectedType,
+        fileName: item.file.name,
+        fileSize: item.file.size,
+      })));
       const conflicts = pendingItems
-        .map((item) => ({
+        .map((item, index) => ({
           id: item.id,
           file: item.file,
           title: item.title,
-          matches: findFileNameDuplicates(
-            { fileName: item.file.name, fileSize: item.file.size },
-            candidates,
-          ),
+          matches: results[index].matches,
         }))
         .filter((conflict) => conflict.matches.length > 0);
 
@@ -805,7 +750,7 @@ export function UploadPage() {
                         label="课件类型（默认）"
                         value={coursewareType}
                         onChange={(e) => setCoursewareType(e.target.value)}
-                        options={teacher?.subject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
+                        options={activeSubject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
                       />
                     )}
                     {selectedType === "material" && (
@@ -911,7 +856,7 @@ export function UploadPage() {
                           <Upload className="w-8 h-8 mx-auto text-ink-300 mb-2" />
                           <div className="text-sm text-ink-700">拖拽文件到此处，或点击选择多个文件</div>
                           <div className="text-xs text-ink-400 mt-1">
-                            支持格式：{selectedType === "courseware" && teacher?.subject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
+                            支持格式：{selectedType === "courseware" && activeSubject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
                           </div>
                         </>
                       )}
@@ -920,7 +865,7 @@ export function UploadPage() {
                       ref={fileInputRef}
                       type="file"
                       multiple
-                      accept={selectedType === "courseware" && teacher?.subject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
+                      accept={selectedType === "courseware" && activeSubject === "数学" ? ".ppt,.pptx" : resourceTypes.find((r) => r.key === selectedType)?.formats}
                       onChange={handleFileInput}
                       className="hidden"
                     />
@@ -1043,7 +988,7 @@ export function UploadPage() {
                                 label="课件类型"
                                 value={item.coursewareType || coursewareType}
                                 onChange={(e) => updateBatchItem(item.id, { coursewareType: e.target.value })}
-                                options={teacher?.subject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
+                                options={activeSubject === "数学" ? coursewareTypeOptions.filter((option) => option.value === "ppt") : coursewareTypeOptions}
                                 disabled={isLocked}
                               />
                             )}

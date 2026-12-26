@@ -23,6 +23,7 @@ import { annotateTreeWithQuestionCounts } from "./tree-counts.js";
 import { recordClassroomQuestionProgress, type ClassroomQuestionProgressInput } from "./classroomQuestionProgress.js";
 import { similarTrainingExclusions } from "./similarQuestion.js";
 import { sameQuestionIds, sameQuestionKey } from "./sameQuestion.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 /** 知识点掌握情况统计项 */
 export interface KnowledgeMastery {
@@ -156,7 +157,7 @@ export const analyticsService = {
     const personalStudentIds = new Set((db.read("personalClasses") || [])
       .filter((item) => item.teacherId === teacher.id).flatMap((item) => item.studentIds));
     const ownDocumentIds = new Set([
-      ...(db.read("lectures") || []), ...(db.read("examPapers") || []),
+      ...activeRecords<Lecture>("lectures"), ...activeRecords<ExamPaper>("examPapers"),
     ].filter((item) => item.teacherId === teacher.id).map((item) => item.id));
     const students = new Map<string, Student>(((db.read("students") || []) as Student[]).map((student) => [student.id, student]));
     return (db.read("answerRecords") || []).flatMap((record) => {
@@ -286,7 +287,7 @@ export const analyticsService = {
       }
     };
 
-    for (const lecture of (db.read("lectures") || []) as Lecture[]) {
+    for (const lecture of activeRecords<Lecture>("lectures")) {
       addDocumentAssignments(
         lecture.classIds,
         lecture.studentIds,
@@ -295,7 +296,7 @@ export const analyticsService = {
       );
     }
 
-    for (const paper of (db.read("examPapers") || []) as ExamPaper[]) {
+    for (const paper of activeRecords<ExamPaper>("examPapers")) {
       addDocumentAssignments(
         paper.classIds,
         paper.studentIds,
@@ -317,8 +318,8 @@ export const analyticsService = {
   ): Promise<{ created: number; cleared: number; excluded: number }> {
     await delay(200);
     if (mode !== "done" && mode !== "pending" && mode !== "undone") throw new Error("不支持的答题状态");
-    const lecture = (db.read("lectures") as Lecture[]).find((item) => item.id === documentId);
-    const paper = (db.read("examPapers") as ExamPaper[]).find((item) => item.id === documentId);
+    const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === documentId);
+    const paper = activeRecords<ExamPaper>("examPapers").find((item) => item.id === documentId);
     if (Boolean(lecture) === Boolean(paper)) throw new Error("文档不存在或编号冲突");
     const document = (lecture || paper)!;
     const available = collectDocumentQuestionIds(document);
@@ -1060,7 +1061,7 @@ export const analyticsService = {
 
     const questions = db.read("questions");
     const questionMap = new Map(questions.map((q) => [q.id, q]));
-    const lectures = db.read("lectures");
+    const lectures = activeRecords<Lecture>("lectures");
     const lectureMap = new Map(lectures.map((l) => [l.id, l.title]));
 
     return records.map((record) => ({

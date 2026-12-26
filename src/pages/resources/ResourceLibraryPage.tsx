@@ -8,6 +8,7 @@ import {
   FileSpreadsheet, Sparkles, Trash2, Upload, Download,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { activeTeacherSubject } from "@/lib/math-subject";
 import { lectureService } from "@/services/lecture";
 import { examPaperService } from "@/services/examPaper";
 import { coursewareService } from "@/services/courseware";
@@ -81,6 +82,7 @@ const materialTypeLabel: Record<MaterialType, string> = {
 export default function ResourceLibraryPage() {
   const navigate = useNavigate();
   const { teacher } = useAuthStore();
+  const activeSubject = activeTeacherSubject(teacher);
   const { gradeOptions, schoolYearOptions, semesterOptions, defaultGrade, defaultSchoolYear, defaultSemester } = useSchoolResourceOptions(teacher?.schoolId);
   const [activeTab, setActiveTab] = useState<ResourceTab>("lecture");
   const [loading, setLoading] = useState(true);
@@ -152,12 +154,12 @@ export default function ResourceLibraryPage() {
   useEffect(() => {
     knowledgeService.getChapterTree(teacher?.id || schoolId).then(setChapterTree);
     knowledgeService.getKnowledgeTree(teacher?.id || schoolId).then(setKnowledgeTree);
-  }, [schoolId, teacher?.id, teacher?.subject]);
+  }, [schoolId, teacher?.id, activeSubject]);
 
   useEffect(() => {
     const timer = setTimeout(() => loadAll(), 300);
     return () => clearTimeout(timer);
-  }, [loadAll, teacher?.subject]);
+  }, [loadAll, activeSubject]);
 
   // 排序
   const sortedData = useMemo(() => {

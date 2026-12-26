@@ -12,6 +12,7 @@ import type {
   ResourceFolder,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { genId } from "../domain-shared.js";
 import { assertResourceCapacity } from "./quota.js";
 import { subjectAwareDefaultQuestionScore } from "../../src/lib/question-default-score.js";
@@ -298,7 +299,7 @@ function assertNoTargetIdCollision(target: Array<{ id: string }>, ids: Set<strin
 }
 
 export function moveExamPaperToLecture(paperId: string): { lectureId: string } {
-  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  const papers = activeRecords<ExamPaper>("examPapers");
   const selected = papers.find((paper) => paper.id === paperId);
   if (!selected) throw new Error("试卷不存在");
   const rootId = selected.isExtractCopy && selected.sourceResourceId
@@ -313,20 +314,23 @@ export function moveExamPaperToLecture(paperId: string): { lectureId: string } {
     throw new Error("答题卡已发布，请先撤回发布再转换试卷");
   }
   const movedIds = new Set(family.map((paper) => paper.id));
-  const lectures = (db.read("lectures") || []) as Lecture[];
+  const lectures = activeRecords<Lecture>("lectures");
   assertNoTargetIdCollision(lectures, movedIds, "讲义库");
   assertResourceCapacity(selected.teacherId, "lecture", family.length);
 
   const now = new Date().toISOString();
   const moved = family.map((paper) => paperToLecture(paper, root, now));
-  db.write("examPapers", papers.filter((paper) => !movedIds.has(paper.id)));
-  db.write("lectures", [...moved, ...lectures]);
+  // 回收站中的记录必须原样保留，只迁移当前活动的同源文档。
+  const allPapers = (db.read("examPapers") || []) as ExamPaper[];
+  const allLectures = (db.read("lectures") || []) as Lecture[];
+  db.write("examPapers", allPapers.filter((paper) => !movedIds.has(paper.id)));
+  db.write("lectures", [...moved, ...allLectures]);
   retargetDirectReferences(movedIds, "examPaper", "lecture", now);
   return { lectureId: selected.id };
 }
 
 export function moveLectureToExamPaper(lectureId: string): { paperId: string } {
-  const lectures = (db.read("lectures") || []) as Lecture[];
+  const lectures = activeRecords<Lecture>("lectures");
   const selected = lectures.find((lecture) => lecture.id === lectureId);
   if (!selected) throw new Error("讲义不存在");
   const rootId = selected.isExtractCopy && selected.sourceResourceId
@@ -341,14 +345,17 @@ export function moveLectureToExamPaper(lectureId: string): { paperId: string } {
     throw new Error("答题卡已发布，请先撤回发布再转换讲义");
   }
   const movedIds = new Set(family.map((lecture) => lecture.id));
-  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  const papers = activeRecords<ExamPaper>("examPapers");
   assertNoTargetIdCollision(papers, movedIds, "试卷库");
   assertResourceCapacity(selected.teacherId, "examPaper", family.length);
 
   const now = new Date().toISOString();
   const moved = family.map((lecture) => lectureToPaper(lecture, now));
-  db.write("lectures", lectures.filter((lecture) => !movedIds.has(lecture.id)));
-  db.write("examPapers", [...moved, ...papers]);
+  // 回收站中的记录必须原样保留，只迁移当前活动的同源文档。
+  const allLectures = (db.read("lectures") || []) as Lecture[];
+  const allPapers = (db.read("examPapers") || []) as ExamPaper[];
+  db.write("lectures", allLectures.filter((lecture) => !movedIds.has(lecture.id)));
+  db.write("examPapers", [...moved, ...allPapers]);
   retargetDirectReferences(movedIds, "lecture", "examPaper", now);
   return { paperId: selected.id };
 }
