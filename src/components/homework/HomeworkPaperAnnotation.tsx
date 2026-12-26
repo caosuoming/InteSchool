@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type PointerEvent,
@@ -179,6 +180,8 @@ export function HomeworkInkLayer({ drawing, color, width = 3, kind = "pen", stro
   label: string;
 }) {
   const activePointer = useRef<number | null>(null);
+  // 橡皮笔画放在遮罩里，涂过的地方会真正擦掉已画的批注；笔画本身仍留在历史里可撤销。
+  const maskId = `homework-ink-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const position = (event: PointerEvent<SVGSVGElement>): Point => {
     const bounds = event.currentTarget.getBoundingClientRect();
     return {
@@ -190,8 +193,7 @@ export function HomeworkInkLayer({ drawing, color, width = 3, kind = "pen", stro
   return (
         <svg aria-label={label} viewBox="0 0 1000 1000" preserveAspectRatio="none"
           className={`absolute inset-0 h-full w-full touch-none ${drawing ? "cursor-crosshair pointer-events-auto" : "pointer-events-none"}`}
-          onPointerDown={(event) => {
-            if (!drawing || activePointer.current !== null || (event.button !== undefined && event.button !== 0)) return;
+          onPointerDown={(event) => {            if (!drawing || activePointer.current !== null || (event.button !== undefined && event.button !== 0)) return;
             activePointer.current = event.pointerId;
             event.currentTarget.setPointerCapture?.(event.pointerId);
             const start = position(event);
@@ -209,6 +211,21 @@ export function HomeworkInkLayer({ drawing, color, width = 3, kind = "pen", stro
               event.currentTarget.releasePointerCapture(event.pointerId);
             }
           }} onPointerCancel={() => { activePointer.current = null; }} onLostPointerCapture={() => { activePointer.current = null; }}>
+          <defs>
+            <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000">
+              <rect x="0" y="0" width="1000" height="1000" fill="white" />
+              {strokes.filter((stroke) => stroke.kind === "eraser").map((stroke, index) => (
+                stroke.points.length === 1 ? (
+                  <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y} r={stroke.width || width}
+                    fill="black" />
+                ) : (
+                  <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke="black"
+                    strokeWidth={stroke.width || width} strokeLinecap="round" strokeLinejoin="round" />
+                )
+              ))}
+            </mask>
+          </defs>
+          <g mask={`url(#${maskId})`}>
           {strokes.map((stroke, index) => {
             const strokeKind = stroke.kind || "pen";
             const strokeWidth = stroke.width || width * 2;
@@ -227,6 +244,7 @@ export function HomeworkInkLayer({ drawing, color, width = 3, kind = "pen", stro
             return <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke={stroke.color}
               strokeWidth={strokeWidth} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />;
           })}
+          </g>
         </svg>
   );
 }

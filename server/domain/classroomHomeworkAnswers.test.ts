@@ -58,8 +58,8 @@ describe("classroomHomeworkAnswers", () => {
       expect(answers.map((item) => item.id)).toEqual(["scanned:2026-10-13", "recorded:2026-10-12"]);
       expect(answers[0]).toMatchObject({ subject: "语文", assignedDate: "2026-10-13" });
       expect(answers[1].questions).toEqual([
-        { id: "q1", number: 1, answer: "A" },
-        { id: "q2", number: 2, answer: "" },
+        { id: "q1", number: 1, answer: "A", analysis: "", type: "single", isChoice: true },
+        { id: "q2", number: 2, answer: "", analysis: "", type: "fill", isChoice: false },
       ]);
       expect(classroomHomeworkAnswers("school-1", "missing")).toEqual([]);
       expect(classroomHomeworkAnswers("school-2", "class-1")).toEqual([]);
@@ -238,7 +238,9 @@ describe("classroomHomeworkAnswers", () => {
     await runWithState(s, async () => {
       const answers = classroomHomeworkAnswers("school-1", "class-1");
       expect(answers.map((item) => item.id)).toEqual(["not-eligible:2026-10-14"]);
-      expect(answers[0].questions[0]).toEqual({ id: "q1", number: 1, answer: "A" });
+      expect(answers[0].questions[0]).toEqual({
+        id: "q1", number: 1, answer: "A", analysis: "", type: "single", isChoice: true,
+      });
     });
   });
 

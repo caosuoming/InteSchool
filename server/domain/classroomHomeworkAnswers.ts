@@ -1,4 +1,8 @@
 import { homeworkPlainText } from "../../src/lib/homework-rich-text.js";
+import {
+  inferChoiceFromOptions,
+  isChoiceAnswerType,
+} from "../../src/lib/homework-answer-questions.js";
 import type {
   AnswerRecord,
   ClassroomHomework,
@@ -145,6 +149,11 @@ export function classroomHomeworkAnswers(schoolId: string, classId: string): Cla
             id: question.id,
             number: index + 1,
             answer: question.answer?.trim() || "",
+            // 解析与题型随答案一起返回；解锁条件与答案完全一致，不额外放宽权限。
+            analysis: question.analysis?.trim() || "",
+            type: question.type || "",
+            // 历史试卷可能没有题型记录，此时带选项的题目按选择题处理。
+            isChoice: isChoiceAnswerType(question.type) || inferChoiceFromOptions(question.options),
           })),
         }];
       });
