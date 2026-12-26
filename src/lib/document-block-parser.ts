@@ -465,9 +465,13 @@ function isCompactImageHeading(text: string): boolean {
   if (!width || !height || height > 56 || width > 480 || width < 32) return false;
 
   const rest = text.slice(match[0].length).trim();
+  // A standalone image that ends with sentence punctuation is a wrapped
+  // continuation of the surrounding question (for example `![公式...]...，`
+  // or `...．`), not a project heading. Headings carry no trailing punctuation.
+  if (/^[，,。．.；;：:、]$/.test(rest)) return false;
   if (!rest) return width >= height * 1.3;
   return rest.length <= 60
-    && !/[。！？；;]$/.test(rest)
+    && !/[。！？；;，,．.]$/.test(rest)
     && !/^(?:已知|若|设|求|证明|求证|计算|选择|解析|分析|答案|解答|解：|答：)/.test(rest)
     && !/^(?:\d{1,3}\s*[.．、]|第\s*[一二三四五六七八九十百\d]+\s*题)/.test(rest);
 }
