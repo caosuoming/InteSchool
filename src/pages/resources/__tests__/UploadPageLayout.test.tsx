@@ -6,6 +6,7 @@ import { UploadPage } from "@/pages/resources/UploadPage";
 import { useAuthStore } from "@/stores/auth";
 import { uploadFile } from "@/services/api";
 import { lectureService } from "@/services/lecture";
+import { uploadDuplicateService } from "@/services/uploadDuplicate";
 import type { Teacher, TreeNode } from "@/types";
 
 vi.mock("@/hooks/useSchoolResourceOptions", () => ({
@@ -80,6 +81,10 @@ vi.mock("@/services/lecture", () => ({
   },
 }));
 
+vi.mock("@/services/uploadDuplicate", () => ({
+  uploadDuplicateService: { checkUploadDuplicates: vi.fn() },
+}));
+
 vi.mock("@/stores/ui", () => ({
   toast: {
     success: vi.fn(),
@@ -88,6 +93,14 @@ vi.mock("@/stores/ui", () => ({
     info: vi.fn(),
   },
 }));
+
+const emptyDuplicateResult = {
+  nameThreshold: 0.8,
+  sizeThreshold: 0.9,
+  visibleMatches: [],
+  collapsedMatches: [],
+  matches: [],
+};
 
 function renderPage(type: string) {
   return render(
@@ -102,6 +115,7 @@ describe("UploadPage public attributes layout", () => {
     vi.mocked(uploadFile).mockReset();
     vi.mocked(lectureService.listLectures).mockReset().mockResolvedValue([]);
     vi.mocked(lectureService.createLecture).mockReset();
+    vi.mocked(uploadDuplicateService.checkUploadDuplicates).mockReset().mockResolvedValue(emptyDuplicateResult);
     useAuthStore.setState({
       teacher: {
         id: "teacher-1",
@@ -233,9 +247,12 @@ describe("UploadPage public attributes layout", () => {
     await user.click(screen.getByRole("button", { name: "上传 1 个文件" }));
 
     await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1));
-    expect(lectureService.listLectures).toHaveBeenCalledWith({
-      teacherId: "teacher-1",
-      schoolId: "personal-directory:teacher-1",
+    // 查重改由服务端统一判定，前端不再拉取全量资源列表。
+    expect(lectureService.listLectures).not.toHaveBeenCalled();
+    expect(uploadDuplicateService.checkUploadDuplicates).toHaveBeenCalledWith({
+      resourceType: "lecture",
+      fileName: "个人讲义.pdf",
+      fileSize: 8,
     });
     expect(lectureService.createLecture).toHaveBeenCalledWith(
       "teacher-1",
@@ -249,29 +266,26 @@ describe("UploadPage public attributes layout", () => {
 
   it("reviews a similar existing file before uploading and can discard the incoming file", async () => {
     const user = userEvent.setup();
-    vi.mocked(lectureService.listLectures).mockResolvedValue([{
-      id: "lecture-existing",
-      teacherId: "teacher-1",
-      schoolId: "school-1",
-      title: "函数专题讲义",
-      description: "资源库中的版本",
-      chapterIds: [],
-      knowledgePointIds: [],
-      grade: "高一",
-      schoolYear: "2026-2027",
-      semester: "上学期",
-      classIds: [],
-      studentIds: [],
-      sections: [],
-      status: "draft",
-      version: 1,
-      originalFileUrl: "/api/files/existing",
-      originalFileName: "函数专题讲义.docx",
-      originalFileType: "word",
-      originalFileSize: 1024,
-      createdAt: "2026-08-20T00:00:00.000Z",
-      updatedAt: "2026-08-20T00:00:00.000Z",
-    }]);
+    vi.mocked(uploadDuplicateService.checkUploadDuplicates).mockResolvedValue({
+      nameThreshold: 0.8,
+      sizeThreshold: 0.9,
+      visibleMatches: [],
+      collapsedMatches: [],
+      matches: [{
+        candidate: {
+          id: "lecture-existing",
+          resourceType: "lecture",
+          title: "函数专题讲义",
+          fileName: "函数专题讲义.docx",
+          description: "资源库中的版本",
+          fileSize: 1024,
+          fileUrl: "/api/files/existing",
+        },
+        nameSimilarity: 1,
+        sizeSimilarity: 1,
+        similarity: 1,
+      }],
+    });
 
     const { container } = renderPage("lecture");
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
@@ -281,13 +295,57 @@ describe("UploadPage public attributes layout", () => {
 
     expect(await screen.findByText("发现同名或相似文件")).toBeInTheDocument();
     expect(screen.getByText("资源库中的版本")).toBeInTheDocument();
-    expect(lectureService.listLectures).toHaveBeenCalledWith({ teacherId: "teacher-1", schoolId: "school-1" });
+    expect(uploadDuplicateService.checkUploadDuplicates).toHaveBeenCalledWith({
+      resourceType: "lecture",
+      fileName: "函数专题讲义.pdf",
+      fileSize: 8,
+    });
     expect(uploadFile).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "放弃该文件" }));
     await user.click(screen.getByRole("button", { name: "继续处理上传" }));
 
     expect(uploadFile).not.toHaveBeenCalled();
+    expect(screen.queryByText("发现同名或相似文件")).not.toBeInTheDocument();
+  });
+
+  it("uploads without prompting when the server reports no similar files", async () => {
+    const user = userEvent.setup();
+    vi.mocked(uploadFile).mockResolvedValue({
+      id: "file-1",
+      ownerId: "teacher-1",
+      schoolId: "school-1",
+      originalName: "函数专题讲义.pdf",
+      mimeType: "application/pdf",
+      size: 8,
+      createdAt: "2026-09-28T00:00:00.000Z",
+      url: "/api/files/file-1",
+    });
+    vi.mocked(lectureService.createLecture).mockResolvedValue({
+      id: "lecture-1",
+      teacherId: "teacher-1",
+      schoolId: "school-1",
+      title: "函数专题讲义",
+      chapterIds: [],
+      knowledgePointIds: [],
+      grade: "高一",
+      schoolYear: "2026-2027",
+      semester: "上学期",
+      classIds: [],
+      studentIds: [],
+      sections: [],
+      version: 1,
+      status: "draft",
+      createdAt: "2026-09-28T00:00:00.000Z",
+      updatedAt: "2026-09-28T00:00:00.000Z",
+    });
+
+    const { container } = renderPage("lecture");
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    await user.upload(input!, new File(["incoming"], "函数专题讲义.pdf", { type: "application/pdf" }));
+    await user.click(screen.getByRole("button", { name: "上传 1 个文件" }));
+
+    await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("发现同名或相似文件")).not.toBeInTheDocument();
   });
 });

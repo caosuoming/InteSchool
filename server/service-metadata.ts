@@ -992,6 +992,12 @@ export const serviceParameters = {
     ],
     "checkExpiry": []
   },
+  "uploadDuplicate": {
+    "checkUploadDuplicates": [
+      "query",
+      "teacher"
+    ]
+  },
   "extract": {
     "confirmExtract": [
       "teacherId",

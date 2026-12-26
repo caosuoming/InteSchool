@@ -171,6 +171,7 @@ const PERSONAL_RESOURCE_SERVICES = new Set<ServiceName>([
   "resourceFolder",
   "settings",
   "share",
+  "uploadDuplicate",
 ]);
 
 const TARGET_COLLECTION: Partial<Record<ServiceName, string>> = {
