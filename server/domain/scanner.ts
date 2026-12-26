@@ -5,6 +5,8 @@ import { activeRecords } from "./resource-recycle-bin.js";
 import type { TeacherRecord } from "../types.js";
 import type { ExamPaper, Lecture } from "../../src/types/index.js";
 import type { ThirdPartyCard, CardRegion, CardRegionType, ScannerSchoolTeacher } from "../../src/types/scanner.js";
+import { resolveAnswerSheetSnapshot, snapshotRecognition } from "./answer-sheet-snapshot.js";
+import { yantiNumberLayout } from "../../src/lib/yanti-number.js";
 
 export interface PublishedScannerSheet {
   id: string;
@@ -84,6 +86,19 @@ export const scannerService = {
       .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id));
   },
 
+  /** 扫描按二维码绑定的历史快照读取结构；只返回不含答案的身份和区域信息。 */
+  getAnswerSheetScanStructure(schoolId: string, sheetType: "paper" | "lecture", sheetId: string, revisionId: string | undefined, teacher: TeacherRecord) {
+    if (requireTeacher(teacher) !== schoolId) throw new Error("无权访问其他学校的数据");
+    const document = activeRecords<ExamPaper | Lecture>(sheetType === "paper" ? "examPapers" : "lectures")
+      .find((item) => item.id === sheetId);
+    if (!document || document.schoolId !== schoolId || !document.answerSheetPublishedAt) {
+      throw new Error("答题卡不存在或已撤回发布");
+    }
+    const snapshot = snapshotRecognitionFor(document, revisionId);
+    if (!snapshot) throw new Error("找不到该答题卡版本的版面记录，无法识别；请重新打印答题卡");
+    return snapshotRecognition(snapshot);
+  },
+
   async listThirdPartyCards(schoolId: string, teacher: TeacherRecord): Promise<ThirdPartyCard[]> {
     if (requireTeacher(teacher) !== schoolId) throw new Error("无权访问其他学校的数据");
     return ((db.read("thirdPartyCards") || []) as ThirdPartyCard[])
@@ -130,6 +145,20 @@ export const scannerService = {
       .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN") || a.id.localeCompare(b.id));
   },
 };
+
+function snapshotRecognitionFor(document: ExamPaper | Lecture, revisionId: string | undefined) {
+  const snapshot = resolveAnswerSheetSnapshot(document.id, revisionId);
+  if (snapshot) return snapshot;
+  if ((revisionId || undefined) !== (document.answerSheetRevisionId || undefined)) return null;
+  // 当前版本未固化时只提供身份规则，不返回文档当前答案或猜测题目位置。
+  const settings = document.answerSheetSettings;
+  const layout = yantiNumberLayout(settings?.studentNumberMode, settings?.yantiSchoolCode, settings?.studentNumberDigits || 8);
+  return {
+    documentId: document.id, documentType: ("questions" in document ? "paper" : "lecture") as "paper" | "lecture",
+    revisionId: document.answerSheetRevisionId || null,
+    identity: { mode: layout.mode, digits: layout.digits, prefix: layout.prefix }, regions: [],
+  };
+}
 
 export async function createThirdPartyCard(
   input: { fileId: string; fileName: string },

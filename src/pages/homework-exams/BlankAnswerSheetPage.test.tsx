@@ -2,10 +2,28 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import BlankAnswerSheetPage from "./BlankAnswerSheetPage";
+import { matchBlankAnswerSheetStudent } from "@/lib/blank-answer-sheet-identity";
+import { DEFAULT_BLANK_ANSWER_SHEET } from "@/lib/blank-answer-sheet";
+import type { Student } from "@/types";
 
 function mount() {
   return render(<MemoryRouter><BlankAnswerSheetPage /></MemoryRouter>);
 }
+
+describe("空白答题卡身份匹配", () => {
+  const students = [
+    { id: "s1", studentNo: "260001", yantiNumber: "YT01260001" },
+    { id: "s2", studentNo: "260002", yantiNumber: "YT01260002" },
+  ] as Student[];
+  const config = { ...DEFAULT_BLANK_ANSWER_SHEET, identityMode: "examNumber" as const, examNumberDigits: 6 };
+  it("区分学号、校内和联考研题号，拒绝位数不符或重复号码", () => {
+    expect(matchBlankAnswerSheetStudent(config, "260001", students)?.id).toBe("s1");
+    expect(matchBlankAnswerSheetStudent(config, "26001", students)).toBeUndefined();
+    expect(matchBlankAnswerSheetStudent({ ...config, identityMode: "yantiSchool", yantiSchoolCode: "01" }, "260001", students)?.id).toBe("s1");
+    expect(matchBlankAnswerSheetStudent({ ...config, identityMode: "yantiJoint", examNumberDigits: 8 }, "01260001", students)?.id).toBe("s1");
+    expect(matchBlankAnswerSheetStudent(config, "260001", [students[0], { ...students[0], id: "s3" }])).toBeUndefined();
+  });
+});
 
 describe("独立空白答题卡制作", () => {
   it("generates a printable sheet without any exam record", () => {

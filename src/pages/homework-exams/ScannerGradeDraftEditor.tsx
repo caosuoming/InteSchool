@@ -79,13 +79,14 @@ export function ScannerGradeDraftEditor({ record, onUpdated }: Props) {
                     <input aria-label={`第${question.number}题人工核定分数`} type="number" min={0} max={question.fullScore} step="0.01" value={current.confirmedScore ?? ""} onChange={(e) => setField(question.id, { confirmedScore: e.target.value === "" ? null : Number(e.target.value) })} className="mt-1 w-full rounded border border-ink-200 px-2 py-1" />
                   </label>
                 </div>
-                {question.kind === "choice" && record.qrCurrent !== false && (
+                {question.kind === "choice" && record.structureResolved !== false && (
                   <Button size="sm" variant="outline" onClick={() => setAssistedQuestionId((previous) => previous === question.id ? null : question.id)}>
                     {assistedQuestionId === question.id ? "收起选项图像辅助" : "从扫描图像辅助识别选项"}
                   </Button>
                 )}
-                {assistedQuestionId === question.id && record.qrCurrent !== false && (
+                {assistedQuestionId === question.id && record.structureResolved !== false && (
                   <ScannerChoiceImageAssistant key={question.id} fileId={record.fileId} question={question}
+                    snapshotRegion={record.recognizedRegions?.find((region) => region.questionId === question.id && region.type === "choice")}
                     onAdopt={(candidate) => { setField(question.id, { observedMark: candidate, confirmedScore: null }); setAssistedQuestionId(null); }} />
                 )}
                 {saved && <p className="text-ink-600">上次保存建议：{saved.suggestedScore === null ? "待人工判定" : `${saved.suggestedScore} 分`} · {saved.reason}</p>}

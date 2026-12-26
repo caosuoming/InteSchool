@@ -21,9 +21,17 @@ import type { AppState } from "../types.js";
 import {
   resolveAnswerSheetSnapshot,
   snapshotGradingQuestions,
+  snapshotRecognition,
 } from "../domain/answer-sheet-snapshot.js";
 import { examPaperService } from "../domain/examPaper.js";
 import { lectureService } from "../domain/lecture.js";
+import {
+  matchScannedStudentIdentity,
+  normalizeScannedStudentIdentity,
+  type ScannedStudentIdentity,
+} from "../../src/lib/yanti-number.js";
+import type { AnswerSheetScanRegion, AnswerSheetScanStructure, AnswerSheetScanIdentity } from "../../src/types/scanner.js";
+import { yantiNumberLayout } from "../../src/lib/yanti-number.js";
 
 interface ScannerPageRecord {
   id: string;
@@ -62,6 +70,11 @@ interface ScannerPageRecord {
   gradingUpdatedBy?: string | null;
   gradingRevisionId?: string | null;
   gradingRevisionCurrent?: boolean;
+  /** 按历史快照识别的原始号码；学生关联仍由服务端唯一匹配决定。 */
+  recognizedIdentity?: ScannedStudentIdentity;
+  /** 已按扫描件绑定的历史版本固化的题目区域；不覆盖快照。 */
+  recognizedRegions?: AnswerSheetScanRegion[];
+  recognitionIdentity?: AnswerSheetScanIdentity;
 }
 
 const querySchema = z.object({ schoolId: z.string().min(1).max(160) });
@@ -72,11 +85,14 @@ const scanSchema = z.object({
   qrPayload: z.string().max(500).optional(),
   studentId: z.string().min(1).max(160).optional(),
   scanKind: z.enum(["ungraded", "manual", "correction"]).optional(),
+  recognizedNumber: z.string().regex(/^\d{1,12}$/).optional(),
 });
 const assignmentSchema = z.object({
   studentId: z.string().min(1).max(160).nullable().optional(),
   reviewed: z.boolean().optional(),
   manualVerified: z.boolean().optional(),
+  identityMode: z.enum(["studentNo", "yantiSchool", "yantiJoint"]).optional(),
+  recognizedNumber: z.string().regex(/^\d{1,12}$/).optional(),
 }).refine((value) => value.studentId !== undefined || value.reviewed !== undefined || value.manualVerified !== undefined, {
   message: "至少需要修改一项扫描记录信息",
 });
@@ -125,19 +141,25 @@ function scanStructure(
   type: "paper" | "lecture",
   sheetId: string,
   scannedRevisionId: string | undefined,
-): { revisionId: string | null; questions: ReturnType<typeof snapshotGradingQuestions> } | null {
+): { revisionId: string | null; questions: ReturnType<typeof snapshotGradingQuestions>; recognition: AnswerSheetScanStructure | null } | null {
   const key = type === "paper" ? "examPapers" : "lectures";
-  const sheet = (state[key] as Array<{ id: string; answerSheetRevisionId?: string }> || [])
+  const sheet = (state[key] as Array<{ id: string; answerSheetRevisionId?: string; answerSheetSettings?: { studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint"; studentNumberDigits?: number; yantiSchoolCode?: string } }> || [])
     .find((item) => item.id === sheetId);
   if (!sheet) return null;
   const snapshot = resolveAnswerSheetSnapshot(sheetId, scannedRevisionId, state as AppState);
   if (snapshot) {
-    return { revisionId: snapshot.revisionId ?? null, questions: snapshotGradingQuestions(snapshot) };
+    return { revisionId: snapshot.revisionId ?? null, questions: snapshotGradingQuestions(snapshot), recognition: snapshotRecognition(snapshot) };
   }
   if ((scannedRevisionId || undefined) !== (sheet.answerSheetRevisionId || undefined)) return null;
-  if (type !== "paper") return { revisionId: sheet.answerSheetRevisionId || null, questions: [] };
+  const numberLayout = yantiNumberLayout(sheet.answerSheetSettings?.studentNumberMode, sheet.answerSheetSettings?.yantiSchoolCode, sheet.answerSheetSettings?.studentNumberDigits || 8);
+  const currentRecognition: AnswerSheetScanStructure = {
+    documentId: sheetId, documentType: type, revisionId: sheet.answerSheetRevisionId || null,
+    identity: { mode: numberLayout.mode, digits: numberLayout.digits, prefix: numberLayout.prefix }, regions: [],
+  };
+  if (type !== "paper") return { revisionId: sheet.answerSheetRevisionId || null, questions: [], recognition: currentRecognition };
   return {
     revisionId: sheet.answerSheetRevisionId || null,
+    recognition: currentRecognition,
     questions: ((state.examPapers as Array<{ id: string; questions?: ExamPaperQuestion[] }> || [])
       .find((item) => item.id === sheetId)?.questions || [])
       .map((question, number) => ({
@@ -151,6 +173,48 @@ function scanStructure(
         answer: question.answer,
       })),
   };
+}
+
+function recognizedIdentity(
+  state: Record<string, unknown>,
+  schoolId: string,
+  structure: { recognition: AnswerSheetScanStructure | null },
+  digits: string | undefined,
+): ScannedStudentIdentity | undefined {
+  const layout = structure.recognition?.identity;
+  if (!digits || !layout) return undefined;
+  const identity = normalizeScannedStudentIdentity(digits, layout as AnswerSheetScanIdentity);
+  if (!identity) throw new Error("识别号码与答题卡的学号或研题号位数不一致");
+  if (layout.mode === "yantiSchool") {
+    const schoolCode = registeredSchoolCode(state, schoolId);
+    if (!schoolCode || layout.prefix !== `YT${schoolCode}` || identity.value !== `YT${schoolCode}${digits}`) {
+      throw new Error("校内研题号与扫描学校的注册编号不一致");
+    }
+  }
+  return identity;
+}
+
+function registeredSchoolCode(state: Record<string, unknown>, schoolId: string): string | undefined {
+  const registry = (state.yantiNumberRegistry as Array<{ id: string; number: string }> || []);
+  const registered = registry.find((entry) => entry.id === `school:${schoolId}`)?.number;
+  if (registered) return registered;
+  return (state.schools as Array<{ id: string; yantiSchoolCode?: string }> || []).find((item) => item.id === schoolId)?.yantiSchoolCode;
+}
+
+function studentForIdentity(state: Record<string, unknown>, schoolId: string, identity: ScannedStudentIdentity | undefined) {
+  const students = (state.students as Array<{ id: string; schoolId: string; studentNo: string; yantiNumber?: string; deletedAt?: string }> || [])
+    .filter((student) => student.schoolId === schoolId && !isTrashed(student));
+  if (!identity) return undefined;
+  if (identity.mode !== "studentNo") {
+    // 研题号永久归属以注册表为准：转校不改号，也不允许伪造学生字段冒充。
+    const registrations = (state.yantiNumberRegistry as Array<{ id: string; number: string }> || []);
+    const registered = registrations.filter((entry) => entry.number === identity.value
+      && (entry.id.startsWith("student:") || entry.id.startsWith("alias:")));
+    const registeredIds = new Set(registered.map((entry) => entry.id.slice("student:".length)));
+    const owner = matchScannedStudentIdentity(students, identity);
+    return owner && registeredIds.has(owner.id) ? owner : undefined;
+  }
+  return matchScannedStudentIdentity(students, identity);
 }
 
 /** 上传前确认该扫描件能按原结构识别，避免静默按当前版面误识别。 */
@@ -302,6 +366,21 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
           // 无二维码的扫描件由教师人工指定答题卡：绑定到该答题卡的当前版本。
           scannedRevisionId = sheet.answerSheetRevisionId;
         }
+        const structure = scanStructure(state, input.sheetType, input.sheetId, scannedRevisionId);
+        const identity = structure && input.qrPayload ? recognizedIdentity(state, teacher.schoolId!, structure, input.recognizedNumber) : undefined;
+        const matched = studentForIdentity(state, teacher.schoolId!, identity);
+        if (identity && input.studentId && input.studentId !== matched?.id) {
+          throw new Error("识别号码与所选学生不一致，请核对原卷");
+        }
+        if (identity) {
+          record.recognizedIdentity = identity;
+          if (!input.studentId && matched) {
+            record.studentId = matched.id;
+            record.status = "assigned";
+          }
+        }
+        record.recognizedRegions = structure?.recognition?.regions;
+        record.recognitionIdentity = structure?.recognition?.identity;
         record.verified = Boolean(input.qrPayload) && input.qrPayload === expectedQr;
         record.scanRevisionId = scannedRevisionId ?? null;
         record.scanRevisionBound = true;
@@ -388,7 +467,7 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
     const teacher = store.getTeacherById(session.teacherId);
     if (!teacher?.schoolId) throw new Error("无权修改扫描记录");
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const { studentId, reviewed, manualVerified } = assignmentSchema.parse(request.body);
+    const { studentId, reviewed, manualVerified, identityMode, recognizedNumber } = assignmentSchema.parse(request.body);
     return withSerializedState(store, (state) => {
       const record = (state.scannerPages as ScannerPageRecord[]).find((item) => item.id === id && item.schoolId === teacher.schoolId);
       if (!record) throw new Error("扫描记录不存在");
@@ -401,6 +480,29 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
           record.reviewedBy = null;
           record.gradingEntries = record.gradingEntries?.map((entry) => ({ ...entry, confirmedScore: null }));
         }
+        if (identityMode && recognizedNumber && studentId) {
+          const sheet = sheetFor(state, record.sheetType, record.sheetId);
+          const structure = sheet && scanStructure(state, record.sheetType, record.sheetId, boundRevisionFor(record, sheet.answerSheetRevisionId));
+          const layout = structure?.recognition?.identity;
+          if (!layout) throw new Error("该历史扫描件缺少号码类型，请重新核对答题卡后上传");
+          const schoolCode = registeredSchoolCode(state, teacher.schoolId!);
+          const mode = layout?.mode || identityMode;
+          if (mode !== identityMode) throw new Error("号码类型与二维码绑定的答题卡不一致");
+          const prefix = identityMode === "yantiSchool" ? `YT${layout?.prefix.slice(2) || schoolCode || ""}` : identityMode === "yantiJoint" ? "YT" : "";
+          const normalized: ScannedStudentIdentity = { mode, digits: recognizedNumber, value: prefix + recognizedNumber };
+          if (layout && (!normalizeScannedStudentIdentity(recognizedNumber, layout) || normalized.value !== normalizeScannedStudentIdentity(recognizedNumber, layout)?.value)) {
+            throw new Error("号码位数或学校前缀与答题卡不一致");
+          }
+          if (identityMode === "yantiSchool" && (!schoolCode || prefix !== `YT${schoolCode}`)) {
+            throw new Error("校内研题号与扫描学校的注册编号不一致");
+          }
+          if ((identityMode === "studentNo" && !/^\d{1,12}$/.test(normalized.value)) || (identityMode !== "studentNo" && !/^YT\d{8,12}$/.test(normalized.value))) {
+            throw new Error("研题号格式或学校前缀无效");
+          }
+          const matched = studentForIdentity(state, teacher.schoolId!, normalized);
+          if (!matched || matched.id !== studentId) throw new Error("学号或研题号与所选学生不一致，请核对原卷");
+          record.recognizedIdentity = normalized;
+        } else if (recognizedNumber) throw new Error("请同时提供号码类型和匹配学生");
         record.studentId = studentId;
         record.status = studentId ? "assigned" : "pending";
       }

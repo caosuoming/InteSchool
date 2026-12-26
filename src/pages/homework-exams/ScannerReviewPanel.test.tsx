@@ -6,7 +6,7 @@ import { scannerService } from "@/services/scanner";
 import type { ScannerPageRecord } from "@/services/scanner";
 import type { Student } from "@/types";
 
-vi.mock("@/services/scanner", () => ({ scannerService: { listPages: vi.fn(), assignPage: vi.fn(), updatePage: vi.fn() } }));
+vi.mock("@/services/scanner", () => ({ scannerService: { listPages: vi.fn(), assignPage: vi.fn(), updatePage: vi.fn(), getAnswerSheetScanStructure: vi.fn() } }));
 const scanned: ScannerPageRecord = {
   id: "scan-1", schoolId: "sch-1", teacherId: "tch-1", sheetType: "paper", sheetId: "p-1",
   fileId: "file-1", qrPayload: null, verified: false, studentId: null, status: "pending", createdAt: "2026-10-20T03:00:00Z",
@@ -18,7 +18,8 @@ describe("ScannerReviewPanel", () => {
     vi.clearAllMocks();
     vi.mocked(scannerService.listPages).mockResolvedValue([scanned]);
     vi.mocked(scannerService.assignPage).mockResolvedValue({ ...scanned, studentId: "student-1", status: "assigned" });
-    vi.mocked(scannerService.updatePage).mockResolvedValue({ ...scanned, studentId: "student-1", status: "assigned", reviewedAt: "2026-10-21T00:00:00Z" });
+    vi.mocked(scannerService.getAnswerSheetScanStructure).mockResolvedValue(null);
+    vi.mocked(scannerService.updatePage).mockImplementation((_id, patch) => Promise.resolve({ ...scanned, studentId: patch.studentId ?? null, status: patch.studentId ? "assigned" : "pending", reviewedAt: patch.reviewed ? "2026-10-21T00:00:00Z" : null }));
   });
 
   it("retains unreadable QR pages for later manual student matching", async () => {
@@ -31,11 +32,34 @@ describe("ScannerReviewPanel", () => {
     expect(fileImage).toHaveAttribute("src", "/api/files/file-1");
     await user.selectOptions(within(panel).getByLabelText("匹配学生 scan-1"), "student-1");
     await user.click(within(panel).getByRole("button", { name: "保存匹配" }));
-    await waitFor(() => expect(scannerService.assignPage).toHaveBeenCalledWith("scan-1", "student-1"));
+    await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: "student-1" }));
     expect(await within(panel).findByText("已关联：王同学")).toBeInTheDocument();
+    await user.selectOptions(within(panel).getByLabelText("匹配学生 scan-1"), "student-1");
     await user.click(within(panel).getByRole("button", { name: "确认复查" }));
     await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: "student-1", reviewed: true }));
     expect(within(panel).getByRole("button", { name: "撤销复查" })).toBeInTheDocument();
+  });
+
+  it("显示学号类型并按快照展示选择、填空和解答题位置", async () => {
+    const user = userEvent.setup();
+    const regions = [
+      { id: "choice", type: "choice" as const, questionId: "q1", page: 0, optionCount: 4, direction: "horizontal" as const, x: 0.1, y: 0.3, width: 0.3, height: 0.1 },
+      { id: "fill", type: "fill" as const, questionId: "q2", page: 0, x: 0.1, y: 0.5, width: 0.3, height: 0.1 },
+      { id: "essay", type: "essay" as const, questionId: "q3", page: 1, x: 0.1, y: 0.1, width: 0.8, height: 0.7 },
+    ];
+    vi.mocked(scannerService.listPages).mockResolvedValue([{ ...scanned, recognizedIdentity: { mode: "studentNo", digits: "101", value: "101" }, recognizedRegions: regions }]);
+    vi.mocked(scannerService.getAnswerSheetScanStructure).mockResolvedValue({ documentId: "p-1", documentType: "paper", revisionId: null, identity: { mode: "studentNo", digits: 3, prefix: "" }, regions });
+    render(<ScannerReviewPanel schoolId="sch-1" students={students} />);
+    expect(await screen.findByText("识别学号：101 · 请在原图核对位置")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "图像识别学号/研题号" }));
+    await waitFor(() => expect(scannerService.getAnswerSheetScanStructure).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "查看答题区域" }));
+    expect(screen.getByTestId("recognized-choice-region")).toBeInTheDocument();
+    expect(screen.getByTestId("recognized-fill-region")).toBeInTheDocument();
+    expect(screen.getByTestId("recognized-essay-region")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("学号或研题号 scan-1"), "101");
+    await user.click(screen.getByRole("button", { name: "按学号/研题号匹配" }));
+    expect(screen.getByLabelText("匹配学生 scan-1")).toHaveValue("student-1");
   });
 
   it("groups scans into 作业和答题卡·答题原图 and 试卷和答题卡·手阅原图/订正图象", async () => {

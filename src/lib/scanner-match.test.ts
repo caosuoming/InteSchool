@@ -16,9 +16,10 @@ describe("scanner routing", () => {
     expect(matchPublishedSheet("intes://answer-sheet/v2/exam-paper/math/new", sheets)).toBe(sheets[0]);
     expect(matchPublishedSheet("intes://answer-sheet/v1/exam-paper/science", sheets)).toBe(sheets[1]);
     expect(matchPublishedSheet("intes://answer-sheet/v1/lecture/science", sheets)).toBe(sheets[2]);
+    expect(matchPublishedSheet("intes://answer-sheet/v2/exam-paper/math/old", sheets)).toBe(sheets[0]);
   });
   it("does not auto-assign stale, foreign or missing QR", () => {
-    for (const qr of [null, "intes://answer-sheet/v1/exam-paper/math", "intes://answer-sheet/v2/exam-paper/math/old", "unrelated"]) {
+    for (const qr of [null, "intes://answer-sheet/v1/exam-paper/foreign", "intes://answer-sheet/v2/lecture/math/old", "unrelated"]) {
       expect(matchPublishedSheet(qr, sheets)).toBeUndefined();
     }
   });

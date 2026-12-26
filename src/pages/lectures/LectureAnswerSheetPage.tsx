@@ -119,8 +119,8 @@ export default function LectureAnswerSheetPage() {
         if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
         setLecture(await lectureService.revokeAnswerSheetScan(lecture.id));
       }}
-      onExport={async (settings) => {
-        const updated = await lectureService.markAnswerSheetExported(lecture.id, settings);
+      onExport={async (settings, recognition) => {
+        const updated = await lectureService.markAnswerSheetExported(lecture.id, settings, recognition || undefined);
         setLecture(updated);
       }}
       onPublicationChange={async (publish, settings) => {

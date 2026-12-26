@@ -1,5 +1,6 @@
 import { apiRequest, rpcCall, uploadFile } from "./api";
-import type { CardRegion, ScanKind, ScannerSchoolTeacher, ThirdPartyCard } from "../types/scanner";
+import type { AnswerSheetScanIdentity, AnswerSheetScanStructure, CardRegion, ScanKind, ScannerSchoolTeacher, ThirdPartyCard } from "../types/scanner";
+import type { ScannedStudentIdentity } from "../lib/yanti-number";
 import type { ScannerGradingEntry, ScannerGradingInput, ScannerGradingQuestion } from "../lib/scanner-grading";
 export type { CardRegion, CardRegionType, ScanKind, ScannerSchoolTeacher, ThirdPartyCard } from "../types/scanner";
 
@@ -51,6 +52,10 @@ export interface ScannerPageRecord {
   gradingUpdatedBy?: string | null;
   gradingRevisionId?: string | null;
   gradingRevisionCurrent?: boolean;
+  recognizedIdentity?: ScannedStudentIdentity;
+  recognizedRegions?: AnswerSheetScanStructure["regions"];
+  recognitionIdentity?: AnswerSheetScanIdentity;
+  structureResolved?: boolean;
 }
 
 export const SCANNER_SCHOOL_KEY = "inteschool-scanner-school";
@@ -101,13 +106,14 @@ export const scannerService = {
     });
   },
 
-  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null, studentId?: string | null, scanKind?: ScanKind): Promise<ScannerPageRecord> {
+  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null, studentId?: string | null, scanKind?: ScanKind, recognizedNumber?: string): Promise<ScannerPageRecord> {
     const form = new FormData();
     form.append("file", image, `scan.${image.type === "image/jpeg" ? "jpg" : "png"}`);
     const query = new URLSearchParams({ schoolId, sheetId: sheet.id, sheetType: sheet.type });
     if (qrPayload) query.set("qrPayload", qrPayload);
     if (studentId) query.set("studentId", studentId);
     if (scanKind) query.set("scanKind", scanKind);
+    if (recognizedNumber) query.set("recognizedNumber", recognizedNumber);
     return apiRequest<ScannerPageRecord>(`/api/scanner/pages?${query.toString()}`, { method: "POST", body: form }, true);
   },
 
@@ -119,7 +125,7 @@ export const scannerService = {
     return scannerService.updatePage(pageId, { studentId });
   },
 
-  async updatePage(pageId: string, patch: { studentId?: string | null; reviewed?: boolean; manualVerified?: boolean }): Promise<ScannerPageRecord> {
+  async updatePage(pageId: string, patch: { studentId?: string | null; reviewed?: boolean; manualVerified?: boolean; identityMode?: "studentNo" | "yantiSchool" | "yantiJoint"; recognizedNumber?: string }): Promise<ScannerPageRecord> {
     return apiRequest<ScannerPageRecord>(`/api/scanner/pages/${encodeURIComponent(pageId)}`, {
       method: "PATCH", body: JSON.stringify(patch),
     }, true);
@@ -133,6 +139,10 @@ export const scannerService = {
     return apiRequest<ScannerPageRecord>(`/api/scanner/pages/${encodeURIComponent(pageId)}/grading-draft`, {
       method: "PATCH", body: JSON.stringify({ entries }),
     }, true);
+  },
+
+  async getAnswerSheetScanStructure(schoolId: string, sheetType: "paper" | "lecture", sheetId: string, revisionId?: string): Promise<AnswerSheetScanStructure | null> {
+    return rpcCall("scanner", "getAnswerSheetScanStructure", [schoolId, sheetType, sheetId, revisionId]);
   },
 
   async listThirdPartyCards(schoolId: string): Promise<ThirdPartyCard[]> {

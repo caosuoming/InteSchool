@@ -130,6 +130,7 @@ export function readNumberGrid(image: ScanViewport, area: NormalizedRect, digits
   const column = area.width / digits;
   let result = "";
   let weakest = 1;
+  let markedCells = 0;
   for (let index = 0; index < digits; index++) {
     const { blocks, parity } = quadrantInk(image, {
       x: area.x + index * column, y: area.y, width: column, height: area.height,
@@ -139,8 +140,14 @@ export function readNumberGrid(image: ScanViewport, area: NormalizedRect, digits
       return { digits: "", confidence: 0, reason: `第 ${index + 1} 位涂填不清晰或未涂，请人工核对` };
     }
     const sorted = [...blocks].sort((a, b) => a - b);
-    weakest = Math.min(weakest, sorted[3] - sorted[0]);
+    if (digit > 0) {
+      markedCells++;
+      weakest = Math.min(weakest, sorted[3] - sorted[0]);
+    }
     result += String(digit);
   }
-  return { digits: result, confidence: Math.min(1, weakest * 2) };
+  // 全空卡的每个空格都会读出 0，不得当作已填号码。
+  return markedCells > 0
+    ? { digits: result, confidence: Math.min(1, weakest * 2) }
+    : { digits: "", confidence: 0, reason: "号码未涂填，请人工核对" };
 }

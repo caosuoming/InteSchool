@@ -2,9 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { readAnswerSheetQr } from "@/lib/scanner-qr";
-import { matchPublishedSheet, matchScannedStudent, hashImageContent } from "@/lib/scanner-match";
+import { parseAnswerSheetQrPayload } from "@/lib/answer-sheet-qr";
+import { matchPublishedSheet, hashImageContent } from "@/lib/scanner-match";
 import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
-import { readNumberGrid, type ScanViewport } from "@/lib/scanner-omr";
+import { type ScanViewport } from "@/lib/scanner-omr";
+import { recognizePlatformIdentity } from "@/lib/scanner-platform-recognition";
 import { scannerService, type PublishedScannerSheet, type ScannerPageRecord } from "@/services/scanner";
 import {
   DEFAULT_SCAN_KIND,
@@ -41,6 +43,7 @@ interface PendingImage {
   studentId?: string | null;
   /** 该图片属于哪一类扫描；重试时沿用采集时选定的分类。 */
   kind?: ScanKind;
+  recognizedNumber?: string;
   error?: string;
 }
 
@@ -132,18 +135,14 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     setDuplicateExisting(undefined);
   };
 
-  /**
-   * Locate the printed student-number grid and decode the filled number.
-   * The page layout is printed by AnswerSheetComposer; these normalized
-   * margins are a best-effort start and always need teacher confirmation.
-   */
-  const identifyNumber = async (image: Blob): Promise<{ digits: string; confidence: number } | null> => {
+  const identifyNumber = async (image: Blob, sheet: PublishedScannerSheet, qr: string | null) => {
     try {
+      const revisionId = parseAnswerSheetQrPayload(qr)?.revisionId;
+      const structure = await scannerService.getAnswerSheetScanStructure(schoolId, sheet.type, sheet.id, revisionId);
+      if (!structure?.identity.region) return null;
       const viewport = await imageToViewport(image);
       if (!viewport) return null;
-      const digits = 8;
-      const candidate = readNumberGrid(viewport, { x: 0.46, y: 0.05, width: 0.18, height: 0.13 }, digits);
-      return candidate.digits ? { digits: candidate.digits, confidence: candidate.confidence } : null;
+      return recognizePlatformIdentity(viewport, structure, students);
     } catch { return null; }
   };
 
@@ -173,13 +172,15 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
           if (!continueUpload) { skipped++; continue; }
         }
         let identity = item.studentId;
+        let recognizedNumber = item.recognizedNumber;
         if (identity === undefined) {
-          const number = await identifyNumber(item.image);
-          identity = matchScannedStudent(number?.digits, students)?.id || null;
+          const number = await identifyNumber(item.image, sheet, item.qr);
+          recognizedNumber = number?.digits;
+          identity = null;
         }
         // 每张图片按采集时选定的分类入库；历史待处理图片按“未批扫描”处理。
         const record = await scannerService.uploadPage(
-          item.image, schoolId, sheet, item.qr, identity, item.kind || DEFAULT_SCAN_KIND,
+          item.image, schoolId, sheet, item.qr, identity, item.kind || DEFAULT_SCAN_KIND, ...(recognizedNumber ? [recognizedNumber] : []),
         );
         known.set(hash, record);
         onSaved(record);

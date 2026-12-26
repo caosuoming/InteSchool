@@ -111,7 +111,7 @@ describe("scanned page persistence and permissions", () => {
       payload: data.body,
     });
     const matched = await post({ studentId: student.id });
-    expect(matched.statusCode).toBe(200);
+    expect(matched.statusCode, JSON.stringify(matched.json())).toBe(200);
     expect(matched.json()).toMatchObject({ studentId: student.id, status: "assigned", verified: true });
     const foreign = await post({ studentId: "missing-student" });
     expect(foreign.statusCode).toBe(400);
@@ -194,6 +194,100 @@ describe("scanned page persistence and permissions", () => {
     expect((await upload(`intes://answer-sheet/v2/exam-paper/${sheetId}/revision-3`)).statusCode).toBe(200);
   });
 
+  it("按快照区分学号与研题号，在服务端唯一匹配本校学生并拒绝跨校号码", async () => {
+    const revisionId = "recognized-revision";
+    const students = built.store.loadState().students as Array<{ id: string; schoolId: string }>;
+    const student = students.find((item) => item.schoolId === schoolId)!;
+    await withSerializedState(built.store, (state) => {
+      const paper = (state.examPapers as Array<Record<string, unknown>>).find((item) => item.id === sheetId)!;
+      paper.answerSheetRevisionId = revisionId;
+      paper.answerSheetSettings = { studentNumberMode: "yantiSchool", yantiSchoolCode: "01", studentNumberDigits: 8 };
+      state.students = (state.students as Array<Record<string, unknown>>).map((item) => item.id === student.id ? { ...item, studentNo: "260001", yantiNumber: "YT01260001" } : item);
+      const school = (state.schools as Array<Record<string, unknown>>).find((item) => item.id === schoolId);
+      if (school) school.yantiSchoolCode = "01";
+      const registry = (state.yantiNumberRegistry || []) as Array<{ id: string; number: string }>;
+      state.yantiNumberRegistry = [...registry.filter((entry) => entry.id !== `student:${student.id}` && entry.id !== "alias:duplicate-student" && entry.id !== `school:${schoolId}`), { id: `school:${schoolId}`, number: "01" }, { id: `student:${student.id}`, number: "YT01260001" }];
+      (state.answerSheetSnapshots as Array<Record<string, unknown>>).push({
+        id: "recognized-snapshot", documentId: sheetId, documentType: "paper", schoolId, teacherId: "tch-1", revisionId,
+        reason: "download", frozenAt: new Date().toISOString(), title: "识别卡", grade: "高一", schoolYear: "2026-2027", questions: [],
+        settings: paper.answerSheetSettings,
+        recognition: {
+          documentId: sheetId, documentType: "paper", revisionId,
+          identity: { mode: "yantiSchool", digits: 6, prefix: "YT01", region: { id: "number", type: "studentNumber", page: 0, x: 0.5, y: 0.1, width: 0.2, height: 0.06 } },
+          regions: [
+            { id: "choice", type: "choice", page: 0, questionId: "q1", optionCount: 4, direction: "horizontal", x: 0.1, y: 0.3, width: 0.3, height: 0.1 },
+            { id: "fill", type: "fill", page: 0, questionId: "q2", x: 0.1, y: 0.5, width: 0.3, height: 0.1 },
+            { id: "essay", type: "essay", page: 1, questionId: "q3", x: 0.1, y: 0.1, width: 0.8, height: 0.7 },
+          ],
+        },
+      });
+    });
+    const data = payload(png);
+    const post = (extra: Record<string, string>) => built.app.inject({
+      method: "POST",
+      url: `/api/scanner/pages?${new URLSearchParams({ schoolId, sheetId, sheetType: "paper", qrPayload: `intes://answer-sheet/v2/exam-paper/${sheetId}/${revisionId}`, ...extra })}`,
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType }, payload: data.body,
+    });
+    const matched = await post({ recognizedNumber: "260001" });
+    expect(matched.statusCode).toBe(200);
+    expect(matched.json()).toMatchObject({ studentId: student.id, recognizedIdentity: { mode: "yantiSchool", value: "YT01260001" } });
+    expect(matched.json().recognizedRegions.map((region: { type: string }) => region.type)).toEqual(["choice", "fill", "essay"]);
+    expect((await post({ recognizedNumber: "26000" })).statusCode).toBe(400);
+    await withSerializedState(built.store, (state) => {
+      const snapshot = (state.answerSheetSnapshots as Array<Record<string, unknown>>).find((item) => item.id === "recognized-snapshot")!;
+      (snapshot.recognition as { identity: { prefix: string } }).identity.prefix = "YT99";
+    });
+    const foreignPrefix = await post({ recognizedNumber: "260001" });
+    expect(foreignPrefix.statusCode).toBe(400);
+    expect(foreignPrefix.json().error).toContain("校内研题号");
+    await withSerializedState(built.store, (state) => {
+      const snapshot = (state.answerSheetSnapshots as Array<Record<string, unknown>>).find((item) => item.id === "recognized-snapshot")!;
+      (snapshot.recognition as { identity: { prefix: string } }).identity.prefix = "YT01";
+    });
+    await withSerializedState(built.store, (state) => {
+      (state.students as Array<Record<string, unknown>>).push({ ...(state.students as Array<Record<string, unknown>>).find((item) => item.id === student.id)!, id: "duplicate-student" });
+    });
+    const duplicate = await post({ recognizedNumber: "260001" });
+    expect(duplicate.json()).toMatchObject({ studentId: student.id, status: "assigned" });
+    expect((await post({ recognizedNumber: "260001", studentId: "missing-student" })).statusCode).toBe(400);
+    await withSerializedState(built.store, (state) => {
+      const paper = (state.examPapers as Array<Record<string, unknown>>).find((item) => item.id === sheetId)!;
+      paper.answerSheetRevisionId = "student-number-revision";
+      paper.answerSheetSettings = { studentNumberMode: "studentNo", studentNumberDigits: 8 };
+      (state.answerSheetSnapshots as Array<Record<string, unknown>>).push({
+        id: "student-number-snapshot", documentId: sheetId, documentType: "paper", schoolId, teacherId: "tch-1", revisionId: "student-number-revision",
+        reason: "download", frozenAt: new Date().toISOString(), title: "学号卡", grade: "高一", schoolYear: "2026-2027", questions: [], settings: paper.answerSheetSettings,
+        recognition: { documentId: sheetId, documentType: "paper", revisionId: "student-number-revision", identity: { mode: "studentNo", digits: 6, prefix: "", region: { id: "number", type: "studentNumber", page: 0, x: 0.5, y: 0.1, width: 0.2, height: 0.06 } }, regions: [] },
+      });
+    });
+    const studentNumber = await post({ recognizedNumber: "260001" });
+    expect(studentNumber.json()).toMatchObject({ structureResolved: true, recognizedIdentity: { mode: "yantiSchool" } });
+    const currentQr = `intes://answer-sheet/v2/exam-paper/${sheetId}/student-number-revision`;
+    const byStudentNo = await built.app.inject({
+      method: "POST", url: `/api/scanner/pages?${new URLSearchParams({ schoolId, sheetId, sheetType: "paper", qrPayload: currentQr, recognizedNumber: "260001" })}`,
+      headers: { cookie, "x-inteschool-csrf": csrf, "content-type": data.contentType }, payload: data.body,
+    });
+    expect(byStudentNo.statusCode).toBe(200);
+    expect(byStudentNo.json().recognizedIdentity).toMatchObject({ mode: "studentNo", value: "260001" });
+    // 相同学号重复时绝不猜测身份。
+    expect(byStudentNo.json().studentId).toBeNull();
+    const manualUpdate = await built.app.inject({
+      method: "PATCH", url: `/api/scanner/pages/${matched.json().id}`,
+      headers: { cookie, "x-inteschool-csrf": csrf },
+      payload: { studentId: student.id, identityMode: "yantiSchool", recognizedNumber: "260001" },
+    });
+    expect(manualUpdate.statusCode).toBe(200);
+    expect(manualUpdate.json()).toMatchObject({ studentId: student.id, recognizedIdentity: { mode: "yantiSchool", value: "YT01260001" } });
+    const wrongStudent = (built.store.loadState().students as Array<{ id: string; schoolId: string }>)
+      .find((item) => item.schoolId === schoolId && item.id !== student.id && item.id !== "duplicate-student")!;
+    const rejectedManual = await built.app.inject({
+      method: "PATCH", url: `/api/scanner/pages/${matched.json().id}`,
+      headers: { cookie, "x-inteschool-csrf": csrf },
+      payload: { studentId: wrongStudent.id, identityMode: "yantiSchool", recognizedNumber: "260001" },
+    });
+    expect(rejectedManual.statusCode).toBe(400);
+    expect(rejectedManual.json().error).toContain("与所选学生不一致");
+  });
 
   it("stores the scan kind of each entry and rejects an unknown kind", async () => {
     const data = payload(png);

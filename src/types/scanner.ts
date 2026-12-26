@@ -1,4 +1,8 @@
-export type CardRegionType = "name" | "studentNumber" | "barcode" | "qrCode" | "choice" | "fill" | "essay";
+export type AnswerSheetIdentityMode = "studentNo" | "yantiSchool" | "yantiJoint";
+export type AnswerSheetRegionType = "studentNumber" | "choice" | "fill" | "essay";
+export type AnswerSheetRegionDirection = "horizontal" | "vertical";
+
+export type CardRegionType = "name" | AnswerSheetRegionType | "barcode" | "qrCode";
 
 export interface CardRegion {
   id: string;
@@ -7,6 +11,32 @@ export interface CardRegion {
   y: number;
   width: number;
   height: number;
+}
+
+/** 平台答题卡在单张纸上的归一化坐标；坐标一旦固化便不可修改。 */
+export interface AnswerSheetScanRegion extends CardRegion {
+  type: AnswerSheetRegionType;
+  page: number;
+  questionId?: string;
+  optionCount?: number;
+  direction?: AnswerSheetRegionDirection;
+}
+
+export interface AnswerSheetScanIdentity {
+  mode: AnswerSheetIdentityMode;
+  digits: number;
+  prefix: string;
+  /** 首次扫描或旧版本快照没有测量坐标，此时仅展示号码类型，不自动框选。 */
+  region?: AnswerSheetScanRegion;
+}
+
+/** 不含标准答案的识别结构，可安全提供给已登录的本校扫描教师。 */
+export interface AnswerSheetScanStructure {
+  documentId: string;
+  documentType: "paper" | "lecture";
+  revisionId: string | null;
+  identity: AnswerSheetScanIdentity;
+  regions: AnswerSheetScanRegion[];
 }
 
 /**

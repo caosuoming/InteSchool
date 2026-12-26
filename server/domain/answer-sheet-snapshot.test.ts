@@ -5,6 +5,7 @@ import { examPaperService } from "./examPaper.js";
 import { lectureService } from "./lecture.js";
 import { buildAnswerSheetQrPayload, parseAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
 import type { AnswerSheetSnapshot, ExamPaper, Lecture, LectureSection } from "../../src/types/index.js";
+import { snapshotRecognition } from "./answer-sheet-snapshot.js";
 
 function state(): AppState {
   return {
@@ -116,6 +117,29 @@ describe("答题卡版面快照：下载即固化", () => {
 });
 
 describe("答题卡版面快照：扫描即固化", () => {
+  it("保存实际识别位置且不覆盖旧快照，无坐标的历史版本保留身份规则", async () => {
+    await runWithState(state(), async () => {
+      const created = await paper();
+      await examPaperService.markAnswerSheetCreated(created.id, {
+        paperSize: "A4", mode: "blank", studentNumberDigits: 8, studentNumberMode: "studentNo", choiceLayout: "inline",
+        widePaperColumns: 2, a4Columns: 1, answerBoxStyle: "solid", stemFontSize: 12,
+      });
+      const current = (await examPaperService.getPaper(created.id))!;
+      const recognition = {
+        documentId: created.id, documentType: "paper" as const, revisionId: current.answerSheetRevisionId!,
+        identity: { mode: "studentNo" as const, digits: 8, prefix: "", region: { id: "number", type: "studentNumber" as const, page: 0, x: 0.5, y: 0.1, width: 0.2, height: 0.05 } },
+        regions: [{ id: "item-1", type: "choice" as const, questionId: "item-1", page: 0, optionCount: 4, direction: "horizontal" as const, x: 0.1, y: 0.3, width: 0.3, height: 0.05 }],
+      };
+      await examPaperService.markAnswerSheetExported(created.id, current.answerSheetSettings, recognition);
+      const saved = await examPaperService.getAnswerSheetSnapshot(created.id, current.answerSheetRevisionId);
+      expect(saved?.recognition).toEqual(recognition);
+      await examPaperService.markAnswerSheetExported(created.id, current.answerSheetSettings, { ...recognition, regions: [] });
+      expect((await examPaperService.getAnswerSheetSnapshot(created.id, current.answerSheetRevisionId))?.recognition).toEqual(recognition);
+      const history = saved ? snapshotRecognition({ ...saved, recognition: undefined }) : null;
+      expect(history).toMatchObject({ identity: { mode: "studentNo", digits: 8 }, regions: [] });
+    });
+  });
+
   it("首次扫描当前版本即固化并锁定，重复扫描不改变快照", async () => {
     await runWithState(state(), async () => {
       const created = await paper();

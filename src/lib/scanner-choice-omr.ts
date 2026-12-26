@@ -19,7 +19,7 @@ export interface ChoiceStripAnalysis {
 }
 
 export function analyzeBubbleStrip(
-  image: Pick<ImageData, "data" | "width" | "height">,
+  image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
   rect: NormalizedScanRect,
   count: number,
   direction: ChoiceStripDirection,
@@ -29,7 +29,7 @@ export function analyzeBubbleStrip(
     return invalid("选项数或排列方向不合法");
   }
   if (image.width < 1 || image.height < 1 || image.data.length !== image.width * image.height * 4
-    || !Object.values(rect).every(Number.isFinite) || rect.x < 0 || rect.y < 0
+    || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || rect.x < 0 || rect.y < 0
     || rect.width <= 0 || rect.height <= 0 || rect.x + rect.width > 1.00001 || rect.y + rect.height > 1.00001) {
     return invalid("裁剪范围或扫描图像无效");
   }
@@ -85,7 +85,7 @@ export function analyzeBubbleStrip(
 }
 
 export function analyzeChoiceStrip(
-  image: Pick<ImageData, "data" | "width" | "height">,
+  image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
   rect: NormalizedScanRect,
   count: number,
   direction: ChoiceStripDirection,
@@ -96,7 +96,7 @@ export function analyzeChoiceStrip(
 
 /** Select the entire grid of ten bubbles per digit, excluding headers. */
 export function analyzeYantiGrid(
-  image: Pick<ImageData, "data" | "width" | "height">,
+  image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
   rect: NormalizedScanRect,
   digits: number,
   direction: ChoiceStripDirection,

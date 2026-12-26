@@ -76,6 +76,35 @@ describe("scanner device resource list", () => {
     expect(isPublicRpcCall("scanner", "updateThirdPartyCard")).toBe(false);
     // 扫描端“选择用户”窗口的教师名单必须登录后才能读取。
     expect(isPublicRpcCall("scanner", "listSchoolTeachers")).toBe(false);
+    expect(isPublicRpcCall("scanner", "getAnswerSheetScanStructure")).toBe(false);
+  });
+
+  it("按版本读取不含答案的识别结构并校验学校归属", async () => {
+    const owner = { id: "owner", schoolId: "school-1" } as TeacherRecord;
+    const foreign = { id: "foreign", schoolId: "school-2" } as TeacherRecord;
+    const state = {
+      teachers: [owner, foreign], currentTeacherId: null, schools: [{ id: "school-1" }, { id: "school-2" }],
+      examPapers: [{
+        id: "paper-1", teacherId: "owner", schoolId: "school-1", answerSheetRevisionId: "current", answerSheetPublishedAt: "2026-01-01T00:00:00Z",
+        answerSheetSettings: { studentNumberMode: "yantiSchool", yantiSchoolCode: "02", studentNumberDigits: 8 },
+      }],
+      answerSheetSnapshots: [{
+        id: "snapshot", documentId: "paper-1", documentType: "paper", schoolId: "school-1", teacherId: "owner", revisionId: "old",
+        reason: "download", frozenAt: "2026-01-01T00:00:00Z", title: "历史卷", grade: "高一", schoolYear: "2026",
+        settings: { studentNumberMode: "yantiJoint", studentNumberDigits: 8 },
+        questions: [{ id: "q1", type: "single", stem: "秘密答案", answer: "A" }],
+        recognition: { documentId: "paper-1", documentType: "paper", revisionId: "old", identity: { mode: "yantiJoint", digits: 8, prefix: "YT" }, regions: [] },
+      }],
+    } as unknown as AppState;
+    await runWithState(state, () => {
+      const history = scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "old", owner);
+      expect(history?.identity).toMatchObject({ mode: "yantiJoint", digits: 8, prefix: "YT" });
+      expect(JSON.stringify(history)).not.toContain("秘密答案");
+      expect(scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "current", owner)?.identity.mode).toBe("yantiSchool");
+      expect(() => scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "unknown", owner)).toThrow("找不到");
+      expect(() => scannerService.getAnswerSheetScanStructure("school-2", "paper", "paper-1", "old", owner)).toThrow("无权");
+      expect(() => scannerService.getAnswerSheetScanStructure("school-2", "paper", "paper-1", "old", foreign)).toThrow("答题卡不存在");
+    });
   });
 
   it("lists only active teachers of the caller's own school for the user picker", async () => {
