@@ -2435,6 +2435,53 @@ describe("document block parser", () => {
     });
   });
 
+  it("keeps a compact formula image line that ends with punctuation inside the question", () => {
+    // #1798：真实文档里公式图片会单独换行，并且行尾带“，”“．”等标点，
+    // 这些行是前后文的续行，不是项目标题（曾把第 27、30 题的解析截断）。
+    const commaImage = "![文档图片](/api/files/file-1/assets/rId1275?officeMetafile=wmf&officeWidth=87.96&officeHeight=21.11)，";
+    const periodImage = "![文档图片](/api/files/file-1/assets/rId1420?officeMetafile=wmf&officeWidth=207.68&officeHeight=38.72)．";
+    const blocks = parseDocumentBlocks([
+      "30．已知曲线 C，求其对称中心．",
+      "则曲线方程为",
+      commaImage,
+      "所以该曲线关于原点对称．",
+      "（2）当",
+      periodImage,
+      "时，曲线为双曲线．",
+    ].join("\n"), { ...config, subject: "数学" });
+
+    expect(blocks.map((block) => block.type)).toEqual(["question"]);
+    expect(blocks[0].content).toBe([
+      "30．已知曲线 C，求其对称中心．",
+      "则曲线方程为",
+      commaImage,
+      "所以该曲线关于原点对称．",
+      "（2）当",
+      periodImage,
+      "时，曲线为双曲线．",
+    ].join("\n"));
+  });
+
+  it("does not promote a compact image heading that ends with a sentence mark into a group title", () => {
+    // 既有行为保护：真正的图片标题（“图片 + 标题文字”或无标点的纯图片行）仍应识别为标题。
+    const marker = "![文档图片](/api/files/file-1/assets/rId4?officeWidth=92&officeHeight=34)";
+    const titled = `${marker} 根据零点情况确定参数`;
+    const blocks = parseDocumentBlocks([
+      "例1 计算 x+1 的值。",
+      "答案：2",
+      titled,
+      marker,
+      "例2 计算 x+2 的值。",
+    ].join("\n"), { ...config, subject: "数学" });
+
+    expect(blocks.map((block) => [block.type, block.content])).toEqual([
+      ["question", "例1 计算 x+1 的值。"],
+      ["groupTitle", titled],
+      ["groupTitle", marker],
+      ["question", "例2 计算 x+2 的值。"],
+    ]);
+  });
+
   it.each([
     "视角1个重要技巧是观察单调性。",
     "题型突破的方法包括分类讨论。",
