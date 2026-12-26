@@ -213,9 +213,9 @@ describe("MyResourcesPage material toolbar", () => {
     expect(screen.getByRole("heading", { name: "数学实验" })).toBeInTheDocument();
     expect(screen.queryByText(/制作几何画板/)).not.toBeInTheDocument();
     // 切到三维标签
-    fireEvent.click(screen.getByRole("tab", { name: "立体几何" }));
+    fireEvent.click(screen.getByRole("tab", { name: "3D" }));
     expect(await screen.findByTestId("math-lab-3d-panel")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "平面几何" }));
+    fireEvent.click(screen.getByRole("tab", { name: "2D" }));
     expect(screen.getByTestId("math-lab-2d-panel")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /返回素材库/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /上传素材/ })).toBeInTheDocument());

@@ -8,23 +8,10 @@ import {
   type Ref,
 } from "react";
 import {
-  Circle,
-  Compass,
-  Crosshair,
-  Dot,
   Eye,
   EyeOff,
-  GitCommitHorizontal,
-  Minus,
-  MousePointer2,
-  MoveUpRight,
-  Pentagon,
   Plus,
-  Ruler,
-  Slash,
   Trash2,
-  Triangle,
-  Equal,
   Waypoints,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -54,6 +41,7 @@ import type {
   MathLabPanelHistoryState,
 } from "./MathLabPanelHandle";
 import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
+import { MathLabToolBar } from "./MathLabToolBar";
 import {
   TOOL2D_HINTS,
   TOOL2D_LABELS,
@@ -70,32 +58,9 @@ import {
 } from "@/lib/geometry-history";
 import { formatNumber } from "@/lib/expression";
 import type { AppearanceMode } from "@/stores/settings";
+import type { ReactNode } from "react";
 import { GeoCanvas2D, geometryExpressionHint, type GeoCanvas2DClickPayload } from "./GeoCanvas2D";
 import { mathLabPalette } from "./palette";
-
-const TOOL_ICONS: Record<Tool2D, typeof Dot> = {
-  move: MousePointer2,
-  point: Dot,
-  segment: Minus,
-  line: Slash,
-  ray: MoveUpRight,
-  polygon: Pentagon,
-  circle: Circle,
-  midpoint: GitCommitHorizontal,
-  intersection: Crosshair,
-  perpendicular: Compass,
-  parallel: Equal,
-  length: Ruler,
-  angle: Compass,
-  area: Triangle,
-};
-
-const TOOL_GROUPS: Tool2D[][] = [
-  ["move", "point"],
-  ["segment", "line", "ray", "polygon", "circle"],
-  ["midpoint", "intersection", "perpendicular", "parallel"],
-  ["length", "angle", "area"],
-];
 
 const TOOL_LABELS: Record<Tool2D, string> = TOOL2D_LABELS;
 const EMPTY_DOCUMENT: GeoDocument = { objects: [] };
@@ -144,6 +109,8 @@ export interface MathLab2DPanelProps {
   /** 把撤销 / 重做 / 清空操作与可用状态上报给页面级工具条。 */
   onHistoryStateChange?: (state: MathLabPanelHistoryState) => void;
   actionRef?: Ref<MathLabPanelHandle>;
+  /** 页面级 2D / 3D 标签，与一级工具栏同排显示。 */
+  dimensionTabs?: ReactNode;
 }
 
 export function MathLab2DPanel({
@@ -153,6 +120,7 @@ export function MathLab2DPanel({
   onDocumentChange,
   onHistoryStateChange,
   actionRef,
+  dimensionTabs,
 }: MathLab2DPanelProps) {
   const palette = useMemo(() => mathLabPalette(appearance), [appearance]);
   const [history, setHistory] = useState<HistoryState<GeoDocument>>(
@@ -340,46 +308,22 @@ export function MathLab2DPanel({
 
   return (
     <div className="space-y-3" data-testid="math-lab-2d-panel">
-      <Card className="p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {TOOL_GROUPS.map((group, groupIndex) => (
-            <div key={groupIndex} className="flex items-center gap-1 rounded-lg border border-ink-100 bg-mist/60 p-1">
-              {group.map((item) => {
-                const Icon = TOOL_ICONS[item];
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    title={TOOL_LABELS[item]}
-                    aria-label={TOOL_LABELS[item]}
-                    aria-pressed={tool === item}
-                    onClick={() => {
-                      setTool(item);
-                      setPendingIds([]);
-                      setHint(TOOL2D_HINTS[item]);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
-                      tool === item
-                        ? "bg-ink-900 text-gold-300 shadow-sm"
-                        : "text-ink-600 hover:bg-paper hover:text-ink-900",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span className="hidden xl:inline">{TOOL_LABELS[item]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          {canFinishPolygon && (
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="gold" size="sm" onClick={handleFinishPolygon}>
-                <Waypoints className="h-3.5 w-3.5" />完成多边形
-              </Button>
-            </div>
-          )}
-        </div>
+      <Card className="p-2">
+        <MathLabToolBar
+          dimension="2d"
+          activeTool={tool}
+          leading={dimensionTabs}
+          onSelectTool={(item) => {
+            setTool(item);
+            setPendingIds([]);
+            setHint(TOOL2D_HINTS[item]);
+          }}
+          trailing={canFinishPolygon ? (
+            <Button variant="gold" size="sm" onClick={handleFinishPolygon}>
+              <Waypoints className="h-3.5 w-3.5" />完成多边形
+            </Button>
+          ) : undefined}
+        />
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-500">
           <span className="rounded bg-gold-50 px-2 py-0.5 font-medium text-gold-700">
             当前工具：{TOOL_LABELS[tool]}
