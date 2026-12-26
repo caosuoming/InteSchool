@@ -159,8 +159,8 @@ describe("offline lesson courseware export", () => {
     expect(html).toContain("parseMathLabSnapshot");
     expect(html).toContain("data-toolbar-state");
     // 脱机课件中的数学实验同样可操作：左侧折叠工具栏、可选中与缩放
-    expect(html).toContain("展开工具栏");
-    expect(html).toContain("折叠工具栏");
+    expect(html).toContain("数学实验立体几何小组件");
+    expect(html).toContain("数学实验编辑工具");
     expect(html).toContain("重置视图");
     expect(html).toContain("data-selected-id");
     expect(html).toContain("addEventListener(\"wheel\"");
@@ -226,11 +226,24 @@ describe("offline lesson courseware export", () => {
       // 数学课件在工具栏下方折叠常见数学模型
       expect(dock?.getAttribute("data-models-state")).toBe("collapsed");
 
-      const toggle = dock?.querySelector("button");
-      expect(toggle?.getAttribute("aria-label")).toBe("展开工具栏");
-      toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(dock?.getAttribute("data-dock-state")).toBe("expanded");
-      expect(dock?.querySelectorAll("[data-tool-dimension]").length).toBeGreaterThan(0);
+      const widgetToggle = dock?.querySelector('button[aria-label="数学实验立体几何小组件"]');
+      expect(widgetToggle).not.toBeNull();
+      widgetToggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("数学实验立体几何小组件");
+      for (const expected of ["A", "B"]) {
+        document.querySelector('button[aria-label="添加立体几何展示区"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        const displays = document.querySelectorAll(".mathlab-embed");
+        expect(displays).toHaveLength(expected === "A" ? 2 : 3);
+        expect(displays[displays.length - 1].getAttribute("data-math-lab-tab")).toBe("3d");
+        document.querySelector('button[aria-label="数学实验立体几何小组件"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(document.querySelector(`button[aria-label="选择立体展示区 ${expected}"]`)).not.toBeNull();
+      }
+      document.querySelector('button[aria-label="数学实验编辑工具"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("数学实验简易编辑");
+      expect(document.querySelectorAll("[data-tool-dimension='3d']").length).toBeGreaterThan(5);
+      for (const axis of ["x", "y", "z"]) expect(document.querySelector(`button[aria-label="建立 ${axis} 轴"]`)).not.toBeNull();
+      document.querySelector('button[aria-label="建立 z 轴"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector("canvas[data-hidden-edges='true']")).not.toBeNull();
       // 画布支持滚轮缩放与指针操作
       expect(getContext).toHaveBeenCalled();
       expect(raf).toHaveBeenCalled();

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { GripVertical, Maximize2 } from "lucide-react";
-import type { LessonSlideElement, LessonSlideMediaElement, LessonSlideTextElement } from "@/types";
+import type { LessonSlideElement, LessonSlideMathLabElement, LessonSlideMediaElement, LessonSlideTextElement } from "@/types";
 import { cn } from "@/lib/utils";
 import { renderMathHtml, serializeMathHtml } from "@/lib/math-html";
 import { hasLessonElementAnimation } from "@/lib/lesson-animation";
@@ -34,6 +34,7 @@ interface LessonSlideCanvasProps {
   enableScheduledMediaPlayback?: boolean;
   selectedElementId?: string | null;
   onSelectElement?: (id: string | null) => void;
+  onMathLabElementChange?: (element: LessonSlideMathLabElement) => void;
   onElementsChange?: (elements: LessonSlideElement[]) => void;
   className?: string;
   canvasStyle?: CSSProperties;
@@ -235,6 +236,7 @@ export function LessonSlideCanvas({
   enableScheduledMediaPlayback = false,
   selectedElementId,
   onSelectElement,
+  onMathLabElementChange,
   onElementsChange,
   className,
   canvasStyle,
@@ -434,9 +436,11 @@ export function LessonSlideCanvas({
             }}
             onPointerDown={dragFromObject
               ? (event) => startInteraction(event, element, "move")
-              : undefined}
+              : element.kind === "mathLab"
+                ? () => onSelectElement?.(element.id)
+                : undefined}
             onClick={(event) => {
-              if (!editable || element.kind === "image") return;
+              if (element.kind !== "mathLab" && (!editable || element.kind === "image")) return;
               event.stopPropagation();
               onSelectElement?.(element.id);
             }}
@@ -494,6 +498,10 @@ export function LessonSlideCanvas({
                 title={element.title}
                 className="h-full w-full"
                 dockMode={mathLabPageDock}
+                active={selectedElementId === element.id}
+                elementId={element.id}
+                onActivate={() => onSelectElement?.(element.id)}
+                onElementChange={(nextContent) => onMathLabElementChange?.({ ...element, content: nextContent })}
               />
             ) : (
               editable && allowTextEditing ? (

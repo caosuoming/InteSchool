@@ -2,11 +2,8 @@ import { create } from "zustand";
 import type { Tool2D } from "@/lib/geometry2d-tools";
 import type { Tool3D } from "@/lib/geometry3d-tools";
 import type { MathModelId } from "@/lib/math-lab-models";
+import type { CoordinateAxis, MathLabQuickAction } from "@/lib/math-lab-classroom";
 
-/**
- * 课件 / 上课页中嵌入的数学实验向页面级工具栏暴露的操作。
- * 工具栏折叠在上课页面左侧，画布缩放不会影响工具按钮尺寸。
- */
 export interface MathLabEmbedActions {
   selectTool2d: (tool: Tool2D) => void;
   selectTool3d: (tool: Tool3D) => void;
@@ -18,10 +15,18 @@ export interface MathLabEmbedActions {
   resetExperiment: () => void;
   finishPending: () => void;
   insertModel: (id: MathModelId) => void;
+  addExpression: (expression: string) => boolean;
+  addAxis: (axis: CoordinateAxis) => void;
+  undo: () => void;
+  redo: () => void;
+  clear: () => void;
+  toggleSelectedVisible: () => void;
+  deleteSelected: () => void;
 }
 
 export interface MathLabEmbedState {
   id: string;
+  title?: string;
   tab: "2d" | "3d";
   tool2d: Tool2D;
   tool3d: Tool3D;
@@ -30,43 +35,68 @@ export interface MathLabEmbedState {
   finishLabel: string;
   showGrid: boolean;
   objectCount: number;
+  selectedObjectLabel: string;
+  selectedObjectVisible: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
   hint: string;
 }
 
 export interface MathLabEmbedSession extends MathLabEmbedState {
-  /** 挂载顺序：同一页面存在多个嵌入实验时，较新的会话优先接管页面工具栏。 */
   mountOrder: number;
   actions: MathLabEmbedActions;
 }
 
 interface MathLabEmbedStore {
+  sessions: MathLabEmbedSession[];
+  activeSessionId: string | null;
+  /** 兼容已有读取入口，始终等于当前选中的会话。 */
   session: MathLabEmbedSession | null;
   dockExpanded: boolean;
   modelsExpanded: boolean;
   register: (session: MathLabEmbedSession) => void;
   unregister: (id: string) => void;
+  selectSession: (id: string) => void;
   setDockExpanded: (expanded: boolean) => void;
   setModelsExpanded: (expanded: boolean) => void;
 }
 
 let mountCounter = 0;
-
-/** 生成递增的挂载序号，用于决定哪个嵌入实验接管页面工具栏。 */
 export function nextMathLabEmbedMountOrder(): number {
   mountCounter += 1;
   return mountCounter;
 }
 
+function withActive(
+  sessions: MathLabEmbedSession[],
+  activeSessionId: string | null,
+): Pick<MathLabEmbedStore, "sessions" | "activeSessionId" | "session"> {
+  const session = sessions.find((item) => item.id === activeSessionId) ?? sessions.at(-1) ?? null;
+  return { sessions, activeSessionId: session?.id ?? null, session };
+}
+
 export const useMathLabEmbedStore = create<MathLabEmbedStore>((set) => ({
+  sessions: [],
+  activeSessionId: null,
   session: null,
   dockExpanded: false,
   modelsExpanded: false,
-  register: (session) => set((current) => (
-    current.session && current.session.mountOrder > session.mountOrder
-      ? current
-      : { session }
+  register: (session) => set((current) => {
+    const exists = current.sessions.some((item) => item.id === session.id);
+    const sessions = exists
+      ? current.sessions.map((item) => item.id === session.id ? session : item)
+      : [...current.sessions, session];
+    const active = current.activeSessionId && sessions.some((item) => item.id === current.activeSessionId)
+      ? current.activeSessionId
+      : sessions.at(-1)?.id ?? null;
+    return withActive(sessions, active);
+  }),
+  unregister: (id) => set((current) => withActive(
+    current.sessions.filter((item) => item.id !== id),
+    current.activeSessionId === id ? null : current.activeSessionId,
   )),
-  unregister: (id) => set((current) => (current.session?.id === id ? { session: null } : current)),
+  selectSession: (id) => set((current) => current.sessions.some((item) => item.id === id)
+    ? withActive(current.sessions, id) : current),
   setDockExpanded: (dockExpanded) => set({ dockExpanded }),
   setModelsExpanded: (modelsExpanded) => set({ modelsExpanded }),
 }));
@@ -74,3 +104,5 @@ export const useMathLabEmbedStore = create<MathLabEmbedStore>((set) => ({
 export function useMathLabEmbedSession(): MathLabEmbedSession | null {
   return useMathLabEmbedStore((state) => state.session);
 }
+
+export type { MathLabQuickAction };
