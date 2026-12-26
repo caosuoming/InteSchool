@@ -408,7 +408,7 @@ export const examPaperService = {
     return withDerivedKnowledgePoints(updated);
   },
 
-  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"]): Promise<ExamPaper> {
+  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure): Promise<ExamPaper> {
     let updated: ExamPaper | undefined;
     db.update("examPapers", (list) => list.map((item) => {
       if (item.id !== id) return item;
@@ -425,7 +425,7 @@ export const examPaperService = {
     }));
     if (!updated) throw new Error("试卷不存在");
     // 下载即固化：此后该版本的版面不得调整，扫描按此快照识别。
-    captureAnswerSheetSnapshot(updated, "paper", "download");
+    captureAnswerSheetSnapshot(updated, "paper", "download", undefined, recognition);
     return withDerivedKnowledgePoints(updated);
   },
 

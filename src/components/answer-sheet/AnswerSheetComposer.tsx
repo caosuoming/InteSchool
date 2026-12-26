@@ -44,6 +44,8 @@ import { decorateFillBlankAnswerAreas } from "@/lib/fill-blank";
 import { downloadAnswerSheetPdf, printAnswerSheet } from "@/lib/answer-sheet-export";
 import { layoutChoiceOptions } from "@/lib/answer-sheet-choice-options";
 import type { AnswerSheetImageLayout } from "@/lib/answer-sheet";
+import { captureAnswerSheetRecognition } from "@/lib/answer-sheet-recognition";
+import type { AnswerSheetScanStructure } from "@/types/scanner";
 import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
 
@@ -287,7 +289,7 @@ function StudentNumberCell({ value }: { value?: number }) {
 function StudentNumberGrid({ digits, label = "学号" }: { digits: number; label?: string }) {
   return (
     <div className="w-full min-w-0" aria-label={`${digits}位${label}涂填区`} data-testid="student-number-grid">
-      <div className="flex gap-[0.5mm]">
+      <div className="flex gap-[0.5mm]" data-answer-sheet-student-grid>
         {Array.from({ length: digits }, (_, index) => (
           <div key={index} className="min-w-0 max-w-[8mm] flex-1" data-testid="student-number-row" aria-label={`第${index + 1}位`}>
             <StudentNumberCell />
@@ -364,6 +366,9 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
         className={vertical ? "flex flex-col items-center gap-[1mm]" : "flex min-w-0 flex-1 items-center"}
         data-testid="choice-answer-options"
         data-direction={direction}
+        data-answer-sheet-region="choice"
+        data-option-count={count}
+        data-question-id={questionId}
       >
         {Array.from({ length: count }, (_, index) => (
           <span
@@ -380,10 +385,9 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
   );
 }
 
-function ChoiceAnswerGroup({ items, direction, blank }: {
+function ChoiceAnswerGroup({ items, direction }: {
   items: NumberedQuestion[];
   direction: AnswerSheetChoiceDirection;
-  blank: boolean;
 }) {
   const width = choiceGroupWidthMm(items, direction);
   return (
@@ -402,7 +406,7 @@ function ChoiceAnswerGroup({ items, direction, blank }: {
           optionCount={choiceOptionCount(question)}
           direction={direction}
           grouped
-          questionId={blank ? question.id : undefined}
+          questionId={question.id}
         />
       ))}
     </div>
@@ -526,6 +530,7 @@ function AnswerBox({
       }}
       data-testid="answer-box"
       data-answer-box-style={boxStyle}
+      data-answer-sheet-region={lined ? "fill" : "essay"}
     >
       {editable && children && (
         <button
@@ -925,7 +930,7 @@ interface AnswerSheetComposerProps {
   published?: boolean;
   onPublicationChange?: (publish: boolean, settings: AnswerSheetSettings) => Promise<void>;
   onSettingsChange?: (settings: AnswerSheetSettings) => void;
-  onExport?: (settings: AnswerSheetSettings) => Promise<void>;
+  onExport?: (settings: AnswerSheetSettings, recognition: AnswerSheetScanStructure | null) => Promise<void>;
   onInvalidate?: () => Promise<void>;
   exported?: boolean;
   /** 答题卡已下载或已扫描：锁定版面编辑，只有撤销后才能调整。 */
@@ -1076,6 +1081,10 @@ export function AnswerSheetComposer({
     '.answer-sheet-paper[data-paper-view="preview"]',
   ) || []);
 
+  const measuredRecognition = (pages: HTMLElement[]) => captureAnswerSheetRecognition(
+    pages, settings, resourceId, resourceType === "exam-paper" ? "paper" : "lecture", answerSheetRevisionId,
+  );
+
   const publishAfterExport = async () => {
     if (published || !onPublicationChange) return;
     setPublishing(true);
@@ -1092,7 +1101,7 @@ export function AnswerSheetComposer({
   const printSheet = () => {
     try {
       printAnswerSheet(previewPages(), settings.paperSize);
-      void Promise.resolve(onExport?.(settings))
+      void Promise.resolve(onExport?.(settings, measuredRecognition(previewPages())))
         .then(() => publishAfterExport())
         .catch((error) => toast.error("记录答题卡打印失败", error instanceof Error ? error.message : undefined));
     } catch (error) {
@@ -1106,7 +1115,7 @@ export function AnswerSheetComposer({
     setExporting(true);
     try {
       await downloadAnswerSheetPdf(pages, `${title}_答题卡`, settings.paperSize);
-      await onExport?.(settings);
+      await onExport?.(settings, measuredRecognition(pages));
       toast.success("答题卡 PDF 已下载");
       await publishAfterExport();
     } catch (error) {
@@ -1528,7 +1537,6 @@ export function AnswerSheetComposer({
               key={items[0].question.id}
               items={items}
               direction={settings.concentratedChoiceDirection ?? "horizontal"}
-              blank={settings.mode === "blank"}
             />
           ))}
         </div>
@@ -1545,6 +1553,7 @@ export function AnswerSheetComposer({
           {flowItem.fillRow.map((item) => (
             <div
               key={item.question.id}
+              data-question-id={item.question.id}
               className="min-w-0 shrink-0"
               style={{ width: `${fillAnswerWidthPx(item, settings.answerBoxWidths, fillAvailableMm)}px`, maxWidth: "100%" }}
             >

@@ -2,20 +2,22 @@ import { useRef, useState, type PointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { analyzeChoiceStrip, type ChoiceStripDirection, type NormalizedScanRect } from "@/lib/scanner-choice-omr";
 import type { ScannerGradingQuestion } from "@/lib/scanner-grading";
+import type { AnswerSheetScanRegion } from "@/types/scanner";
 
 interface Props {
   fileId: string;
   question: ScannerGradingQuestion;
   onAdopt: (candidate: string) => void;
+  snapshotRegion?: AnswerSheetScanRegion;
 }
 
 function clamp(value: number) { return Math.max(0, Math.min(1, value)); }
 
-export function ScannerChoiceImageAssistant({ fileId, question, onAdopt }: Props) {
+export function ScannerChoiceImageAssistant({ fileId, question, onAdopt, snapshotRegion }: Props) {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const anchor = useRef<{ x: number; y: number } | null>(null);
-  const [direction, setDirection] = useState<ChoiceStripDirection>("horizontal");
-  const [selection, setSelection] = useState<NormalizedScanRect | null>(null);
+  const [direction, setDirection] = useState<ChoiceStripDirection>(snapshotRegion?.direction || "horizontal");
+  const [selection, setSelection] = useState<NormalizedScanRect | null>(snapshotRegion || null);
   const [result, setResult] = useState<ReturnType<typeof analyzeChoiceStrip> | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
@@ -62,7 +64,7 @@ export function ScannerChoiceImageAssistant({ fileId, question, onAdopt }: Props
   return (
     <section className="space-y-2 rounded-md border border-ink-200 bg-paper p-3" aria-label="选择题图像识别辅助">
       <p className="font-medium text-sm">第 {question.number} 题 · 扫描图像辅助识别</p>
-      <p className="text-xs text-ink-600">在图中拖框，仅框住该题从 A 到最后一个选项的完整填涂区域，不包含题号。各选项须等间距排列；旋转、错位或多处涂改时请手动录入。识别仅给出候选，需人工比对。</p>
+      <p className="text-xs text-ink-600">{snapshotRegion ? "已按历史快照定位该题选项；旋转、错位时请在原图重新框选。" : "在图中拖框，仅框住该题从 A 到最后一个选项的完整填涂区域，不包含题号。各选项须等间距排列；旋转、错位或多处涂改时请手动录入。"}识别仅给出候选，需人工比对。</p>
       <label className="flex items-center gap-2 text-xs">填涂方向
         <select aria-label="选项排列方向" value={direction} onChange={(event) => {
           setDirection(event.target.value as ChoiceStripDirection);

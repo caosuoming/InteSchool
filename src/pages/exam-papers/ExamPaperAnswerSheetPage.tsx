@@ -103,8 +103,8 @@ export default function ExamPaperAnswerSheetPage() {
         if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
         setPaper(await examPaperService.revokeAnswerSheetScan(paper.id));
       }}
-      onExport={async (settings) => {
-        const updated = await examPaperService.markAnswerSheetExported(paper.id, settings);
+      onExport={async (settings, recognition) => {
+        const updated = await examPaperService.markAnswerSheetExported(paper.id, settings, recognition || undefined);
         setPaper(updated);
       }}
       onInvalidate={async () => {

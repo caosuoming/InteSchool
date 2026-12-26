@@ -143,7 +143,7 @@ describe("答题卡页面的锁定与撤销", () => {
     renderPaperPage();
     await screen.findByTestId("locked");
     screen.getByRole("button", { name: "导出" }).click();
-    await waitFor(() => expect(mocks.markAnswerSheetExported).toHaveBeenCalledWith("paper-1", {}));
+    await waitFor(() => expect(mocks.markAnswerSheetExported).toHaveBeenCalledWith("paper-1", {}, undefined));
     expect(await screen.findByTestId("locked")).toHaveTextContent("true");
   });
 
@@ -172,7 +172,7 @@ describe("答题卡页面的锁定与撤销", () => {
     renderLecturePage();
     await screen.findByTestId("locked");
     screen.getByRole("button", { name: "导出" }).click();
-    await waitFor(() => expect(mocks.lectureMarkAnswerSheetExported).toHaveBeenCalledWith("lecture-1", {}));
+    await waitFor(() => expect(mocks.lectureMarkAnswerSheetExported).toHaveBeenCalledWith("lecture-1", {}, undefined));
     expect(await screen.findByTestId("locked")).toHaveTextContent("true");
   });
 

@@ -3923,6 +3923,8 @@ export interface AnswerSheetSnapshot {
   totalScore?: number;
   /** 撤销下载/撤销扫描的时间；撤销后该版本不再锁定版面，但历史扫描件仍按此快照识别。 */
   revokedAt?: string;
+  /** 下载/打印时从实际页面采集的识别坐标；旧快照为空，保持人工框选流程。 */
+  recognition?: import("./scanner.js").AnswerSheetScanStructure;
 }
 
 // ============ 工作台待办状态 ============

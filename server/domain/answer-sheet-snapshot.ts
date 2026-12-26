@@ -9,6 +9,8 @@ import type {
   Lecture,
   QuestionType,
 } from "../../src/types/index.js";
+import type { AnswerSheetScanRegion, AnswerSheetScanStructure } from "../../src/types/scanner.js";
+import { yantiNumberLayout } from "../../src/lib/yanti-number.js";
 import {
   examPaperProjects,
   lectureAnswerSheetLayoutMode,
@@ -29,6 +31,57 @@ import {
  */
 
 export type AnswerSheetDocument = ExamPaper | Lecture;
+
+function validRecognitionRegion(region: AnswerSheetScanRegion): boolean {
+  return ["x", "y", "width", "height"].every((key) => {
+    const value = region[key as "x"];
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+  }) && region.width > 0 && region.height > 0 && region.x + region.width <= 1.000001
+    && region.y + region.height <= 1.000001 && Number.isInteger(region.page) && region.page >= 0;
+}
+
+/** 只接受完整、属于当前题目的打印坐标；不把客户端字段直接当作可信身份信息。 */
+export function sanitizeAnswerSheetRecognition(
+  value: AnswerSheetScanStructure | undefined,
+  document: AnswerSheetDocument,
+  documentType: "paper" | "lecture",
+): AnswerSheetScanStructure | undefined {
+  if (!value || value.documentId !== document.id || value.documentType !== documentType
+    || (value.revisionId || undefined) !== (document.answerSheetRevisionId || undefined)
+    || !value.identity?.region || !validRecognitionRegion(value.identity.region)) return undefined;
+  const settings = document.answerSheetSettings;
+  const layout = yantiNumberLayout(settings?.studentNumberMode, settings?.yantiSchoolCode, settings?.studentNumberDigits || 8);
+  if (value.identity.mode !== layout.mode || value.identity.digits !== layout.digits
+    || value.identity.prefix !== layout.prefix) return undefined;
+  if (layout.mode === "yantiSchool") {
+    const registered = (db.read("schools") || []).find((school: { id: string }) => school.id === document.schoolId);
+    if (!registered?.yantiSchoolCode || layout.prefix !== `YT${registered.yantiSchoolCode}`) return undefined;
+  }
+  const questionIds = new Set(documentType === "paper"
+    ? (document as ExamPaper).questions.map((question) => question.id)
+    : lectureAnswerSheetQuestions((document as Lecture).sections || [], lectureQuestionsById(document as Lecture)).map((question) => question.id));
+  const regionIds = new Set<string>();
+  const regions = value.regions.filter((region) => validRecognitionRegion(region)
+    && ["choice", "fill", "essay"].includes(region.type)
+    && (!region.questionId || questionIds.has(region.questionId))
+    && (region.type !== "choice" || (Number.isInteger(region.optionCount) && (region.optionCount || 0) >= 2 && (region.optionCount || 0) <= 8))
+    && !regionIds.has(region.id) && Boolean(regionIds.add(region.id)));
+  if (regions.length !== value.regions.length || !value.identity.region || value.identity.region.type !== "studentNumber") return undefined;
+  return structuredClone({ ...value, regions });
+}
+
+/** 旧快照和首次扫描只返回固定身份规则，不猜测位置或当前题目坐标。 */
+export function snapshotRecognition(snapshot: AnswerSheetSnapshot | AnswerSheetScanStructure): AnswerSheetScanStructure | null {
+  if ("identity" in snapshot) return structuredClone(snapshot);
+  if (snapshot.recognition) return snapshot.recognition;
+  const settings = snapshot.settings;
+  const layout = yantiNumberLayout(settings?.studentNumberMode, settings?.yantiSchoolCode, settings?.studentNumberDigits || 8);
+  return {
+    documentId: snapshot.documentId, documentType: snapshot.documentType,
+    revisionId: snapshot.revisionId || null,
+    identity: { mode: layout.mode, digits: layout.digits, prefix: layout.prefix }, regions: [],
+  };
+}
 
 export function isAnswerSheetDocumentType(type: "paper" | "lecture"): boolean {
   return type === "paper" || type === "lecture";
@@ -134,6 +187,7 @@ export function captureAnswerSheetSnapshot(
   documentType: "paper" | "lecture",
   reason: AnswerSheetSnapshotReason,
   state?: AppState,
+  recognition?: AnswerSheetScanStructure,
 ): AnswerSheetSnapshot {
   const existing = resolveAnswerSheetSnapshot(document.id, document.answerSheetRevisionId, state);
   if (existing) return existing;
@@ -169,6 +223,8 @@ export function captureAnswerSheetSnapshot(
   };
   // 快照必须与文档后续编辑完全隔离：深拷贝避免同一次事务内的后续写入污染历史。
   const frozen = structuredClone(snapshot);
+  const measured = sanitizeAnswerSheetRecognition(recognition, document, documentType);
+  if (measured) frozen.recognition = measured;
   writeSnapshots([...readSnapshots(state), frozen], state);
   return frozen;
 }

@@ -1,15 +1,24 @@
 import type { PublishedScannerSheet, ScannerPageRecord } from "@/services/scanner";
 import type { Student } from "@/types";
-import { buildAnswerSheetQrPayload } from "./answer-sheet-qr";
+import { buildAnswerSheetQrPayload, parseAnswerSheetQrPayload } from "./answer-sheet-qr";
 
-/** Resolve the published sheet whose current QR revision exactly matches the scan. */
+/**
+ * 二维码先定位资源，再交给服务端按自己的 revision 解析快照。
+ * 旧二维码不因文档后来轮换 revision 而被误报为“未发布或未知答题卡”。
+ */
 export function matchPublishedSheet(qr: string | null, sheets: readonly PublishedScannerSheet[]): PublishedScannerSheet | undefined {
   if (!qr) return undefined;
   return sheets.find((sheet) => qr === buildAnswerSheetQrPayload(
     sheet.type === "paper" ? "exam-paper" : "lecture",
     sheet.id,
     sheet.answerSheetRevisionId,
-  ));
+  )) || (() => {
+    const parsed = parseAnswerSheetQrPayload(qr);
+    if (!parsed) return undefined;
+    const type = parsed.resourceType === "exam-paper" ? "paper" : "lecture";
+    const matches = sheets.filter((sheet) => sheet.id === parsed.resourceId && sheet.type === type);
+    return matches.length === 1 ? matches[0] : undefined;
+  })();
 }
 
 /**

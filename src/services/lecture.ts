@@ -75,8 +75,8 @@ export const lectureService = {
   },
 
   /** 下载/打印即固化：此后该版本版面锁定，扫描按此快照识别。 */
-  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"]): Promise<Lecture> {
-    return rpcCall("lecture", "markAnswerSheetExported", [id, settings]) as any;
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure): Promise<Lecture> {
+    return rpcCall("lecture", "markAnswerSheetExported", [id, settings, recognition]) as any;
   },
 
   /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */

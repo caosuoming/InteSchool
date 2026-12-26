@@ -74,8 +74,8 @@ export const examPaperService = {
     return rpcCall("examPaper", "invalidatePaperDownload", [id]) as any;
   },
 
-  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"]): Promise<ExamPaper> {
-    return rpcCall("examPaper", "markAnswerSheetExported", [id, settings]) as any;
+  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure): Promise<ExamPaper> {
+    return rpcCall("examPaper", "markAnswerSheetExported", [id, settings, recognition]) as any;
   },
 
   /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */

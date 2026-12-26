@@ -261,7 +261,7 @@ export const lectureService = {
   },
 
   /** 下载/打印即固化：此后该版本的版面不得调整，扫描按此快照识别。 */
-  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"]): Promise<Lecture> {
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure): Promise<Lecture> {
     let updated: Lecture | undefined;
     db.update("lectures", (list) => list.map((item) => {
       if (item.id !== id) return item;
@@ -277,7 +277,7 @@ export const lectureService = {
       return updated;
     }));
     if (!updated) throw new Error("讲义不存在");
-    captureAnswerSheetSnapshot(updated, "lecture", "download");
+    captureAnswerSheetSnapshot(updated, "lecture", "download", undefined, recognition);
     return withDerivedKnowledgePoints(updated);
   },
 
