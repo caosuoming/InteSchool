@@ -7,7 +7,7 @@ import { focusBoardNodes, type PositionedNode } from "./board-layout";
 import { addBoardNodeAtPoint, canReparent, connectBoardPorts, edgeGeometry, portPoint, PORTS, type NodeBounds, type Point } from "./board-routing";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
-import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, adjustFreeNode, type FreeNodeHandle } from "./board-free-node";
+import { FREE_NODE_WIDTH, FREE_NODE_HEIGHT, FREE_NODE_HANDLE_SIZE, FREE_NODE_SELECTED_Z_INDEX, FREE_NODE_Z_INDEX, adjustFreeNode, freeNodeHandleScale, type FreeNodeHandle } from "./board-free-node";
 import { GRID_MAJOR_STEP, GRID_MINOR_STEP, gridPosition, gridTicks, gridTileOrigin, type GridTick, type GridViewport } from "./board-grid";
 import { genId } from "@/lib/service-utils";
 
@@ -53,12 +53,12 @@ function clampPan(value: number) {
   return Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, value));
 }
 
-/** 网格线比原先更淡；刻度比网格线深一些，数值标签保证在纸面色上的可读对比度。 */
-const GRID_MINOR_COLOR = "rgba(72, 101, 129, 0.05)";
-const GRID_MAJOR_COLOR = "rgba(72, 101, 129, 0.09)";
-const TICK_MINOR_COLOR = "rgba(72, 101, 129, 0.26)";
-const TICK_MAJOR_COLOR = "rgba(72, 101, 129, 0.42)";
-const TICK_LABEL_COLOR = "rgba(51, 78, 104, 0.8)";
+/** 网格线极淡，仅作为书写的辅助参照；刻度线略深一点但仍低于坐标轴，刻度数字压到很低的对比度，避免干扰板书内容。 */
+const GRID_MINOR_COLOR = "rgba(72, 101, 129, 0.02)";
+const GRID_MAJOR_COLOR = "rgba(72, 101, 129, 0.04)";
+const TICK_MINOR_COLOR = "rgba(72, 101, 129, 0.16)";
+const TICK_MAJOR_COLOR = "rgba(72, 101, 129, 0.26)";
+const TICK_LABEL_COLOR = "rgba(51, 78, 104, 0.22)";
 const TICK_MINOR_LENGTH = 5;
 const TICK_MAJOR_LENGTH = 10;
 const TICK_LABEL_GAP = 9;
@@ -148,12 +148,22 @@ export function BoardCanvas({
   const [measured, setMeasured] = useState<Record<string, NodeBounds>>({});
   const [query, setQuery] = useState("");
   const [viewport, setViewport] = useState<GridViewport>({ width: 0, height: 0 });
+  // 调用方未受控地传入 selectedNodeId 时（课堂空白结构板书），在组件内部维护选中节点，
+  // 让自由节点的“选中置顶”在选择模式下生效；一旦外部提供选中 id 就以外部为准。
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const controlledSelection = selectedNodeId !== undefined;
+  const usesLocalSelection = !controlledSelection && selectionMode && board.kind === "structure";
+  const activeSelectedId = controlledSelection ? selectedNodeId : (usesLocalSelection ? localSelectedId : null);
+  const selectNode = (id: string) => {
+    if (usesLocalSelection) setLocalSelectedId(id);
+    onSelectNode?.(id);
+  };
   const pannable = Boolean(classroom && selectionMode && onPanChange && !readonly);
   const positioned = useMemo(() => board.kind === "master"
-    ? focusBoardNodes(board, selectedNodeId || board.rootNodeId)
+    ? focusBoardNodes(board, activeSelectedId || board.rootNodeId)
     : board.nodes.filter((node) => !node.hidden).map((node) => ({ node, x: node.id === board.rootNodeId ? 50 : node.x,
       y: node.id === board.rootNodeId ? 9 : node.y, distance: 0 })),
-  [board, selectedNodeId]);
+  [board, activeSelectedId]);
   const byId = new Map(positioned.map((entry) => [entry.node.id, entry]));
 
   useLayoutEffect(() => {
@@ -257,7 +267,7 @@ export function BoardCanvas({
     if (!onChange || readonly) return;
     event.stopPropagation();
     event.preventDefault();
-    onSelectNode?.(node.id);
+    selectNode(node.id);
     freeDragRef.current = { node, startX: event.clientX, startY: event.clientY, handle };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
@@ -272,9 +282,12 @@ export function BoardCanvas({
   };
   const endFree = () => { freeDragRef.current = null; };
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!pannable || event.button !== 0) return;
+    if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest("[data-board-node-id], [data-board-port], button, input, select, textarea")) return;
+    // 在空白处按下鼠标时取消自由节点选中，避免被选中的节点一直压在最上层。
+    if (usesLocalSelection) setLocalSelectedId(null);
+    if (!pannable) return;
     event.preventDefault();
     panDragRef.current = { startX: event.clientX, startY: event.clientY, panX, panY };
     setPanning(true);
@@ -339,7 +352,7 @@ export function BoardCanvas({
     onChange(addBoardNodeAtPoint(board, source.id, source.port,
       { x: ((event.clientX - rect.left) / rect.width - panX) * 100,
         y: ((event.clientY - rect.top) / rect.height - panY) * 100 }, id));
-    onSelectNode?.(id);
+    selectNode(id);
   };
   const searchResults = query.trim() ? board.nodes.filter((node) =>
     `${node.label} ${sanitizeHtml(node.richText || "", { allowedTags: [], allowedAttributes: {} })}`
@@ -350,7 +363,7 @@ export function BoardCanvas({
     if (board.nodes.find((node) => node.id === id)?.hidden && onChange) {
       onChange({ ...board, nodes: board.nodes.map((node) => node.id === id ? { ...node, hidden: false } : node) });
     }
-    onSelectNode?.(id);
+    selectNode(id);
     setQuery("");
   };
 
@@ -396,10 +409,20 @@ export function BoardCanvas({
           onClick={() => !readonly && onSelectEdge?.(edge.id)}
           dangerouslySetInnerHTML={{ __html: htmlNotes(edge.richText) }} />)}
         {positioned.map(({ node, x, y, distance }) => {
-          if (node.free && board.kind === "structure") return <div key={node.id} data-board-node-id={node.id}
-            aria-label={node.label} className={cn("pointer-events-auto absolute z-20 touch-none rounded border border-dashed border-ink-200 bg-white/90", selectionMode && "cursor-move", selectedNodeId === node.id && "ring-2 ring-amber-500")}
-            style={{ left: `${x}%`, top: `${y}%`, width: node.freeWidth || FREE_NODE_WIDTH, height: node.freeHeight || FREE_NODE_HEIGHT, transform: `translate(-50%, -50%) scale(${node.freeScale || 1})` }}
-            onClick={() => onSelectNode?.(node.id)}
+          if (node.free && board.kind === "structure") {
+            const selected = activeSelectedId === node.id;
+            const freeWidth = node.freeWidth || FREE_NODE_WIDTH;
+            const freeHeight = node.freeHeight || FREE_NODE_HEIGHT;
+            // 角落手柄用反向缩放抵消节点的放缩，屏幕尺寸恒为 FREE_NODE_HANDLE_SIZE。
+            const handleScale = freeNodeHandleScale(node.freeScale);
+            return <div key={node.id} data-board-node-id={node.id}
+            aria-label={node.label} data-free-node-selected={selected ? "true" : undefined}
+            className={cn("pointer-events-auto absolute touch-none rounded border border-dashed border-ink-200 bg-transparent", selectionMode && "cursor-move", selected && "ring-2 ring-amber-500")}
+            style={{ left: `${x}%`, top: `${y}%`, width: freeWidth, height: freeHeight,
+              // 被选中的自由节点置于所有节点之上，避免被其他节点遮挡。
+              zIndex: selected ? FREE_NODE_SELECTED_Z_INDEX : FREE_NODE_Z_INDEX,
+              transform: `translate(-50%, -50%) scale(${node.freeScale || 1})` }}
+            onClick={() => selectNode(node.id)}
             onDoubleClick={() => { if (node.freeQuestion && selectionMode) onOpenFreeQuestion?.(node); }}
             onPointerDown={(event) => { if (selectionMode && event.button === 0) startFree(event, node); }}
             onPointerMove={moveFree} onPointerUp={endFree} onPointerCancel={endFree}>
@@ -419,7 +442,12 @@ export function BoardCanvas({
               const resize = corner.endsWith("right");
               const top = corner.startsWith("top");
               return <button key={corner} type="button" aria-label={`${resize ? "缩放" : "移动"}自由节点 ${corner}`}
-                className={cn("absolute z-30 h-4 w-4 touch-none rounded border border-dashed border-ink-200 bg-white/80", top ? "-top-2" : "-bottom-2", resize ? (top ? "-right-2 cursor-nesw-resize" : "-right-2 cursor-nwse-resize") : "-left-2 cursor-move")}
+                data-free-node-handle={corner}
+                className={cn("absolute z-30 touch-none rounded border border-dashed border-ink-200 bg-white/80", resize ? (top ? "cursor-nesw-resize" : "cursor-nwse-resize") : "cursor-move")}
+                style={{ width: FREE_NODE_HANDLE_SIZE, height: FREE_NODE_HANDLE_SIZE,
+                  // 手柄锚在节点内容框的角点上（自身中心对准角点），再按节点缩放系数的倒数缩放，使屏幕尺寸固定。
+                  left: resize ? freeWidth : 0, top: top ? 0 : freeHeight,
+                  transform: `translate(-50%, -50%) scale(${handleScale})` }}
                 onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
                 onPointerDown={(event) => startFree(event, node, resize ? (top ? "top-right" : "bottom-right") : "move")}
                 onPointerMove={(event) => { event.stopPropagation(); moveFree(event); }} onPointerUp={endFree} onPointerCancel={endFree} />;
@@ -433,16 +461,17 @@ export function BoardCanvas({
                 onPointerMove={(event) => { event.stopPropagation(); moveFree(event); }} onPointerUp={endFree} onPointerCancel={endFree}
                 onClick={(event) => event.stopPropagation()} />
             ))}
-          </div>;
+            </div>;
+          }
           const root = node.id === board.rootNodeId;
-          const selected = node.id === selectedNodeId;
+          const selected = node.id === activeSelectedId;
           const fontSize = node.fontSize || (root && board.kind === "structure" ? 26 : board.kind === "master"
             ? Math.max(10, 17 - distance * 3) : 17);
           return <div key={node.id} data-board-node-id={node.id}
             className="pointer-events-none absolute z-10 w-max min-w-24 max-w-[19%]"
             style={{ left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)" }}>
             <button type="button" aria-label={`导图节点 ${node.label}`}
-              onClick={() => onSelectNode?.(node.id)}
+              onClick={() => selectNode(node.id)}
               onPointerDown={(event) => handleDown(event, node)} onPointerMove={handleMove} onPointerUp={handleUp}
               onPointerCancel={() => { dragRef.current = null; }}
               className={cn("pointer-events-auto w-full touch-none select-none rounded-lg border px-3 py-2 text-center leading-snug shadow-sm transition-colors",

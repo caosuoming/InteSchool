@@ -59,6 +59,7 @@ function statusForError(error: Error): number {
     || error.message.includes("邮箱或密码错误")
     || error.message.includes("邮箱、手机号或密码错误")
     || error.message.includes("手机号或密码错误")
+    || error.message.includes("用户名或密码错误")
   ) return 401;
   if (error.message.includes("无权") || error.message.includes("管理员权限")) return 403;
   if (error.message.includes("不存在")) return 404;
@@ -158,12 +159,17 @@ export async function buildApp(overrides: Partial<ServerConfig> = {}): Promise<B
     requireCsrf(request, session);
     const teacher = store.getTeacherById(session.teacherId);
     if (!teacher?.schoolId) throw new Error("请先完成学校认证");
-    const input = z.object({ fileId: z.string().uuid(), fileName: z.string().trim().min(1).max(160) }).parse(request.body);
+    const input = z.object({
+      fileId: z.string().uuid(),
+      fileName: z.string().trim().min(1).max(160),
+      // 扫描端“选择用户”窗口选定的归属人；缺省时归当前登录的教师本人。
+      targetTeacherId: z.string().min(1).max(160).optional(),
+    }).parse(request.body);
     const file = await store.getFile(input.fileId);
     if (!file || file.ownerId !== teacher.id || file.schoolId !== teacher.schoolId || !["image/png", "image/jpeg", "image/bmp"].includes(file.mimeType)) {
       throw new Error("扫描图片不存在或无权访问");
     }
-    return { result: await withSerializedState(store, (state) => runWithState(state, () => createThirdPartyCard(input, teacher), store)) };
+    return { result: await withSerializedState(store, (state) => runWithState(state, () => createThirdPartyCard(input, teacher, input.targetTeacherId), store)) };
   });
 
   app.post("/api/rpc", async (request, reply) => {

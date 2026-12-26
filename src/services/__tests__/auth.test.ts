@@ -118,6 +118,21 @@ describe("auth service", () => {
     expect(apiMocks.setCsrfToken).toHaveBeenCalledWith(null);
   });
 
+  it("authenticates a school teacher for the scanner against the bound school", async () => {
+    const scanned = teacher({ id: "teacher-scan", email: "scan@example.com" });
+    apiMocks.apiRequest.mockResolvedValueOnce({ teacher: scanned, csrfToken: "csrf-scan" });
+
+    await expect(authService.scannerLogin("school-1", "scan@example.com", "StrongPass123"))
+      .resolves.toEqual(scanned);
+
+    expect(apiMocks.apiRequest).toHaveBeenCalledWith("/api/auth/scanner-login", {
+      method: "POST",
+      body: JSON.stringify({ schoolId: "school-1", identifier: "scan@example.com", password: "StrongPass123" }),
+    });
+    expect(authService.getCurrentTeacher()).toEqual(scanned);
+    expect(apiMocks.setCsrfToken).toHaveBeenLastCalledWith("csrf-scan");
+  });
+
   it("manages registration authorizations through protected endpoints", async () => {
     const authorization = {
       id: "authorization-1",

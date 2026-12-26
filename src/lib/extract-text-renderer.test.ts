@@ -331,3 +331,79 @@ describe("geography marker emphasis", () => {
     expect(asElement(renderExtractText("1. 甲 A. 东", [], true)).querySelector(".geography-label")).toBeNull();
   });
 });
+
+describe("issue 1752 math symbol recognition", () => {
+  it("renders a bare equation system whose variables carry rich markup", () => {
+    const source = String.raw`∴ \left\{\begin{matrix} <i class="math-variable">x</i>=0 \\ <i class="math-variable">y</i>=2 \end{matrix}\right.，解得`;
+    const container = asElement(renderExtractText(source, [], false));
+
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(1);
+    expect(container.querySelector(".katex-html")?.textContent).not.toContain(String.raw`\begin{matrix}`);
+    expect(container.textContent).not.toContain("<i");
+  });
+
+  it("renders the issue screenshot fragments with markup inside systems", () => {
+    const sources = [
+      String.raw`∴ \left\{\begin{matrix} <i class="math-variable">x</i>-1=-2\times (\frac{1}{2}-<i class="math-variable">x</i>) \\ <i class="math-variable">y</i>=-2\times (1-<i class="math-variable">y</i>) \\ <i class="math-variable">z</i>=-2\times (1-<i class="math-variable">z</i>) \end{matrix}\right.，解得`,
+      String.raw`代入得\left\{\begin{matrix} 2<i class="math-variable">k</i>=\lambda \\ 2+<i class="math-variable">k</i>=2\mu \\ <i class="math-variable">k</i>=-2\lambda-2\mu \end{matrix}\right.`,
+    ];
+
+    for (const source of sources) {
+      const container = asElement(renderExtractText(source, [], false));
+      expect(container.querySelector(".katex-error")).toBeNull();
+      expect(container.querySelectorAll(".formula-inline")).toHaveLength(1);
+      const visibleMath = container.querySelector(".katex-html")?.textContent || "";
+      expect(visibleMath).not.toContain(String.raw`\left\{`);
+      expect(visibleMath).not.toContain(String.raw`\begin{matrix}`);
+    }
+  });
+
+  it("renders dollar-delimited formulas that contain rich markup", () => {
+    const container = asElement(renderExtractText(
+      String.raw`$\left\{ <i class="math-variable">x</i>=0 \right.$ 与 $<i class="math-variable">y</i><sub>2</sub>=1$`,
+      [], false,
+    ));
+
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(2);
+  });
+
+  it("keeps rich markup outside formulas rendered as rich text", () => {
+    const container = asElement(renderExtractText(
+      '已知 <i class="math-variable">f</i>(<i class="math-variable">x</i>)<sub>1</sub> 的零点。',
+      [], false,
+    ));
+
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelector("i.math-variable")).not.toBeNull();
+    expect(container.querySelector("sub")).not.toBeNull();
+  });
+
+  it("does not turn inequalities inside formulas into broken markup", () => {
+    const container = asElement(renderExtractText("解得 $0<i<3$，且 $a<b$。", [], false));
+
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(2);
+  });
+});
+
+describe("dollar pairing boundaries", () => {
+  it("keeps rich markup that sits between two formulas as rich text", () => {
+    const container = asElement(renderExtractText(
+      '$x=1$ 与 <i class="math-variable">y</i>，再由 $y=2$ 得',
+      [], false,
+    ));
+
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(2);
+    expect(container.querySelector("i.math-variable")).not.toBeNull();
+    expect(container.querySelector(".katex-error")).toBeNull();
+  });
+
+  it("leaves an unpaired dollar as plain text", () => {
+    const container = asElement(renderExtractText("价格为 $5，未闭合。", [], false));
+
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(0);
+    expect(container.textContent).toContain("$5");
+  });
+});

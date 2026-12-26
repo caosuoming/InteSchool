@@ -157,7 +157,7 @@ export default function GeoGebraEditorPage() {
             content: mode === "geometry" ? "GeoGebra 几何画板" : "GeoGebra 交互课件",
             tags: [mode === "geometry" ? "几何画板" : "GeoGebra"],
           });
-      toast.success(teacher.subject === "数学" ? "已保存到素材库" : "已保存到课件库", "可从上课课件编辑器中插入该 GGB 素材");
+      toast.success(teacher.subject === "数学" ? "已保存到素材库" : "已保存到课件库", "可将该 GGB 素材加入资源篮，在课件设计的“素材”中插入");
       if (!existing) navigate("/geogebra/" + saved.id + "/edit", { replace: true });
       else setExisting(saved);
     } catch (cause) {

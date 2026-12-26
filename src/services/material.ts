@@ -42,8 +42,21 @@ export const materialService = {
     return rpcCall("material", "updateMaterial", [id, patch]) as any;
   },
 
+  /** 软删除：素材进入回收站。 */
   async deleteMaterial(id: string): Promise<void> {
     return rpcCall("material", "deleteMaterial", [id]) as any;
+  },
+
+  async listMaterialRecycleBin(): Promise<Material[]> {
+    return rpcCall("material", "listMaterialRecycleBin", []) as any;
+  },
+
+  async restoreMaterial(id: string): Promise<Material> {
+    return rpcCall("material", "restoreMaterial", [id]) as any;
+  },
+
+  async purgeMaterial(id: string): Promise<void> {
+    return rpcCall("material", "purgeMaterial", [id]) as any;
   },
 
   async checkKnowledgeBlockDuplicate(title: string, content: string, schoolId?: string): Promise<Material[]> {

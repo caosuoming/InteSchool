@@ -1,5 +1,6 @@
 import { emphasizeGeographyLabels } from "./geography-question-markup";
 import katex from "katex";
+import { stripRichMarkupForLatex } from "./latex-rich-markup";
 import { normalizeLegacyOmmlMathText } from "./legacy-omml-formulas";
 import { renderMathHtml } from "./math-html";
 import { splitDocumentTableSegments } from "./document-table";
@@ -14,6 +15,27 @@ import {
 const TOKEN_PATTERN = /\$((?:[^$]|[\r\n])*?)\$|!\[([^\]]*)\]\(([^)]+)\)/g;
 const RICH_INLINE_PATTERN = /<(sup|sub|u)>([\s\S]*?)<\/\1>|<span class=["']knowledge-answer-blank["'] data-answer-index=["']\d+["']>_{4,}<\/span>|<i\s+class=["']math-(?:variable|vector)(?:\s+math-vector-zero)?["']>.*?<\/i>/gi;
 const PLACEHOLDER_PATTERN = /\uE000(\d+)\uE001/g;
+
+/**
+ * 按 `$` 的真实配对顺序返回所有已配对的公式区间（允许跨行）。
+ * 配对规则与 TOKEN_PATTERN 保持一致；富文本标记落在这些区间内部时不能再
+ * 替换成占位符，否则占位符会污染公式并让 KaTeX 解析失败。
+ */
+function findDollarFormulaRegions(text: string): Array<[number, number]> {
+  if (!text.includes("$")) return [];
+
+  const regions: Array<[number, number]> = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const open = text.indexOf("$", cursor);
+    if (open < 0) break;
+    const close = text.indexOf("$", open + 1);
+    if (close < 0) break;
+    regions.push([open, close + 1]);
+    cursor = close + 1;
+  }
+  return regions;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -41,7 +63,9 @@ function decodeHtmlEntities(value: string): string {
 }
 
 function renderFormula(latex: string): string {
-  const normalized = latex.trim().normalize("NFC");
+  // 公式内部的富文本标记必须先还原成纯 LaTeX，否则 KaTeX 会报 katex-error，
+  // 页面会把原始 LaTeX 字面量直接显示给用户。
+  const normalized = stripRichMarkupForLatex(latex.trim().normalize("NFC"));
   if (!normalized) return "";
 
   try {
@@ -143,9 +167,20 @@ export function renderExtractText(
   const tableProtectedText = splitDocumentTableSegments(decoded)
     .map((segment) => segment.type === "table" ? reserve(renderMathHtml(segment.value)) : segment.value)
     .join("");
+  const formulaRegions = findDollarFormulaRegions(tableProtectedText);
+  const isInsideFormula = (start: number, end: number): boolean => (
+    formulaRegions.some(([open, close]) => start >= open && end <= close)
+  );
   const richInlineProtectedText = tableProtectedText.replace(
     RICH_INLINE_PATTERN,
-    (match) => reserve(renderMathHtml(match)),
+    (match: string, ...args: unknown[]) => {
+      const offsetArgument = args[args.length - 2];
+      const offset = typeof offsetArgument === "number" ? offsetArgument : -1;
+      // 落在公式区间内的富文本标记已经在归一化阶段还原成纯 LaTeX，
+      // 这里不再生成占位符，否则占位符会落进公式内部并让 KaTeX 解析失败。
+      if (offset >= 0 && isInsideFormula(offset, offset + match.length)) return match;
+      return reserve(renderMathHtml(match));
+    },
   );
   const protectedText = richInlineProtectedText.replace(
     TOKEN_PATTERN,

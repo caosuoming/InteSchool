@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MyResourcesPage from "@/pages/resources/MyResourcesPage";
@@ -304,5 +304,68 @@ describe("MyResourcesPage material toolbar", () => {
     expect(await screen.findByTestId("math-lab-2d-panel")).toBeInTheDocument();
     expect(screen.getByText("正在编辑素材：中位线实验")).toBeInTheDocument();
     expect(materialService.getMaterial).toHaveBeenCalledWith("mat-lab-1");
+  });
+
+  it("shows the saved chapter lessons and knowledge points on the material card", async () => {
+    useAuthStore.setState({ teacher: teacherWithSubject("数学"), loading: false });
+    vi.mocked(knowledgeService.getChapterTree).mockResolvedValue({
+      id: "root",
+      name: "章节课",
+      type: "chapter",
+      count: 0,
+      children: [
+        { id: "chapter-1", name: "第一章 集合与函数", type: "chapter", count: 0, children: [] },
+      ],
+    } as TreeNode);
+    vi.mocked(knowledgeService.getKnowledgeTree).mockResolvedValue({
+      id: "root",
+      name: "知识点",
+      type: "knowledge",
+      count: 0,
+      children: [
+        { id: "point-1", name: "单调性", type: "knowledge", count: 0, children: [] },
+      ],
+    } as TreeNode);
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: { objects: [] },
+      geometry3d: { objects: [] },
+    });
+    vi.mocked(materialService.listMaterials).mockResolvedValue([
+      {
+        id: "mat-lab-2",
+        teacherId: "teacher-1",
+        schoolId: "school-1",
+        title: "带目录的实验",
+        chapterIds: ["chapter-1"],
+        knowledgePointIds: ["point-1"],
+        grade: "高一",
+        schoolYear: "2026-2027",
+        semester: "上学期",
+        type: "mathLab",
+        content,
+        tags: ["数学实验"],
+        subject: "数学",
+        createdAt: "2026-09-01T00:00:00.000Z",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ] as never);
+
+    renderMaterialLibrary();
+    const card = (await screen.findByText("带目录的实验")).closest(".card-base") as HTMLElement;
+    // 章节课目录随默认的“章节”页签加载，卡片立即显示章节课名称。
+    await waitFor(() => {
+      expect(within(card).getByTestId("resource-card-chapters")).toHaveTextContent("章节课：第一章 集合与函数");
+    });
+    // 知识点目录按需加载：切到“知识”页签后卡片补上知识点名称，不额外提前请求。
+    expect(within(card).queryByTestId("resource-card-knowledge")).not.toBeInTheDocument();
+    expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
+    await waitFor(() => {
+      expect(within(card).getByTestId("resource-card-knowledge")).toHaveTextContent("知识点：单调性");
+    });
   });
 });

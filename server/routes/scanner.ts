@@ -10,10 +10,20 @@ import type { ServerConfig } from "../config.js";
 import type { StoredFile } from "../types.js";
 import { requireCsrf, requireSession } from "./auth.js";
 import { withReadOnlyState, withSerializedState } from "../rpc.js";
-import { buildAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
+import { buildAnswerSheetQrPayload, parseAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
 import { scoreScanMark } from "../../src/lib/scanner-grading.js";
+import { isScanKind, type ScanKind } from "../../src/types/scanner.js";
 import type { ScannerGradingEntry, ScannerGradingQuestion } from "../../src/lib/scanner-grading.js";
 import type { ExamPaperQuestion } from "../../src/types/index.js";
+import { isTrashed } from "../domain/resource-recycle-bin.js";
+import { runWithState } from "../runtime-db.js";
+import type { AppState } from "../types.js";
+import {
+  resolveAnswerSheetSnapshot,
+  snapshotGradingQuestions,
+} from "../domain/answer-sheet-snapshot.js";
+import { examPaperService } from "../domain/examPaper.js";
+import { lectureService } from "../domain/lecture.js";
 
 interface ScannerPageRecord {
   id: string;
@@ -35,6 +45,17 @@ interface ScannerPageRecord {
   manualVerifiedAt?: string | null;
   manualVerifiedBy?: string | null;
   manualVerifiedRevisionId?: string | null;
+  /** 二维码绑定的版面版本；旧 v1 二维码与无二维码扫描件为空。 */
+  scanRevisionId?: string | null;
+  /**
+   * 扫描分类：ungraded 未批扫描、manual 手阅扫描、correction 订正扫描。
+   * 历史记录没有该字段时按“未批扫描”处理。
+   */
+  scanKind?: ScanKind;
+  /** 是否已绑定版面版本；历史记录没有该字段时按文档当前版本处理。 */
+  scanRevisionBound?: boolean;
+  /** 该扫描件能否按绑定的版本解析出识别结构。 */
+  structureResolved?: boolean;
   createdAt: string;
   gradingEntries?: ScannerGradingEntry[];
   gradingUpdatedAt?: string | null;
@@ -50,6 +71,7 @@ const scanSchema = z.object({
   sheetId: z.string().min(1).max(160),
   qrPayload: z.string().max(500).optional(),
   studentId: z.string().min(1).max(160).optional(),
+  scanKind: z.enum(["ungraded", "manual", "correction"]).optional(),
 });
 const assignmentSchema = z.object({
   studentId: z.string().min(1).max(160).nullable().optional(),
@@ -70,13 +92,83 @@ const RECORD_MIME = new Map([["image/png", ".png"], ["image/jpeg", ".jpg"]]);
 
 function sheetFor(state: Record<string, unknown>, type: "paper" | "lecture", id: string) {
   const key = type === "paper" ? "examPapers" : "lectures";
-  return (state[key] as Array<{ id: string; schoolId: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
-    .find((item) => item.id === id && ((item.hasAnswerSheet && item.answerSheetPublishedAt)
+  return (state[key] as Array<{ id: string; schoolId: string; deletedAt?: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
+    .find((item) => item.id === id && !isTrashed(item) && ((item.hasAnswerSheet && item.answerSheetPublishedAt)
       || (state.answerRecords as Array<{ lectureId: string }> || []).some((record) => record.lectureId === id)));
 }
 function qrFor(type: "paper" | "lecture", id: string, revisionId?: string) {
   return buildAnswerSheetQrPayload(type === "paper" ? "exam-paper" : "lecture", id, revisionId);
 }
+
+/**
+ * 二维码是版面版本的唯一凭证：解析失败或指向其他资源一律视为不可信，
+ * 绝不退回到文档当前版本。
+ */
+function scanRevisionFor(
+  qrPayload: string | null | undefined,
+  type: "paper" | "lecture",
+  sheetId: string,
+): { ok: true; revisionId?: string } | { ok: false } {
+  const parsed = parseAnswerSheetQrPayload(qrPayload);
+  if (!parsed) return { ok: false };
+  if (parsed.resourceId !== sheetId) return { ok: false };
+  if (parsed.resourceType !== (type === "paper" ? "exam-paper" : "lecture")) return { ok: false };
+  return { ok: true, revisionId: parsed.revisionId };
+}
+
+/**
+ * 扫描件的结构来源：优先按二维码版本取快照；没有快照时，只有版本号与文档当前
+ * 版本一致才允许回退到当前内容（历史数据兼容），否则拒绝识别。
+ */
+function scanStructure(
+  state: Record<string, unknown>,
+  type: "paper" | "lecture",
+  sheetId: string,
+  scannedRevisionId: string | undefined,
+): { revisionId: string | null; questions: ReturnType<typeof snapshotGradingQuestions> } | null {
+  const key = type === "paper" ? "examPapers" : "lectures";
+  const sheet = (state[key] as Array<{ id: string; answerSheetRevisionId?: string }> || [])
+    .find((item) => item.id === sheetId);
+  if (!sheet) return null;
+  const snapshot = resolveAnswerSheetSnapshot(sheetId, scannedRevisionId, state as AppState);
+  if (snapshot) {
+    return { revisionId: snapshot.revisionId ?? null, questions: snapshotGradingQuestions(snapshot) };
+  }
+  if ((scannedRevisionId || undefined) !== (sheet.answerSheetRevisionId || undefined)) return null;
+  if (type !== "paper") return { revisionId: sheet.answerSheetRevisionId || null, questions: [] };
+  return {
+    revisionId: sheet.answerSheetRevisionId || null,
+    questions: ((state.examPapers as Array<{ id: string; questions?: ExamPaperQuestion[] }> || [])
+      .find((item) => item.id === sheetId)?.questions || [])
+      .map((question, number) => ({
+        id: question.id,
+        number: number + 1,
+        kind: (question.type === "single" || question.type === "multiple") ? "choice" as const
+          : (question.type === "short" || question.type === "conceptFill") ? "fill" as const : "essay" as const,
+        fullScore: question.score,
+        ...((question.type === "single" || question.type === "multiple")
+          ? { optionCount: Math.min(8, Math.max(2, question.options?.length || 4)) } : {}),
+        answer: question.answer,
+      })),
+  };
+}
+
+/** 上传前确认该扫描件能按原结构识别，避免静默按当前版面误识别。 */
+function assertScanStructureAvailable(
+  state: Record<string, unknown>,
+  type: "paper" | "lecture",
+  sheetId: string,
+  scannedRevisionId: string | undefined,
+): void {
+  if (!scanStructure(state, type, sheetId, scannedRevisionId)) {
+    throw new Error("找不到该答题卡版本的版面记录，无法按原结构识别；请重新打印答题卡");
+  }
+}
+/** 扫描件绑定的版面版本；历史记录（未绑定）按文档当前版本识别。 */
+function boundRevisionFor(record: ScannerPageRecord, sheetRevisionId: string | undefined): string | undefined {
+  return record.scanRevisionBound ? record.scanRevisionId ?? undefined : sheetRevisionId;
+}
+
 function withStudentClass(record: ScannerPageRecord, state: Record<string, unknown>): ScannerPageRecord {
   const student = record.studentId && (state.students as Array<{
     id: string; schoolId: string; classId: string;
@@ -92,6 +184,9 @@ function withStudentClass(record: ScannerPageRecord, state: Record<string, unkno
   return {
     ...record,
     qrCurrent,
+    structureResolved: Boolean(scanStructure(
+      state, record.sheetType, record.sheetId, boundRevisionFor(record, sheet?.answerSheetRevisionId),
+    )),
     gradingRevisionCurrent: Boolean(record.gradingUpdatedAt
       && record.gradingRevisionId === (sheet?.answerSheetRevisionId || null) && qrCurrent),
     studentClassId: schoolClass?.id || null,
@@ -99,24 +194,20 @@ function withStudentClass(record: ScannerPageRecord, state: Record<string, unkno
   };
 }
 
-function gradingQuestions(state: Record<string, unknown>, sheetId: string, schoolId: string) {
+function gradingQuestions(state: Record<string, unknown>, record: ScannerPageRecord, schoolId: string) {
   const paper = (state.examPapers as Array<{
-    id: string; schoolId: string; questions?: ExamPaperQuestion[];
+    id: string; schoolId: string; deletedAt?: string; questions?: ExamPaperQuestion[];
     answerSheetRevisionId?: string; answerSheetPublishedAt?: string;
-  }> || []).find((item) => item.id === sheetId && item.schoolId === schoolId && item.answerSheetPublishedAt);
+  }> || []).find((item) => item.id === record.sheetId && item.schoolId === schoolId
+    && !isTrashed(item) && item.answerSheetPublishedAt);
   if (!paper) throw new Error("已发布试卷不存在或无权访问");
+  const structure = scanStructure(state, "paper", record.sheetId, boundRevisionFor(record, paper.answerSheetRevisionId));
+  if (!structure) {
+    throw new Error("找不到该答题卡版本的版面记录，无法按原结构识别；请重新打印答题卡");
+  }
   return {
-    revisionId: paper.answerSheetRevisionId || null,
-    questions: (paper.questions || []).map((question, number) => ({
-      id: question.id,
-      number: number + 1,
-      kind: (question.type === "single" || question.type === "multiple") ? "choice"
-        : (question.type === "short" || question.type === "conceptFill") ? "fill" : "essay",
-      fullScore: question.score,
-      ...((question.type === "single" || question.type === "multiple")
-        ? { optionCount: Math.min(8, Math.max(2, question.options?.length || 4)) } : {}),
-      answer: question.answer,
-    })),
+    revisionId: structure.revisionId,
+    questions: structure.questions,
   };
 }
 
@@ -149,8 +240,11 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
     const canUpload = await withReadOnlyState(store, (state) => {
       const sheet = sheetFor(state, input.sheetType, input.sheetId);
       if (!sheet || sheet.schoolId !== teacher.schoolId) return false;
-      if (input.qrPayload && input.qrPayload !== qrFor(input.sheetType, input.sheetId, sheet.answerSheetRevisionId)) {
-        throw new Error("二维码与所选答题卡版本不一致，请重新确认");
+      if (input.qrPayload) {
+        const parsed = scanRevisionFor(input.qrPayload, input.sheetType, input.sheetId);
+        if (!parsed.ok) throw new Error("二维码与所选答题卡不一致，请重新确认");
+        // 历史答题卡按自己的快照识别；找不到快照且版本已过时则拒绝上传。
+        assertScanStructureAvailable(state, input.sheetType, input.sheetId, parsed.revisionId);
       }
       if (input.studentId && !(state.students as Array<{ id: string; schoolId: string }>)
         .some((student) => student.id === input.studentId && student.schoolId === teacher.schoolId)) {
@@ -183,23 +277,39 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
       originalName: `scan-${input.sheetId}-${id}${extension}`, mimeType: part.mimetype,
       size: (await stat(path)).size, storageName: filename, createdAt: new Date().toISOString(),
     };
+    const scanKind: ScanKind = isScanKind(input.scanKind) ? input.scanKind : "ungraded";
     const record: ScannerPageRecord = {
       id: randomUUID(), schoolId: teacher.schoolId, teacherId: teacher.id,
       sheetId: input.sheetId, sheetType: input.sheetType, fileId: id, contentHash,
-      qrPayload: input.qrPayload ?? null, verified: false,
+      qrPayload: input.qrPayload ?? null, verified: false, scanKind,
       studentId: input.studentId ?? null, status: input.studentId ? "assigned" : "pending",
       reviewedAt: null, reviewedBy: null, createdAt: file.createdAt,
     };
     try {
       await store.saveFile(file);
-      await withSerializedState(store, (state) => {
+      await withSerializedState(store, async (state) => {
         // Recheck publication to avoid a race with withdrawal during upload.
         const sheet = sheetFor(state, input.sheetType, input.sheetId);
         if (sheet?.schoolId !== teacher.schoolId) throw new Error("答题卡已撤回发布");
         const expectedQr = qrFor(input.sheetType, input.sheetId, sheet.answerSheetRevisionId);
-        if (input.qrPayload && input.qrPayload !== expectedQr) throw new Error("答题卡版本已变更，请重新扫描");
-        record.verified = input.qrPayload === expectedQr;
+        let scannedRevisionId: string | undefined;
+        if (input.qrPayload) {
+          const parsed = scanRevisionFor(input.qrPayload, input.sheetType, input.sheetId);
+          if (!parsed.ok) throw new Error("二维码与所选答题卡不一致，请重新确认");
+          scannedRevisionId = parsed.revisionId;
+          assertScanStructureAvailable(state, input.sheetType, input.sheetId, scannedRevisionId);
+        } else {
+          // 无二维码的扫描件由教师人工指定答题卡：绑定到该答题卡的当前版本。
+          scannedRevisionId = sheet.answerSheetRevisionId;
+        }
+        record.verified = Boolean(input.qrPayload) && input.qrPayload === expectedQr;
+        record.scanRevisionId = scannedRevisionId ?? null;
+        record.scanRevisionBound = true;
         (state.scannerPages as ScannerPageRecord[]).push(record);
+        // 首次扫描即固化：只有扫描的版本就是当前版本时才锁定当前版面；历史版本的
+        // 扫描件复用它自己的快照，不影响当前版面的可编辑性。
+        const service = input.sheetType === "paper" ? examPaperService : lectureService;
+        await runWithState(state as AppState, () => service.markAnswerSheetScanned(input.sheetId, scannedRevisionId), store);
       });
     } catch (error) {
       await rm(path, { force: true });
@@ -219,7 +329,7 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
       );
       if (!record) throw new Error("扫描记录不存在");
       if (record.sheetType !== "paper") throw new Error("仅试卷扫描件支持逐题评分草稿");
-      const rubric = gradingQuestions(state, record.sheetId, teacher.schoolId!);
+      const rubric = gradingQuestions(state, record, teacher.schoolId!);
       return rubric.questions.map(({ answer: _answer, ...question }) => question) as ScannerGradingQuestion[];
     });
   });
@@ -241,11 +351,11 @@ export async function registerScannerRoutes(app: FastifyInstance, store: Databas
       if (!record) throw new Error("扫描记录不存在");
       if (record.sheetType !== "paper") throw new Error("仅试卷扫描件支持逐题评分草稿");
       const sheet = sheetFor(state, record.sheetType, record.sheetId);
-      if (!sheet || sheet.schoolId !== teacher.schoolId
-        || !withStudentClass(record, state).qrCurrent) {
-        throw new Error("请先核对当前版本二维码，再编辑评分草稿");
+      if (!sheet || sheet.schoolId !== teacher.schoolId) {
+        throw new Error("答题卡已撤回发布，无法编辑评分草稿");
       }
-      const rubric = gradingQuestions(state, record.sheetId, teacher.schoolId!);
+      // 历史答题卡按二维码绑定的快照识别；找不到快照且版本已过时时拒绝，避免按当前版面误评分。
+      const rubric = gradingQuestions(state, record, teacher.schoolId!);
       const questions = new Map(rubric.questions.map((question) => [question.id, question]));
       const next: ScannerGradingEntry[] = entries.map((entry) => {
         const question = questions.get(entry.questionId);

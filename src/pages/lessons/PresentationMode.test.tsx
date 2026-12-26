@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeworkClassOverviewRecord, LessonSlide } from "@/types";
 import { getMaximumContrastTextColor } from "@/lib/color-contrast";
+import { FREE_NODE_HANDLE_SIZE, FREE_NODE_SELECTED_Z_INDEX, FREE_NODE_Z_INDEX } from "@/components/board/board-free-node";
 import { PresentationMode } from "./PresentationMode";
 
 const serviceMocks = vi.hoisted(() => ({
@@ -122,13 +123,23 @@ beforeEach(() => {
     }),
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    setTransform: vi.fn(),
     clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
     beginPath: vi.fn(),
+    closePath: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
     stroke: vi.fn(),
+    setLineDash: vi.fn(),
+    fillText: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    measureText: vi.fn(() => ({ width: 24 })),
     drawImage: vi.fn(),
-    fillRect: vi.fn(),
     lineCap: "round",
     lineJoin: "round",
     globalCompositeOperation: "source-over",
@@ -211,6 +222,39 @@ describe("PresentationMode", () => {
     fireEvent.click(screen.getByRole("button", { name: "右侧上一页" }));
     expect(screen.getAllByLabelText("自由节点书写 自由节点")).toHaveLength(2);
     expect(mainCanvas).toHaveAttribute("data-recorded-stroke-count", "1");
+  });
+
+  it("keeps blank board free nodes transparent with fixed-size handles and raises the selected one", () => {
+    render(<PresentationMode slides={slides} initialIndex={0} students={[]}
+      relatedQuestionsById={{}} onExit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "左侧打开结构板书" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加自由节点" }));
+    const nodes = screen.getAllByLabelText("自由节点书写 自由节点")
+      .map((canvas) => canvas.closest<HTMLElement>("[data-board-node-id]")!);
+    expect(nodes).toHaveLength(2);
+    for (const node of nodes) {
+      // 自由节点背景透明，不再有白色底。
+      expect(node.className).toContain("bg-transparent");
+      expect(node.className).not.toContain("bg-white/90");
+      const handles = node.querySelectorAll<HTMLElement>("[data-free-node-handle]");
+      expect(handles).toHaveLength(4);
+      handles.forEach((handle) => {
+        expect(handle.style.width).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+        expect(handle.style.height).toBe(`${FREE_NODE_HANDLE_SIZE}px`);
+        expect(handle.className).not.toContain("h-4");
+        expect(handle.className).not.toContain("w-4");
+      });
+    }
+    // 未选中时两个节点同级；选中后被选中的那个置于顶层。
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    fireEvent.click(nodes[0]);
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
+    fireEvent.click(nodes[1]);
+    expect(nodes[1].style.zIndex).toBe(String(FREE_NODE_SELECTED_Z_INDEX));
+    expect(nodes[0].style.zIndex).toBe(String(FREE_NODE_Z_INDEX));
   });
 
   it("opens the latest linked structure board from either side without removing writing tools", async () => {
@@ -1803,6 +1847,95 @@ describe("PresentationMode", () => {
     await user.click(screen.getByRole("button", { name: "解析" }));
     expect(screen.getByRole("region", { name: "解析浮层" })).toBeInTheDocument();
     expect(screen.getByLabelText("解析书写画布")).toHaveAttribute("data-recorded-stroke-count", "1");
+  });
+
+  it("mounts the math lab dock on the left of the class page and folds models for math courseware", async () => {
+    const user = userEvent.setup();
+    const mathLabSlide: LessonSlide = {
+      id: "slide-math-lab",
+      type: "knowledge",
+      title: "数学实验",
+      content: "",
+      freeformLayout: true,
+      elements: [{
+        id: "lab-1",
+        kind: "mathLab",
+        title: "中位线实验",
+        content: JSON.stringify({
+          version: 1,
+          kind: "mathLab",
+          tab: "2d",
+          geometry2d: {
+            objects: [
+              { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+            ],
+          },
+          geometry3d: { objects: [] },
+        }),
+        x: 10,
+        y: 10,
+        width: 70,
+        height: 70,
+      }],
+    };
+
+    const { rerender } = render(
+      <PresentationMode
+        slides={[mathLabSlide]}
+        initialIndex={0}
+        students={[]}
+        relatedQuestionsById={{}}
+        onExit={vi.fn()}
+      />,
+    );
+
+    const dock = screen.getByTestId("math-lab-embed-dock");
+    expect(dock).toHaveAttribute("data-dock-state", "collapsed");
+    // 工具栏折叠在整个上课页面的左侧
+    expect(dock.className).toContain("left-1");
+    expect(dock.className).toContain("absolute");
+    // 非数学课件不展示常见数学模型折叠区
+    expect(dock).toHaveAttribute("data-models-state", "hidden");
+    // 嵌入内容里不再有左下角注释
+    expect(screen.queryByText(/拖动自由点可实时更新依赖对象/)).not.toBeInTheDocument();
+
+    rerender(
+      <PresentationMode
+        slides={[mathLabSlide]}
+        initialIndex={0}
+        students={[]}
+        relatedQuestionsById={{}}
+        coursewareSubject="数学"
+        onExit={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-models-state", "collapsed");
+
+    await user.click(screen.getByRole("button", { name: "展开工具栏" }));
+    expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-dock-state", "expanded");
+    const tools = screen.getAllByTestId("math-lab-embed-dock-tool");
+    expect(tools.length).toBeGreaterThan(15);
+    // 按钮尺寸固定，画布缩放不会放大或缩小工具
+    for (const node of tools) expect(node.className).toContain("h-9");
+
+    await user.click(screen.getByRole("button", { name: "展开常见数学模型" }));
+    expect(screen.getByRole("button", { name: "插入正方体" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "插入圆柱" }));
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
+  });
+
+  it("does not mount the math lab dock on slides without math lab elements", () => {
+    render(
+      <PresentationMode
+        slides={slides}
+        initialIndex={0}
+        students={[]}
+        relatedQuestionsById={{}}
+        coursewareSubject="数学"
+        onExit={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("math-lab-embed-dock")).not.toBeInTheDocument();
   });
 
   it("shows question options by default and keeps only answer and analysis as display toggles", async () => {

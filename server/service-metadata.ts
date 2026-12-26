@@ -23,7 +23,12 @@ export const serviceParameters = {
     "saveBoard": ["boardId", "teacherId", "patch"],
     "deleteBoard": ["boardId", "teacherId"]
   },
-  "scanner": { "listPublishedAnswerSheets": ["schoolId"], "listThirdPartyCards": ["schoolId", "teacher"], "updateThirdPartyCard": ["cardId", "patch", "teacher"] },
+  "scanner": {
+    "listPublishedAnswerSheets": ["schoolId"],
+    "listThirdPartyCards": ["schoolId", "teacher"],
+    "updateThirdPartyCard": ["cardId", "patch", "teacher"],
+    "listSchoolTeachers": ["schoolId", "teacher"],
+  },
   "help": {
     "getBoard": [
       "teacher"
@@ -893,6 +898,17 @@ export const serviceParameters = {
     "deleteCourseware": [
       "id"
     ],
+    "listCoursewareRecycleBin": [
+      "teacher"
+    ],
+    "restoreCourseware": [
+      "id",
+      "teacher"
+    ],
+    "purgeCourseware": [
+      "id",
+      "teacher"
+    ],
     "duplicateCourseware": [
       "sourceId",
       "newTitle"
@@ -908,6 +924,11 @@ export const serviceParameters = {
     "publishAnswerSheet": ["id", "settings"],
     "unpublishAnswerSheet": ["id"],
     "markAnswerSheetCreated": ["id", "settings"],
+    "markAnswerSheetExported": ["id", "settings"],
+    "revokeAnswerSheetDownload": ["id"],
+    "revokeAnswerSheetScan": ["id"],
+    "listAnswerSheetSnapshots": ["id"],
+    "getAnswerSheetSnapshot": ["id", "revisionId"],
     "getPaper": [
       "id"
     ],
@@ -922,6 +943,17 @@ export const serviceParameters = {
     ],
     "deletePaper": [
       "id"
+    ],
+    "listPaperRecycleBin": [
+      "teacher"
+    ],
+    "restorePaper": [
+      "id",
+      "teacher"
+    ],
+    "purgePaper": [
+      "id",
+      "teacher"
     ],
     "duplicatePaper": [
       "sourceId",
@@ -959,6 +991,12 @@ export const serviceParameters = {
       "publicationId"
     ],
     "checkExpiry": []
+  },
+  "uploadDuplicate": {
+    "checkUploadDuplicates": [
+      "query",
+      "teacher"
+    ]
   },
   "extract": {
     "confirmExtract": [
@@ -1103,6 +1141,11 @@ export const serviceParameters = {
     "publishAnswerSheet": ["id", "settings"],
     "unpublishAnswerSheet": ["id"],
     "markAnswerSheetCreated": ["id", "settings"],
+    "markAnswerSheetExported": ["id", "settings"],
+    "revokeAnswerSheetDownload": ["id"],
+    "revokeAnswerSheetScan": ["id"],
+    "listAnswerSheetSnapshots": ["id"],
+    "getAnswerSheetSnapshot": ["id", "revisionId"],
     "getLecture": [
       "id"
     ],
@@ -1130,6 +1173,17 @@ export const serviceParameters = {
     ],
     "deleteLecture": [
       "id"
+    ],
+    "listLectureRecycleBin": [
+      "teacher"
+    ],
+    "restoreLecture": [
+      "id",
+      "teacher"
+    ],
+    "purgeLecture": [
+      "id",
+      "teacher"
     ],
     "duplicateLecture": [
       "sourceId",
@@ -1254,6 +1308,17 @@ export const serviceParameters = {
     ],
     "deleteMaterial": [
       "id"
+    ],
+    "listMaterialRecycleBin": [
+      "teacher"
+    ],
+    "restoreMaterial": [
+      "id",
+      "teacher"
+    ],
+    "purgeMaterial": [
+      "id",
+      "teacher"
     ],
     "checkKnowledgeBlockDuplicate": [
       "title",

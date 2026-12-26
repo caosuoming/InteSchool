@@ -7,6 +7,7 @@ import type {
 } from "../../src/types/index.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { classroomHomeworkAnswers } from "./classroomHomeworkAnswers.js";
 import { homeworkPlainText, validateHomeworkContent } from "../../src/lib/homework-rich-text.js";
 
@@ -105,7 +106,7 @@ function normalizePaperIds(paperIds: string[] | undefined): string[] {
 }
 
 function validatePapers(paperIds: string[], schoolId: string): void {
-  const papers = db.read("examPapers") as ExamPaper[];
+  const papers = activeRecords<ExamPaper>("examPapers");
   for (const id of paperIds) {
     const paper = papers.find((item) => item.id === id);
     if (!paper || paper.schoolId !== schoolId) {
@@ -157,7 +158,7 @@ export const classroomHomeworkService = {
 
   async listHomeworks(filter: ClassroomHomeworkFilter = {}): Promise<ClassroomHomework[]> {
     await delay(150);
-    const papers = db.read("examPapers") as ExamPaper[];
+    const papers = activeRecords<ExamPaper>("examPapers");
     return db
       .read("classroomHomeworks")
       .filter((item: ClassroomHomework) => matchesFilter(item, filter))

@@ -1,5 +1,6 @@
 import { questionContentSimilarity } from "../../src/lib/question-similarity.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { appendCopySuffix, genId, delay } from "../domain-shared.js";
 import { schoolBackupService } from "./schoolBackup.js";
 import type {
@@ -174,7 +175,7 @@ function validateDonationAlbums(
         return request.resourceId;
       }
       const collection = RESOURCE_COLLECTIONS[request.resourceType];
-      const resource = (db.read(collection) as Array<ExamPaper | Lecture>).find((item) =>
+      const resource = activeRecords<ExamPaper | Lecture>(collection).find((item) =>
         item.id === request.resourceId && item.teacherId === teacherId,
       );
       return resource?.isExtractCopy && resource.sourceResourceId
@@ -206,8 +207,8 @@ function findOwnedResource(
   teacherId: string,
 ): ShareableResource {
   const collection = RESOURCE_COLLECTIONS[type];
-  const resource = (db.read(collection) as ShareableResource[]).find((item) => item.id === id);
-  if (!resource) throw new Error("捐赠资源不存在");
+  const resource = activeRecords<ShareableResource>(collection).find((item) => item.id === id);
+  if (!resource) throw new Error("捐赠资源不存在或已在回收站中");
   if (resource.teacherId !== teacherId) {
     throw new Error("无权捐赠不属于自己的资源");
   }
@@ -513,7 +514,7 @@ function savedResourceForDonation(
   teacherId: string,
   schoolId: string,
 ): ShareableResource | undefined {
-  return (db.read(RESOURCE_COLLECTIONS[donation.resourceType]) as ShareableResource[])
+  return activeRecords<ShareableResource>(RESOURCE_COLLECTIONS[donation.resourceType])
     .find((item) =>
       item.teacherId === teacherId
       && item.schoolId === schoolId
@@ -541,7 +542,7 @@ function checkPlatformSave(
     };
   }
 
-  const owned = (db.read(RESOURCE_COLLECTIONS[donation.resourceType]) as ShareableResource[])
+  const owned = activeRecords<ShareableResource>(RESOURCE_COLLECTIONS[donation.resourceType])
     .filter((item) => item.teacherId === teacherId && item.schoolId === schoolId);
   const existingResource = savedResourceForDonation(donation, teacherId, schoolId);
   if (existingResource) {
@@ -1974,9 +1975,9 @@ export const shareService = {
       const saved = await shareService.saveDonationAsOwnResource(share.id, toTeacherId, toSchoolId);
       result = { newResourceId: saved.resourceId, resourceType: saved.resourceType };
     } else {
-      const original = (db.read(RESOURCE_COLLECTIONS[share.resourceType]) as ShareableResource[])
+      const original = activeRecords<ShareableResource>(RESOURCE_COLLECTIONS[share.resourceType])
         .find((item) => item.id === share.resourceId);
-      if (!original) throw new Error("分享资源不存在");
+      if (!original) throw new Error("分享资源不存在或已在回收站中");
       if (share.resourceType === "question") {
         const matches = await this.checkShareQuestionDuplicates(shareId, toTeacherId, toSchoolId);
         if (matches.length > 0 && !decision) throw new Error("发现高度相似题目，请选择新增或标记为同一题");

@@ -1,7 +1,7 @@
 import { apiRequest, rpcCall, uploadFile } from "./api";
-import type { CardRegion, ThirdPartyCard } from "../types/scanner";
+import type { CardRegion, ScanKind, ScannerSchoolTeacher, ThirdPartyCard } from "../types/scanner";
 import type { ScannerGradingEntry, ScannerGradingInput, ScannerGradingQuestion } from "../lib/scanner-grading";
-export type { CardRegion, CardRegionType, ThirdPartyCard } from "../types/scanner";
+export type { CardRegion, CardRegionType, ScanKind, ScannerSchoolTeacher, ThirdPartyCard } from "../types/scanner";
 
 export interface PublishedScannerSheet {
   id: string;
@@ -43,6 +43,8 @@ export interface ScannerPageRecord {
   manualVerifiedAt?: string | null;
   manualVerifiedBy?: string | null;
   manualVerifiedRevisionId?: string | null;
+  /** 扫描分类；历史记录没有该字段时按“未批扫描”处理。 */
+  scanKind?: ScanKind;
   createdAt: string;
   gradingEntries?: ScannerGradingEntry[];
   gradingUpdatedAt?: string | null;
@@ -99,12 +101,13 @@ export const scannerService = {
     });
   },
 
-  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null, studentId?: string | null): Promise<ScannerPageRecord> {
+  async uploadPage(image: Blob, schoolId: string, sheet: PublishedScannerSheet, qrPayload: string | null, studentId?: string | null, scanKind?: ScanKind): Promise<ScannerPageRecord> {
     const form = new FormData();
     form.append("file", image, `scan.${image.type === "image/jpeg" ? "jpg" : "png"}`);
     const query = new URLSearchParams({ schoolId, sheetId: sheet.id, sheetType: sheet.type });
     if (qrPayload) query.set("qrPayload", qrPayload);
     if (studentId) query.set("studentId", studentId);
+    if (scanKind) query.set("scanKind", scanKind);
     return apiRequest<ScannerPageRecord>(`/api/scanner/pages?${query.toString()}`, { method: "POST", body: form }, true);
   },
 
@@ -136,15 +139,21 @@ export const scannerService = {
     return rpcCall("scanner", "listThirdPartyCards", [schoolId]);
   },
 
-  async saveThirdPartyCard(image: Blob, fileName: string): Promise<ThirdPartyCard> {
+  async saveThirdPartyCard(image: Blob, fileName: string, targetTeacherId?: string): Promise<ThirdPartyCard> {
     if (!fileName.trim() || fileName.trim().length > 160) throw new Error("请填写有效的文件名");
     const extension = image.type === "image/jpeg" ? ".jpg" : image.type === "image/bmp" ? ".bmp" : ".png";
     const name = `${fileName.trim().replace(/\.(png|jpe?g|bmp)$/i, "")}${extension}`;
     const uploaded = await uploadFile(new File([image], name, { type: image.type }));
     const response = await apiRequest<{ result: ThirdPartyCard }>("/api/scanner/third-party", {
-      method: "POST", body: JSON.stringify({ fileId: uploaded.id, fileName: name }),
+      method: "POST",
+      body: JSON.stringify({ fileId: uploaded.id, fileName: name, ...(targetTeacherId ? { targetTeacherId } : {}) }),
     }, true);
     return response.result;
+  },
+
+  /** 扫描端“选择用户”窗口的候选名单：仅本校在职教师。 */
+  async listSchoolTeachers(schoolId: string): Promise<ScannerSchoolTeacher[]> {
+    return rpcCall("scanner", "listSchoolTeachers", [schoolId]);
   },
 
   async updateThirdPartyCard(id: string, patch: { fileName?: string; paperId?: string | null; regions?: CardRegion[] }): Promise<ThirdPartyCard> {

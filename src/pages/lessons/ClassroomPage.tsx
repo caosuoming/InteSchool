@@ -769,6 +769,7 @@ export default function ClassroomPage({ deviceMode = false }: { deviceMode?: boo
         ignoredStudentIds={presentationIgnoredStudentIds}
         relatedQuestionsById={{}}
         preferenceOwnerId={presenting?.teacherId || teacher?.id}
+        coursewareSubject={presenting?.subject}
         allowBlankPageCreation={blankPresentationActive}
         onExit={() => {
           setPresenting(null);

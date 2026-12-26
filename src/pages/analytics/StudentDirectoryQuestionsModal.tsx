@@ -59,8 +59,16 @@ interface StudentDirectoryQuestionsModalProps {
   loadingQuestions: boolean;
   /** 兄弟班级做题情况的加载状态，仅用于勾选后的轻量提示。 */
   siblingClassDoneLoading?: boolean;
-  /** 是否已勾选“兄弟班级做过”；由上层持有状态，应与 `unansweredQuestions` 的过滤保持一致。 */
-  excludeSiblingClassDone?: boolean;
+  /**
+   * 兄弟班级做题情况是否加载失败（#1768）。失败时不做限制（回退为全部未做题），
+   * 需要明确提示，避免把“加载失败”误读成“没有符合条件的题目”。
+   */
+  siblingClassDoneFailed?: boolean;
+  /**
+   * 是否已勾选“兄弟班级做过”（#1768）：只展示所教班级学生没做过、
+   * 但同年级其它班级学生做过的题目；由上层持有状态，应与 `unansweredQuestions` 的过滤保持一致。
+   */
+  showSiblingClassDone?: boolean;
   /** 勾选或取消“兄弟班级做过”时通知上层，以便按需加载兄弟班级题目。 */
   onSiblingClassDoneChange?: (checked: boolean) => void;
   tracking?: ReactNode;
@@ -75,7 +83,8 @@ export function StudentDirectoryQuestionsModal({
   unansweredQuestions,
   loadingQuestions,
   siblingClassDoneLoading = false,
-  excludeSiblingClassDone = false,
+  siblingClassDoneFailed = false,
+  showSiblingClassDone = false,
   onSiblingClassDoneChange,
   tracking,
   onPlacementChange,
@@ -239,11 +248,14 @@ export function StudentDirectoryQuestionsModal({
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3 rounded-lg bg-mist/40 px-3 py-2">
-              <label className="flex items-center gap-2 text-xs cursor-pointer" title="排除同校同年级兄弟班级学生做过的题目">
+              <label
+                className="flex items-center gap-2 text-xs cursor-pointer"
+                title="只看所教班级学生没做过、但同年级其它班级学生做过的题目"
+              >
                 <input
                   type="checkbox"
                   aria-label="兄弟班级做过"
-                  checked={excludeSiblingClassDone}
+                  checked={showSiblingClassDone}
                   onChange={(event) => {
                     onSiblingClassDoneChange?.(event.target.checked);
                   }}
@@ -251,14 +263,23 @@ export function StudentDirectoryQuestionsModal({
                 />
                 <span className="text-ink-600">兄弟班级做过</span>
               </label>
-              {excludeSiblingClassDone && siblingClassDoneLoading && (
+              {showSiblingClassDone && siblingClassDoneLoading && (
                 <span className="flex items-center gap-1 text-xs text-ink-400">
                   <Spinner size={12} /> 正在加载兄弟班级做题情况
                 </span>
               )}
+              {showSiblingClassDone && !siblingClassDoneLoading && siblingClassDoneFailed && (
+                <span className="text-xs text-amber-600">
+                  兄弟班级做题情况加载失败，已显示全部未做题
+                </span>
+              )}
             </div>
             {unansweredQuestions.length === 0 ? (
-              <div className="py-10 text-center text-sm text-ink-400">该目录下暂无未做题</div>
+              <div className="py-10 text-center text-sm text-ink-400">
+                {showSiblingClassDone && !siblingClassDoneLoading && !siblingClassDoneFailed
+                  ? "该目录下没有“本班没做过、但同年级其它班级做过”的题目"
+                  : "该目录下暂无未做题"}
+              </div>
             ) : (
               <div className="space-y-2">
                 {unansweredQuestions.map((question) => {

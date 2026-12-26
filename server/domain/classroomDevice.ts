@@ -24,6 +24,7 @@ import type {
   TeacherTeachingPlan,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { recordClassroomQuestionProgress, type ClassroomQuestionProgressInput } from "./classroomQuestionProgress.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
@@ -361,7 +362,7 @@ function currentClassroomContent(
       && (item.lifecycleStatus || "active") === "active"
     ))
     .sort((a, b) => new Date(b.publishedAt || b.updatedAt).getTime() - new Date(a.publishedAt || a.updatedAt).getTime());
-  const papers = (db.read("examPapers") || []) as ExamPaper[];
+  const papers = activeRecords<ExamPaper>("examPapers");
   const allHomeworks = (db.read("classroomHomeworks") as ClassroomHomework[])
     .filter((item) => (
       item.schoolId === device.schoolId

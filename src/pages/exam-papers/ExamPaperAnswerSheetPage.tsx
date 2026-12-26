@@ -89,6 +89,20 @@ export default function ExamPaperAnswerSheetPage() {
       initialViewMode={initialViewMode}
       published={Boolean(paper.answerSheetPublishedAt)}
       exported={Boolean(paper.answerSheetExportedAt)}
+      locked={Boolean(paper.answerSheetExportedAt || paper.answerSheetScannedAt)}
+      lockedReason={paper.answerSheetExportedAt && paper.answerSheetScannedAt
+        ? "答题卡已下载并已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描。"
+        : paper.answerSheetScannedAt
+          ? "答题卡已扫描，不能调整答题卡版面；请先撤销扫描。"
+          : "答题卡已下载，不能调整答题卡版面；请先撤销下载。"}
+      onRevokeDownload={async () => {
+        if (!window.confirm("撤销下载后可以重新调整答题卡版面；已打印的答题卡仍按原版面识别。确定撤销吗？")) return;
+        setPaper(await examPaperService.revokeAnswerSheetDownload(paper.id));
+      }}
+      onRevokeScan={async () => {
+        if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
+        setPaper(await examPaperService.revokeAnswerSheetScan(paper.id));
+      }}
       onExport={async (settings) => {
         const updated = await examPaperService.markAnswerSheetExported(paper.id, settings);
         setPaper(updated);

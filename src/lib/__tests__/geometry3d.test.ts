@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CAMERA,
+  addCone,
+  addCube,
   addCuboid,
+  addCylinder,
   addEdge3,
   addMeasure3,
   addMidpoint3,
+  addParallelepiped,
   addPoint3,
   addPrism,
   addPyramid,
+  addRegularPrism,
+  addTetrahedron,
   angle3,
   boxVolume,
   cloneSolidDocument,
@@ -131,6 +137,42 @@ describe("geometry3d core", () => {
       flat.document.objects.find((object) => object.type === "volume3d")!,
     ).value).toBe(0);
     expect(createSolidId("demo")).toContain("demo-");
+  });
+
+  it("builds every common math model preset", () => {
+    const empty: SolidDocument = { objects: [] };
+    const cube = addCube(empty);
+    expect(cube.pointIds).toHaveLength(8);
+    expect(solidObjectValue(
+      cube.document,
+      cube.document.objects.find((object) => object.type === "volume3d")!,
+    ).value).toBeCloseTo(27);
+
+    const parallelepiped = addParallelepiped(empty);
+    expect(parallelepiped.pointIds).toHaveLength(8);
+    expect(parallelepiped.document.objects.filter((object) => isFace3D(object))).toHaveLength(6);
+    expect(solidObjectValue(
+      parallelepiped.document,
+      parallelepiped.document.objects.find((object) => object.type === "volume3d")!,
+    ).value).toBeCloseTo(28.8);
+
+    const regularPrism = addRegularPrism(empty);
+    expect(regularPrism.pointIds).toHaveLength(12);
+    expect(regularPrism.document.objects.filter((object) => isFace3D(object))).toHaveLength(8);
+    // 棱数被限制在合法范围
+    expect(addRegularPrism(empty, 1).pointIds).toHaveLength(6);
+
+    const tetrahedron = addTetrahedron(empty);
+    expect(tetrahedron.pointIds).toHaveLength(4);
+    expect(tetrahedron.document.objects.filter((object) => isFace3D(object))).toHaveLength(4);
+
+    const cylinder = addCylinder(empty);
+    expect(cylinder.pointIds).toHaveLength(40);
+    expect(cylinder.document.objects.filter((object) => isFace3D(object))).toHaveLength(22);
+
+    const cone = addCone(empty);
+    expect(cone.pointIds).toHaveLength(21);
+    expect(cone.document.objects.filter((object) => isFace3D(object))).toHaveLength(21);
   });
 
   it("adds prism/pyramid and supports midpoints and visible toggles", () => {

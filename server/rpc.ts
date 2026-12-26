@@ -10,7 +10,13 @@ import { serviceParameters } from "./service-metadata.js";
 import type { DatabaseStore } from "./database.js";
 import { EXAM_MANAGER_ROLES } from "../src/lib/exam-permissions.js";
 import { personalResourceScopeId } from "../src/lib/personal-resource-scope.js";
-import { captureResourceIds, filterPersonalResources, selectedSubject, tagNewPersonalResources } from "./lib/resource-subject.js";
+import {
+  captureResourceIds,
+  filterPersonalResources,
+  isSubjectScopedResource,
+  selectedSubject,
+  tagNewPersonalResources,
+} from "./lib/resource-subject.js";
 import {
   canHomeroomUpdateStudentStatus,
   canManageStudentArchive,
@@ -79,6 +85,19 @@ const SCHOOL_ROSTER_MUTATIONS = new Set([
   "restoreSchoolClass",
 ]);
 const SCHOOL_ROSTER_MANAGER_ROLES = new Set(["gradeLeader", "vicePrincipal", "principal"]);
+const RECYCLE_BIN_LIST_CALLS = new Set([
+  "examPaper.listPaperRecycleBin",
+  "lecture.listLectureRecycleBin",
+  "courseware.listCoursewareRecycleBin",
+  "material.listMaterialRecycleBin",
+]);
+/** 答题卡版面快照：含标准答案，仅资源所有者或本校教师可读取。 */
+const ANSWER_SHEET_SNAPSHOT_CALLS = new Set([
+  "examPaper.listAnswerSheetSnapshots",
+  "examPaper.getAnswerSheetSnapshot",
+  "lecture.listAnswerSheetSnapshots",
+  "lecture.getAnswerSheetSnapshot",
+]);
 const READ_PREFIXES = ["list", "get", "search", "check", "is", "verify", "annotate"];
 const READ_METHODS = new Set([
   "webAnalyzeQuestion",
@@ -152,6 +171,7 @@ const PERSONAL_RESOURCE_SERVICES = new Set<ServiceName>([
   "resourceFolder",
   "settings",
   "share",
+  "uploadDuplicate",
 ]);
 
 const TARGET_COLLECTION: Partial<Record<ServiceName, string>> = {
@@ -465,6 +485,104 @@ function isShareRecipient(record: Record<string, unknown>, teacher: TeacherRecor
   return false;
 }
 
+const SUBJECT_SCOPE_ERROR = "该资源不属于当前学科，请切换到对应学科后再操作";
+/** 需要按当前学科校验写入权限的资源集合。 */
+const SUBJECT_GUARDED_COLLECTIONS = new Set([
+  "questions",
+  "examPapers",
+  "lectures",
+  "coursewares",
+  "materials",
+  "resourceFolders",
+  "baskets",
+]);
+/** 以教师 ID 为首参、需单独校验学科的资源篮与专辑写操作。 */
+const TEACHER_SCOPED_MUTATIONS: Partial<Record<ServiceName, readonly string[]>> = {
+  basket: ["addQuestionToDefault", "setDefaultBasket", "updateQuestionBaskets", "addQuestion", "addMaterial", "removeQuestion", "removeMaterial"],
+  resourceFolder: ["removeResourceFromAll", "createFolder"],
+};
+/** 专辑可以容纳的资源库类型与其集合名。 */
+const FOLDER_RESOURCE_COLLECTIONS: Record<string, string> = {
+  examPaper: "examPapers",
+  lecture: "lectures",
+  courseware: "coursewares",
+};
+/** 会从本人资源库向外输出资源的接口；源资源必须属于当前学科。 */
+const SUBJECT_EXPORT_CALLS = new Set([
+  "share.createShare",
+  "share.donateResources",
+  "share.checkDonationCandidates",
+  "donation.donateResources",
+  "donation.checkDonation",
+]);
+const SHAREABLE_RESOURCE_COLLECTIONS: Record<string, string> = {
+  question: "questions",
+  examPaper: "examPapers",
+  lecture: "lectures",
+  courseware: "coursewares",
+  material: "materials",
+};
+
+/** 按 ID 校验本人资源是否属于当前学科，不属于时抛出中文错误。 */
+function assertSubjectScopedIds(
+  state: AppState,
+  teacher: TeacherRecord,
+  collection: string,
+  ids: readonly unknown[],
+): void {
+  const records = (state[collection] || []) as Array<Record<string, unknown>>;
+  for (const id of ids) {
+    if (typeof id !== "string" || !id) continue;
+    const record = records.find((item) => item.id === id);
+    if (!record || recordOwner(record) !== teacher.id) continue;
+    if (!isSubjectScopedResource(state, teacher, record)) throw new Error(SUBJECT_SCOPE_ERROR);
+  }
+}
+
+/** 按请求项校验待分享/捐赠的源资源是否属于当前学科。 */
+function assertSubjectScopedRequests(
+  state: AppState,
+  teacher: TeacherRecord,
+  requests: unknown,
+): void {
+  if (!Array.isArray(requests)) return;
+  for (const request of requests) {
+    if (!request || typeof request !== "object") continue;
+    const { resourceType, resourceId } = request as { resourceType?: unknown; resourceId?: unknown };
+    const collection = typeof resourceType === "string"
+      ? SHAREABLE_RESOURCE_COLLECTIONS[resourceType]
+      : undefined;
+    if (collection) assertSubjectScopedIds(state, teacher, collection, [resourceId]);
+  }
+}
+
+/**
+ * 详情接口：其他学科的资源一律不可见，前端按“不存在”处理。
+ */
+const SUBJECT_DETAIL_CALLS = new Set([
+  "examPaper.getPaper",
+  "lecture.getLecture",
+  "courseware.getCourseware",
+  "material.getMaterial",
+  "basket.getBasket",
+  "basket.getDefaultBasket",
+  "examPaper.getExtractCopy",
+  "lecture.getExtractCopy",
+]);
+/**
+ * 按当前学科过滤的列表接口。
+ * 题库列表由 authorize 注入学科条件（显式 ID 引用除外），此处不再重复过滤。
+ */
+const SUBJECT_SCOPED_LIST_CALLS = new Set([
+  "examPaper.listPapers",
+  "lecture.listLectures",
+  "courseware.listCoursewares",
+  "material.listMaterials",
+  "resourceFolder.listFolders",
+  "basket.listBaskets",
+  "basket.listBasketsForQuestion",
+]);
+
 function filterAuthorizedResult(
   state: AppState,
   service: ServiceName,
@@ -476,13 +594,17 @@ function filterAuthorizedResult(
     const schoolId = teacher.schoolId || personalResourceScopeId(teacher.id);
     return result.filter((item) => item && typeof item === "object" && (item as { schoolId?: string }).schoolId === schoolId);
   }
-  if (teacher && service === "basket" && method === "getDefaultBasket" && result && typeof result === "object") {
-    return filterPersonalResources(state, teacher, [result as Record<string, unknown>])[0] || null;
+  // 回收站条目只允许所有者本人查看，即使同校其他教师也不可见；其他学科的条目同样不可见。
+  if (teacher && RECYCLE_BIN_LIST_CALLS.has(`${service}.${method}`) && Array.isArray(result)) {
+    return result.filter((item) => item && typeof item === "object"
+      && (item as { teacherId?: string }).teacherId === teacher.id
+      && isSubjectScopedResource(state, teacher, item as Record<string, unknown>));
   }
-  if (teacher && ["examPaper.listPapers", "lecture.listLectures", "courseware.listCoursewares",
-    "material.listMaterials", "resourceFolder.listFolders", "basket.listBaskets",
-    "basket.listBasketsForQuestion"].includes(`${service}.${method}`)
-    && Array.isArray(result)) {
+  const call = `${service}.${method}`;
+  if (teacher && SUBJECT_DETAIL_CALLS.has(call) && result && typeof result === "object" && !Array.isArray(result)) {
+    return isSubjectScopedResource(state, teacher, result as Record<string, unknown>) ? result : null;
+  }
+  if (teacher && SUBJECT_SCOPED_LIST_CALLS.has(call) && Array.isArray(result)) {
     // Subject is persisted on new records; older records stay in the original subject.
     return filterPersonalResources(state, teacher, result as Record<string, unknown>[]);
   }
@@ -652,6 +774,75 @@ function authorize(
     normalizedArgs.push(teacher.id);
   }
 
+  // 以教师 ID 为首参的资源篮/专辑写操作：目标记录必须属于当前学科。
+  if (TEACHER_SCOPED_MUTATIONS[service]?.includes(method)) {
+    if (service === "basket" && method === "updateQuestionBaskets") {
+      assertSubjectScopedIds(state, teacher, "questions", [normalizedArgs[1]]);
+      assertSubjectScopedIds(state, teacher, "baskets", [
+        ...(Array.isArray(normalizedArgs[2]) ? normalizedArgs[2] : []),
+        ...(Array.isArray(normalizedArgs[3]) ? normalizedArgs[3] : []),
+      ]);
+    } else if (service === "basket" && method === "addQuestionToDefault") {
+      assertSubjectScopedIds(state, teacher, "questions", [normalizedArgs[1]]);
+    } else if (service === "basket" && method === "setDefaultBasket") {
+      assertSubjectScopedIds(state, teacher, "baskets", [normalizedArgs[1]]);
+    } else if (service === "basket" && method === "addQuestion") {
+      assertSubjectScopedIds(state, teacher, "baskets", [normalizedArgs[0]]);
+      assertSubjectScopedIds(state, teacher, "questions", [normalizedArgs[1]]);
+    } else if (service === "basket" && method === "addMaterial") {
+      assertSubjectScopedIds(state, teacher, "baskets", [normalizedArgs[0]]);
+      assertSubjectScopedIds(state, teacher, "materials", [normalizedArgs[1]]);
+    } else if (service === "basket" && (method === "removeQuestion" || method === "removeMaterial")) {
+      assertSubjectScopedIds(state, teacher, "baskets", [normalizedArgs[0]]);
+    } else if (service === "resourceFolder" && method === "removeResourceFromAll") {
+      const collection = typeof normalizedArgs[1] === "string"
+        ? FOLDER_RESOURCE_COLLECTIONS[normalizedArgs[1]]
+        : undefined;
+      if (collection) assertSubjectScopedIds(state, teacher, collection, [normalizedArgs[2]]);
+    } else if (service === "resourceFolder" && method === "createFolder") {
+      const collection = typeof normalizedArgs[2] === "string"
+        ? FOLDER_RESOURCE_COLLECTIONS[normalizedArgs[2]]
+        : undefined;
+      if (collection) {
+        assertSubjectScopedIds(state, teacher, collection,
+          Array.isArray(normalizedArgs[4]) ? normalizedArgs[4] : []);
+      }
+    }
+  }
+
+  // 专辑移动资源：只能归入当前学科的专辑。
+  if (service === "resourceFolder" && method === "moveResources") {
+    const folder = ((state.resourceFolders || []) as Array<Record<string, unknown>>)
+      .find((item) => item.id === normalizedArgs[0]);
+    if (folder && recordOwner(folder) === teacher.id) {
+      const collection = typeof folder.resourceType === "string"
+        ? FOLDER_RESOURCE_COLLECTIONS[folder.resourceType]
+        : undefined;
+      if (collection) {
+        assertSubjectScopedIds(state, teacher, collection,
+          Array.isArray(normalizedArgs[1]) ? normalizedArgs[1] : []);
+      }
+    }
+  }
+
+  // 对外分享/捐赠：源资源必须属于当前学科。
+  if (SUBJECT_EXPORT_CALLS.has(call)) {
+    if (call === "share.createShare") {
+      const input = normalizedArgs[0];
+      if (input && typeof input === "object" && !Array.isArray(input)) {
+        const params = input as Record<string, unknown>;
+        const collection = typeof params.resourceType === "string"
+          ? SHAREABLE_RESOURCE_COLLECTIONS[params.resourceType]
+          : undefined;
+        if (collection) assertSubjectScopedIds(state, teacher, collection, [params.resourceId]);
+      }
+    } else if (call === "share.donateResources" || call === "share.checkDonationCandidates") {
+      assertSubjectScopedRequests(state, teacher, normalizedArgs[1]);
+    } else {
+      assertSubjectScopedRequests(state, teacher, normalizedArgs[2]);
+    }
+  }
+
   if (
     !teacher.schoolId
     && service !== "school"
@@ -690,6 +881,17 @@ function authorize(
 
   if (service === "organization" && !isReadOnly(service, method) && !canMutateOrganization(state, teacher, method, normalizedArgs)) {
     throw new Error("无权执行该组织或教师权限操作");
+  }
+  if (ANSWER_SHEET_SNAPSHOT_CALLS.has(call)) {
+    const documentId = normalizedArgs[0];
+    const collection = service === "examPaper" ? state.examPapers : state.lectures;
+    const document = typeof documentId === "string"
+      ? ((collection || []) as Array<Record<string, unknown>>).find((item) => item.id === documentId)
+      : undefined;
+    if (!document) throw new Error("答题卡所属的文档不存在");
+    if (recordOwner(document) !== teacher.id && recordSchool(document) !== teacher.schoolId) {
+      throw new Error("无权查看其他学校答题卡的版面记录");
+    }
   }
   if (service === "grade" && EXAM_MANAGER_MUTATIONS.has(method) && !canManageExams(teacher)) {
     throw new Error("该操作需要年级组长或学校管理员权限");
@@ -813,6 +1015,17 @@ function authorize(
       if (service === "question" && targetRecord && !canReadQuestion(record, teacher)) {
         throw new Error("无权访问该资源");
       }
+      // 自己的资源必须属于当前学科；跨学科写入一律拒绝，不能只靠前端不展示。
+      if (
+        !authorizedShareMutation
+        && !authorizedPrepMutation
+        && !isReadOnly(service, method)
+        && owner === teacher.id
+        && SUBJECT_GUARDED_COLLECTIONS.has(targetCollection)
+        && !isSubjectScopedResource(state, teacher, record)
+      ) {
+        throw new Error(SUBJECT_SCOPE_ERROR);
+      }
       if (
         !authorizedShareMutation
         && !authorizedPrepMutation
@@ -862,6 +1075,16 @@ function sanitize(value: unknown): unknown {
   return output;
 }
 
+/** 会向资源集合写入新记录的服务，需要在写入后补齐当前学科。 */
+const SUBJECT_TAGGED_SERVICES = new Set<string>([
+  "question", "examPaper", "lecture", "courseware", "material", "resourceFolder",
+  "basket", "extract", "donation", "share", "lessonCourseware", "onlineResource",
+  "ai", "schoolBackup", "scheduledDuplicate", "prep", "classroomHomework",
+]);
+const SUBJECT_TAGGED_COLLECTIONS = [
+  "questions", "examPapers", "lectures", "coursewares", "materials", "resourceFolders", "baskets",
+] as const;
+
 export async function invokeRpc(
   store: DatabaseStore,
   session: SessionUser | null,
@@ -892,8 +1115,7 @@ export async function invokeRpc(
   return runWithDatabaseState(store, async (state) => {
     const authorized = authorize(state, session, serviceName as ServiceName, methodName, args);
     const trackNewResources = authorized.teacher && !isReadOnly(serviceKey, methodName)
-      && ["question", "examPaper", "lecture", "courseware", "material", "resourceFolder",
-        "basket", "extract", "donation", "share"].includes(serviceName)
+      && SUBJECT_TAGGED_SERVICES.has(serviceName)
       ? captureResourceIds(state) : null;
     const result = await runWithState(state, () => Reflect.apply(
       method as (...values: unknown[]) => unknown,
@@ -905,7 +1127,7 @@ export async function invokeRpc(
       if (result && typeof result === "object" && !Array.isArray(result)) {
         const record = result as Record<string, unknown>;
         if (record.teacherId === authorized.teacher.id && typeof record.id === "string" && !record.subject) {
-          const corresponding = (["questions", "examPapers", "lectures", "coursewares", "materials", "resourceFolders", "baskets"] as const)
+          const corresponding = SUBJECT_TAGGED_COLLECTIONS
             .flatMap((collection) => (state[collection] || []) as Array<Record<string, unknown>>)
             .find((item) => item.id === record.id);
           if (corresponding?.subject) record.subject = corresponding.subject;

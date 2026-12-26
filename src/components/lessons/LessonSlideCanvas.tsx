@@ -16,6 +16,7 @@ import { detachLessonInlineImage } from "@/lib/lesson-inline-image";
 import { genId } from "@/lib/service-utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { GeoGebraEmbed } from "@/components/courseware/GeoGebraEmbed";
+import { MathLabEmbedView } from "@/components/math-lab/MathLabEmbedView";
 
 interface LessonSlideCanvasProps {
   elements?: LessonSlideElement[];
@@ -39,6 +40,8 @@ interface LessonSlideCanvasProps {
   textColor?: string;
   textBackgroundColor?: string;
   textFontSizeScale?: number;
+  /** 页面左侧已挂载数学实验工具栏，嵌入的画布不再自带悬浮控制条。 */
+  mathLabPageDock?: boolean;
 }
 
 type Interaction = {
@@ -238,6 +241,7 @@ export function LessonSlideCanvas({
   textColor,
   textBackgroundColor,
   textFontSizeScale = 1,
+  mathLabPageDock = false,
 }: LessonSlideCanvasProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const interactionRef = useRef<Interaction | null>(null);
@@ -483,6 +487,13 @@ export function LessonSlideCanvas({
               <LessonMediaElement
                 element={element}
                 scheduledPlaybackEnabled={enableScheduledMediaPlayback}
+              />
+            ) : element.kind === "mathLab" ? (
+              <MathLabEmbedView
+                content={element.content}
+                title={element.title}
+                className="h-full w-full"
+                dockMode={mathLabPageDock}
               />
             ) : (
               editable && allowTextEditing ? (

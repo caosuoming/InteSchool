@@ -1,8 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MathLab2DPanel } from "@/components/math-lab/MathLab2DPanel";
 import { MathLab3DPanel } from "@/components/math-lab/MathLab3DPanel";
+import {
+  EMPTY_MATH_LAB_PANEL_HISTORY,
+  type MathLabPanelHandle,
+  type MathLabPanelHistoryState,
+} from "@/components/math-lab/MathLabPanelHandle";
 import { mathLabPalette, hexWithAlpha } from "@/components/math-lab/palette";
 import type { SolidDocument } from "@/lib/geometry3d";
 import type { GeoDocument } from "@/lib/geometry2d";
@@ -66,6 +71,50 @@ function clickCanvas(canvas: HTMLElement, x = CENTER.x, y = CENTER.y) {
   pointer(canvas, "pointerUp", x, y);
 }
 
+/**
+ * 页面顶部操作栏在 MathLabPage 中渲染；面板只通过 actionRef / onHistoryStateChange 暴露
+ * 撤销、重做、清空，这里用最小外壳还原页面级工具条，验证同一套交互。
+ */
+function PanelActionHarness({
+  appearance = "light",
+  kind,
+  initialDocument,
+}: {
+  appearance?: "light" | "dark" | "eye-care";
+  kind: "2d" | "3d";
+  initialDocument?: GeoDocument | SolidDocument;
+}) {
+  const actionRef = useRef<MathLabPanelHandle>(null);
+  const [history, setHistory] = useState<MathLabPanelHistoryState>(EMPTY_MATH_LAB_PANEL_HISTORY);
+  const actions = (
+    <div data-testid="page-actions">
+      <button type="button" onClick={() => actionRef.current?.undo()} disabled={!history.canUndo} title="撤销">撤销</button>
+      <button type="button" onClick={() => actionRef.current?.redo()} disabled={!history.canRedo} title="重做">重做</button>
+      <button type="button" onClick={() => actionRef.current?.clear()} disabled={!history.canClear} title="清空画布">清空</button>
+    </div>
+  );
+  return (
+    <div>
+      {actions}
+      {kind === "2d" ? (
+        <MathLab2DPanel
+          appearance={appearance}
+          initialDocument={initialDocument as GeoDocument | undefined}
+          actionRef={actionRef}
+          onHistoryStateChange={setHistory}
+        />
+      ) : (
+        <MathLab3DPanel
+          appearance={appearance}
+          initialDocument={initialDocument as SolidDocument | undefined}
+          actionRef={actionRef}
+          onHistoryStateChange={setHistory}
+        />
+      )}
+    </div>
+  );
+}
+
 describe("math lab palette", () => {
   it("returns palettes for each appearance mode", () => {
     expect(mathLabPalette("light").background).toBe("#ffffff");
@@ -83,7 +132,15 @@ describe("MathLab2DPanel", () => {
   });
 
   it("creates objects with tools, supports undo/redo, expression plotting and cleanup", () => {
-    render(<MathLab2DPanel appearance="light" />);
+    render(<PanelActionHarness kind="2d" appearance="light" />);
+    // 面板自身的工具条不再重复渲染页面级全局按钮
+    const panel = screen.getByTestId("math-lab-2d-panel");
+    for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByTitle("撤销")).toBeDisabled();
+    expect(screen.getByTitle("重做")).toBeDisabled();
+    expect(screen.getByTitle("清空画布")).toBeDisabled();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
 
     // 点工具
@@ -99,10 +156,12 @@ describe("MathLab2DPanel", () => {
     clickCanvas(canvas, CENTER.x + 40, CENTER.y);
     expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
 
-    // 撤销 / 重做
-    fireEvent.click(screen.getByRole("button", { name: /撤销/ }));
+    // 撤销 / 重做（按钮在页面顶部操作栏，状态由面板上报）
+    expect(screen.getByTitle("清空画布")).toBeEnabled();
+    fireEvent.click(screen.getByTitle("撤销"));
     expect(screen.getByText(/1 个对象/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /重做/ }));
+    expect(screen.getByTitle("重做")).toBeEnabled();
+    fireEvent.click(screen.getByTitle("重做"));
     expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
 
     // 函数表达式：非法与合法
@@ -130,9 +189,10 @@ describe("MathLab2DPanel", () => {
     expect(screen.getByText(/已选对象：/)).toBeInTheDocument();
 
     // 清空
-    fireEvent.click(screen.getByRole("button", { name: /清空/ }));
+    fireEvent.click(screen.getByTitle("清空画布"));
     expect(screen.getByText(/0 个对象/)).toBeInTheDocument();
     expect(screen.getByText(/暂无对象/)).toBeInTheDocument();
+    expect(screen.getByTitle("清空画布")).toBeDisabled();
   });
 
   it("finishes polygons, shows anchors and supports dragging free points", () => {
@@ -205,7 +265,14 @@ describe("MathLab3DPanel", () => {
   });
 
   it("adds preset solids and supports undo, redo, clear and row actions", () => {
-    render(<MathLab3DPanel appearance="light" />);
+    render(<PanelActionHarness kind="3d" appearance="light" />);
+    const panel = screen.getByTestId("math-lab-3d-panel");
+    for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
+      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByTitle("撤销")).toBeDisabled();
+    expect(screen.getByTitle("重做")).toBeDisabled();
+    expect(screen.getByTitle("清空画布")).toBeDisabled();
     expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
     expect(screen.getByText(/8 顶点/)).toBeInTheDocument();
@@ -215,7 +282,9 @@ describe("MathLab3DPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "添加四棱锥" }));
     expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已创建立体图形");
 
+    expect(screen.getByTitle("撤销")).toBeEnabled();
     fireEvent.click(screen.getByTitle("撤销"));
+    expect(screen.getByTitle("重做")).toBeEnabled();
     fireEvent.click(screen.getByTitle("重做"));
 
     const rows = screen.getAllByTestId(/^solid-row-/);
@@ -224,8 +293,9 @@ describe("MathLab3DPanel", () => {
     fireEvent.click(within(rows[0]).getByRole("button", { name: /隐藏 / }));
     expect(within(rows[0]).getByRole("button", { name: /显示 / })).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByRole("button", { name: /删除 / }));
-    fireEvent.click(screen.getByRole("button", { name: /清空/ }));
+    fireEvent.click(screen.getByTitle("清空画布"));
     expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
+    expect(screen.getByTitle("清空画布")).toBeDisabled();
   });
 
   it("creates points, edges, faces and measures on the 3D canvas", () => {

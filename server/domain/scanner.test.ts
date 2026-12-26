@@ -74,5 +74,79 @@ describe("scanner device resource list", () => {
     expect(isPublicRpcCall("scanner", "scan")).toBe(false);
     expect(isPublicRpcCall("scanner", "listThirdPartyCards")).toBe(false);
     expect(isPublicRpcCall("scanner", "updateThirdPartyCard")).toBe(false);
+    // 扫描端“选择用户”窗口的教师名单必须登录后才能读取。
+    expect(isPublicRpcCall("scanner", "listSchoolTeachers")).toBe(false);
+  });
+
+  it("lists only active teachers of the caller's own school for the user picker", async () => {
+    const owner = {
+      id: "teacher-1", schoolId: "school-1", name: "张老师", subject: "数学",
+      email: "owner@example.com", phone: "13800000000",
+      affiliations: [{ id: "aff-1", schoolId: "school-1", status: "active", subject: "数学" }],
+    } as unknown as TeacherRecord;
+    const colleague = {
+      id: "teacher-2", schoolId: "school-1", name: "王老师", subject: "语文",
+      email: "colleague@example.com",
+      affiliations: [{ id: "aff-2", schoolId: "school-1", status: "active", subject: "语文" }],
+    } as unknown as TeacherRecord;
+    const outsider = {
+      id: "teacher-3", schoolId: "school-2", name: "外校老师", subject: "英语",
+      affiliations: [{ id: "aff-3", schoolId: "school-2", status: "active", subject: "英语" }],
+    } as unknown as TeacherRecord;
+    const pending = {
+      id: "teacher-4", schoolId: null, name: "待审核老师", subject: "物理",
+      affiliations: [{ id: "aff-4", schoolId: "school-1", status: "pending", subject: "物理" }],
+    } as unknown as TeacherRecord;
+    const disabled = {
+      id: "teacher-5", schoolId: "school-1", name: "已停用老师", subject: "化学",
+      accountDisabled: true,
+      affiliations: [{ id: "aff-5", schoolId: "school-1", status: "active", subject: "化学" }],
+    } as unknown as TeacherRecord;
+    const state: AppState = {
+      teachers: [owner, colleague, outsider, pending, disabled], currentTeacherId: null,
+      schools: [{ id: "school-1" }, { id: "school-2" }],
+    };
+    await runWithState(state, async () => {
+      expect(await scannerService.listSchoolTeachers("school-1", owner)).toEqual([
+        { id: "teacher-2", name: "王老师", subject: "语文" },
+        { id: "teacher-1", name: "张老师", subject: "数学" },
+      ]);
+      // 不暴露邮箱、手机号等账号信息。
+      expect(JSON.stringify(await scannerService.listSchoolTeachers("school-1", owner))).not.toContain("@");
+      await expect(scannerService.listSchoolTeachers("school-2", owner)).rejects.toThrow("无权");
+    });
+  });
+
+  it("adds a third-party card to the selected school teacher and refuses anyone else", async () => {
+    const owner = {
+      id: "teacher-1", schoolId: "school-1",
+      affiliations: [{ id: "aff-1", schoolId: "school-1", status: "active" }],
+    } as unknown as TeacherRecord;
+    const colleague = {
+      id: "teacher-2", schoolId: "school-1",
+      affiliations: [{ id: "aff-2", schoolId: "school-1", status: "active" }],
+    } as unknown as TeacherRecord;
+    const outsider = {
+      id: "teacher-3", schoolId: "school-2",
+      affiliations: [{ id: "aff-3", schoolId: "school-2", status: "active" }],
+    } as unknown as TeacherRecord;
+    const state: AppState = {
+      teachers: [owner, colleague, outsider], currentTeacherId: null,
+      schools: [{ id: "school-1" }, { id: "school-2" }],
+      examPapers: [], thirdPartyCards: [],
+    };
+    await runWithState(state, async () => {
+      const fileId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+      const card = await createThirdPartyCard({ fileId, fileName: "给同事.png" }, owner, "teacher-2");
+      expect(card).toMatchObject({ teacherId: "teacher-2", schoolId: "school-1" });
+      // 卡片归被选择的教师：登录者本人不再看到，同事可以看到。
+      expect(await scannerService.listThirdPartyCards("school-1", owner)).toHaveLength(0);
+      expect(await scannerService.listThirdPartyCards("school-1", colleague)).toHaveLength(1);
+      await expect(createThirdPartyCard({ fileId, fileName: "外校.png" }, owner, "teacher-3")).rejects.toThrow("本校教师");
+      await expect(createThirdPartyCard({ fileId, fileName: "未知.png" }, owner, "missing")).rejects.toThrow("本校教师");
+      // 不指定归属人时保持原有行为：归当前登录的教师本人。
+      const own = await createThirdPartyCard({ fileId, fileName: "自己的.png" }, owner);
+      expect(own.teacherId).toBe("teacher-1");
+    });
   });
 });

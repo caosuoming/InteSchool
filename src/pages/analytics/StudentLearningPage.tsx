@@ -136,10 +136,14 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   const [classAvgMastery, setClassAvgMastery] = useState<KnowledgeMastery[]>([]);
   const [showComparison, setShowComparison] = useState(true);
   const [activeDirectory, setActiveDirectory] = useState<StudentQuestionDirectory | null>(null);
-  // “未做题 + 兄弟班级做过”：默认不选，勾选后按需加载兄弟班级做过的题目。
-  const [excludeSiblingClassDone, setExcludeSiblingClassDone] = useState(false);
-  const [siblingClassDoneQuestionIds, setSiblingClassDoneQuestionIds] = useState<Set<string>>(new Set());
+  // “未做题 + 兄弟班级做过”（#1768）：默认不选；勾选后只保留
+  // “所教班级学生没做过、但同年级其它班级学生做过”的题目。
+  const [showSiblingClassDone, setShowSiblingClassDone] = useState(false);
+  // 兄弟班级做过的题目 ID；null 表示尚未就绪（加载中或加载失败），此时不做限制。
+  const [siblingClassDoneQuestionIds, setSiblingClassDoneQuestionIds] = useState<Set<string> | null>(null);
   const [siblingClassDoneLoading, setSiblingClassDoneLoading] = useState(false);
+  // 兄弟班级做题情况加载失败：不做限制（回退为全部未做题）并在弹窗内明确提示。
+  const [siblingClassDoneFailed, setSiblingClassDoneFailed] = useState(false);
   const loadSiblingRoster = useSiblingClassRoster(schoolId);
   const [collapsedKnowledgePointIds, setCollapsedKnowledgePointIds] = useState<Set<string>>(new Set());
   const placementStorageKey = studentLearningPlacementStorageKey(teacher?.id || "anonymous", schoolId);
@@ -227,13 +231,12 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       masteryView,
       expandedSelectedChapterIds,
       expandedSelectedKnowledgePointIds,
-      excludeSiblingClassDone && siblingClassDoneQuestionIds.size > 0
-        ? siblingClassDoneQuestionIds
-        : undefined,
+      // 勾选“兄弟班级做过”时取白名单（交集）；未勾选或数据未就绪时不做限制。
+      showSiblingClassDone ? siblingClassDoneQuestionIds : null,
     ),
     [
       allQuestions, answerDetails, expandedSelectedChapterIds, expandedSelectedKnowledgePointIds,
-      masteryView, excludeSiblingClassDone, siblingClassDoneQuestionIds,
+      masteryView, showSiblingClassDone, siblingClassDoneQuestionIds,
     ],
   );
 
@@ -356,20 +359,24 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     return () => { cancelled = true; };
   }, [selection, schoolId, studentsByClass, dateRange]);
 
-  // 切换目录或重新打开弹窗时，“兄弟班级做过”回到默认不选。
+  // 切换目录、重新打开弹窗或切换班级/学生时，“兄弟班级做过”回到默认不选。
   useEffect(() => {
-    setExcludeSiblingClassDone(false);
-  }, [activeDirectory?.view, activeDirectory?.id]);
+    setShowSiblingClassDone(false);
+    setSiblingClassDoneFailed(false);
+  }, [activeDirectory?.view, activeDirectory?.id, selection?.type, selection?.classId, selection?.studentId]);
 
-  // 勾选“兄弟班级做过”后，按同校同年级其它班级加载他们做过的题目，用于排除未做题。
+  // 勾选“兄弟班级做过”后，按同校同年级其它班级加载他们做过的题目，作为“未做题”的白名单（#1768）。
   useEffect(() => {
-    if (!excludeSiblingClassDone || trackingStudentIds.length === 0) {
-      setSiblingClassDoneQuestionIds(new Set());
+    if (!showSiblingClassDone || trackingStudentIds.length === 0) {
+      setSiblingClassDoneQuestionIds(null);
       setSiblingClassDoneLoading(false);
+      setSiblingClassDoneFailed(false);
       return;
     }
     let cancelled = false;
     setSiblingClassDoneLoading(true);
+    setSiblingClassDoneFailed(false);
+    setSiblingClassDoneQuestionIds(null);
     void (async () => {
       try {
         const roster = await loadSiblingRoster();
@@ -386,13 +393,17 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
         const answeredIds = await analyticsService.getAnsweredQuestionIds(siblingIds, dateRange);
         if (!cancelled) setSiblingClassDoneQuestionIds(answeredIds);
       } catch {
-        if (!cancelled) setSiblingClassDoneQuestionIds(new Set());
+        // 加载失败时不做限制（null），避免把未做题清空造成误判；同时标记失败以便提示。
+        if (!cancelled) {
+          setSiblingClassDoneQuestionIds(null);
+          setSiblingClassDoneFailed(true);
+        }
       } finally {
         if (!cancelled) setSiblingClassDoneLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [excludeSiblingClassDone, trackingStudentIds, studentsByClass, dateRange, loadSiblingRoster]);
+  }, [showSiblingClassDone, trackingStudentIds, studentsByClass, dateRange, loadSiblingRoster]);
 
   const trackingOpen = activeDirectory !== null;
   useEffect(() => {
@@ -452,7 +463,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
 
   const selectClass = (cls: AnyClass) => {
     setActiveDirectory(null);
-    setExcludeSiblingClassDone(false);
+    setShowSiblingClassDone(false);
     setSelection({
       type: "class",
       classId: cls.id,
@@ -465,7 +476,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
 
   const selectStudent = (cls: AnyClass, student: Student) => {
     setActiveDirectory(null);
-    setExcludeSiblingClassDone(false);
+    setShowSiblingClassDone(false);
     setSelection({
       type: "student",
       classId: cls.id,
@@ -1160,8 +1171,9 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
         unansweredQuestions={unansweredQuestions}
         loadingQuestions={loadingQuestions}
         siblingClassDoneLoading={siblingClassDoneLoading}
-        excludeSiblingClassDone={excludeSiblingClassDone}
-        onSiblingClassDoneChange={setExcludeSiblingClassDone}
+        siblingClassDoneFailed={siblingClassDoneFailed}
+        showSiblingClassDone={showSiblingClassDone}
+        onSiblingClassDoneChange={setShowSiblingClassDone}
         tracking={!loading && activeDirectory && (
           <LearningTrackingPanel
             directory={loading ? null : activeDirectory}

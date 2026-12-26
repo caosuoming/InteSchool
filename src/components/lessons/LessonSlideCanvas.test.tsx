@@ -4,6 +4,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LessonSlideElement } from "@/types";
 import { LessonSlideCanvas } from "./LessonSlideCanvas";
 
+function mockCanvasContext() {
+  const noop = vi.fn();
+  const context: Record<string, unknown> = {
+    setTransform: noop, clearRect: noop, fillRect: noop, strokeRect: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, arc: noop,
+    fill: noop, stroke: noop, setLineDash: noop, fillText: noop,
+    measureText: vi.fn(() => ({ width: 24 })), save: noop, restore: noop,
+  };
+  return new Proxy(context, {
+    get(target, property) {
+      if (property in target) return target[property as string];
+      return noop;
+    },
+    set(target, property, value) {
+      target[property as string] = value;
+      return true;
+    },
+  });
+}
+
 vi.mock("@/components/courseware/GeoGebraEmbed", () => ({
   GeoGebraEmbed: ({ fileUrl, title, backgroundColor }: { fileUrl: string; title: string; backgroundColor?: string }) => (
     <div data-testid="embedded-ggb" data-src={fileUrl} style={{ backgroundColor }}>{title}</div>
@@ -45,6 +65,65 @@ beforeEach(() => {
 });
 
 describe("LessonSlideCanvas", () => {
+  it("embeds interactive mathLab experiment elements with a collapsed toolbar", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(mockCanvasContext() as never);
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "2d",
+      geometry2d: {
+        objects: [
+          { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+          { id: "p2", type: "point", label: "B", kind: "free", x: 3, y: 0, parents: [], visible: true },
+        ],
+      },
+      geometry3d: { objects: [] },
+    });
+    const mathLab: LessonSlideElement = {
+      id: "lab-1", kind: "mathLab", content, title: "中位线实验",
+      x: 12, y: 10, width: 60, height: 60,
+    };
+    render(
+      <LessonSlideCanvas elements={[mathLab]} editable selectedElementId="lab-1" onSelectElement={vi.fn()} onElementsChange={vi.fn()}>
+        <div>课堂内容</div>
+      </LessonSlideCanvas>,
+    );
+
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-toolbar-state", "collapsed");
+    // 嵌入内容里不再有左下角注释与内嵌工具栏
+    expect(screen.queryByTestId("math-lab-embed-toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/拖动自由点可实时更新依赖对象/)).not.toBeInTheDocument();
+    expect(screen.queryByText("中位线实验")).not.toBeInTheDocument();
+    // 编辑模式仍可选中元素并调整大小
+    expect(screen.getByTitle("拖动调整大小")).toBeInTheDocument();
+  });
+
+  it("keeps mathLab elements operable during presentation", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(mockCanvasContext() as never);
+    const content = JSON.stringify({
+      version: 1,
+      kind: "mathLab",
+      tab: "3d",
+      geometry2d: { objects: [] },
+      geometry3d: {
+        objects: [
+          { id: "a", type: "point3d", label: "A", kind: "free", x: 0, y: 0, z: 0, parents: [], visible: true },
+        ],
+      },
+    });
+    render(
+      <LessonSlideCanvas
+        elements={[{ id: "lab-3d", kind: "mathLab", content, title: "立体实验", x: 10, y: 10, width: 60, height: 60 }]}
+      >
+        <div>课堂内容</div>
+      </LessonSlideCanvas>,
+    );
+
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
+    // 课堂放映时同样可以直接操作画布
+    expect(screen.getByTestId("geo-canvas-3d")).toBeInTheDocument();
+  });
+
   it("embeds GeoGebra elements with the current slide background", () => {
     render(
       <LessonSlideCanvas

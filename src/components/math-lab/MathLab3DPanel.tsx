@@ -1,26 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import {
   Box,
   CircleDot,
   Compass,
   Cuboid,
   Dot,
-  Eraser,
   Eye,
   EyeOff,
-  Maximize2,
-  Minimize2,
   Minus,
   MousePointer2,
   Orbit,
   Plus,
-  Redo2,
   Ruler,
-  Save,
   Square,
   Triangle,
   Trash2,
-  Undo2,
   Waypoints,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -45,6 +47,10 @@ import {
 } from "@/lib/geometry3d";
 import type { GeoStyleKind, GeoStylePatch } from "@/lib/geometry-style";
 import type { MathLabFullscreenBinding } from "@/hooks/useMathLabFullscreen";
+import type {
+  MathLabPanelHandle,
+  MathLabPanelHistoryState,
+} from "./MathLabPanelHandle";
 import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
 import {
   TOOL3D_HINTS,
@@ -120,13 +126,14 @@ function solidStyleKind(object: SolidObject): GeoStyleKind {
   return "measure3d";
 }
 
-interface MathLab3DPanelProps {
+export interface MathLab3DPanelProps {
   appearance: AppearanceMode;
   initialDocument?: SolidDocument;
   fullscreen?: MathLabFullscreenBinding;
   onDocumentChange?: (document: SolidDocument) => void;
-  onSaveToLibrary?: () => void;
-  savingToLibrary?: boolean;
+  /** 把撤销 / 重做 / 清空操作与可用状态上报给页面级工具条。 */
+  onHistoryStateChange?: (state: MathLabPanelHistoryState) => void;
+  actionRef?: Ref<MathLabPanelHandle>;
 }
 
 export function MathLab3DPanel({
@@ -134,8 +141,8 @@ export function MathLab3DPanel({
   initialDocument,
   fullscreen,
   onDocumentChange,
-  onSaveToLibrary,
-  savingToLibrary = false,
+  onHistoryStateChange,
+  actionRef,
 }: MathLab3DPanelProps) {
   const palette = useMemo(() => mathLabPalette(appearance), [appearance]);
   const [history, setHistory] = useState<HistoryState<SolidDocument>>(
@@ -301,6 +308,20 @@ export function MathLab3DPanel({
     setSelectedId(objectId);
   }, []);
 
+  useImperativeHandle(actionRef, () => ({
+    undo: handleUndo,
+    redo: handleRedo,
+    clear: handleClear,
+  }), [handleClear, handleRedo, handleUndo]);
+
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+  const canClear = document.objects.length > 0;
+
+  useEffect(() => {
+    onHistoryStateChange?.({ canUndo, canRedo, canClear });
+  }, [canClear, canRedo, canUndo, onHistoryStateChange]);
+
   const selectedObject = selectedId
     ? document.objects.find((object) => object.id === selectedId) || null
     : null;
@@ -361,49 +382,14 @@ export function MathLab3DPanel({
               );
             })}
           </div>
-          <div className="ml-auto flex items-center gap-1">
-            {(canFinishFace || (tool === "volume" && pendingIds.length >= 4)) && (
+          {(canFinishFace || (tool === "volume" && pendingIds.length >= 4)) && (
+            <div className="ml-auto flex items-center gap-1">
               <Button variant="gold" size="sm" onClick={() => handleFaceComplete(pendingIds)}>
                 <Waypoints className="h-3.5 w-3.5" />
                 {tool === "volume" ? "计算体积" : "完成面"}
               </Button>
-            )}
-            {onSaveToLibrary && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onSaveToLibrary}
-                disabled={savingToLibrary}
-                title="保存到素材库"
-              >
-                <Save className="h-3.5 w-3.5" />保存到素材库
-              </Button>
-            )}
-            {fullscreen && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={fullscreen.onToggle}
-                aria-pressed={fullscreen.active}
-                aria-label={fullscreen.label}
-                title={fullscreen.label}
-              >
-                {fullscreen.active
-                  ? <Minimize2 className="h-3.5 w-3.5" />
-                  : <Maximize2 className="h-3.5 w-3.5" />}
-                {fullscreen.label}
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" onClick={handleUndo} disabled={history.past.length === 0} title="撤销">
-              <Undo2 className="h-3.5 w-3.5" />撤销
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleRedo} disabled={history.future.length === 0} title="重做">
-              <Redo2 className="h-3.5 w-3.5" />重做
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleClear} disabled={document.objects.length === 0} title="清空画布">
-              <Eraser className="h-3.5 w-3.5" />清空
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-500">
           <span className="rounded bg-gold-50 px-2 py-0.5 font-medium text-gold-700">

@@ -1,4 +1,5 @@
 import type {
+  AnswerSheetSnapshot,
   ExtractedDocumentBlock,
   Lecture,
   LectureColumnTemplate,
@@ -18,9 +19,29 @@ import { schoolBackupService } from "./schoolBackup.js";
 import { classService } from "./class.js";
 import { answerSheetInvalidationPatch, hasDocumentAnswerRecords, withUsagePublishedAnswerSheet, sanitizeLecturePatch } from "./document-resource-lock.js";
 import { assertResourceCapacity } from "./quota.js";
+import {
+  assertAnswerSheetEditable,
+  captureAnswerSheetSnapshot,
+  isAnswerSheetFrozen,
+  isCurrentAnswerSheetRevision,
+  listAnswerSheetSnapshots,
+  markAnswerSheetSnapshotRevoked,
+  resolveAnswerSheetSnapshot,
+  rotateAnswerSheetRevisionId,
+} from "./answer-sheet-snapshot.js";
 import { moveLectureToExamPaper } from "./document-library-move.js";
 import { lectureKnowledgePointIds } from "./document-knowledge.js";
 import { withLectureAnnotationSummary } from "./document-annotation-summary.js";
+import {
+  activeRecords,
+  assertResourceOwner,
+  detachResourceReferences,
+  findTrashedRecord,
+  moveToRecycleBin,
+  removeRecord,
+  restoreFromRecycleBin,
+  trashedRecords,
+} from "./resource-recycle-bin.js";
 
 function collectQuestionIds(sections: LectureSection[]): string[] {
   const ids: string[] = [];
@@ -144,7 +165,7 @@ export const lectureService = {
     if (!Number.isFinite(start)) throw new Error("无效的统计时间");
     const currentSubject = selectedSubject(teacher);
     const state = { teachers: [teacher] } as import("../types.js").AppState;
-    const lectures = db.read("lectures")
+    const lectures = activeRecords<Lecture>("lectures")
       .filter((lecture) => lecture.teacherId === teacher.id
         && (!currentSubject || resourceSubject(state, lecture as unknown as Record<string, unknown>) === currentSubject))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
@@ -160,8 +181,7 @@ export const lectureService = {
 
   async listLectures(filter: LectureFilter = {}): Promise<Lecture[]> {
     await delay(300);
-    return withLectureAnnotationSummary(db
-      .read("lectures")
+    return withLectureAnnotationSummary(activeRecords<Lecture>("lectures")
       .filter((l) => matchFilter(l, filter))
       .map(withDerivedKnowledgePoints)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
@@ -169,18 +189,18 @@ export const lectureService = {
 
   async getLecture(id: string): Promise<Lecture | null> {
     await delay(200);
-    const lecture = db.read("lectures").find((l) => l.id === id);
+    const lecture = activeRecords<Lecture>("lectures").find((l) => l.id === id);
     return lecture ? withDerivedKnowledgePoints(lecture) : null;
   },
 
   async listPublishedAnswerSheets(): Promise<Lecture[]> {
-    return db.read("lectures")
+    return activeRecords<Lecture>("lectures")
       .map(withDerivedKnowledgePoints)
       .filter((item) => Boolean(item.hasAnswerSheet && item.answerSheetPublishedAt));
   },
 
   async getPublishedAnswerSheet(id: string): Promise<Lecture | null> {
-    const item = db.read("lectures").find((entry) => entry.id === id);
+    const item = activeRecords<Lecture>("lectures").find((entry) => entry.id === id);
     const result = item ? withDerivedKnowledgePoints(item) : null;
     return result?.hasAnswerSheet && result.answerSheetPublishedAt ? result : null;
   },
@@ -225,6 +245,9 @@ export const lectureService = {
       if (lecture.answerSheetPublishedAt && settings && JSON.stringify(settings) !== JSON.stringify(lecture.answerSheetSettings)) {
         throw new Error("答题卡已发布，请先撤回发布再编辑");
       }
+      if (isAnswerSheetFrozen(lecture) && settings && JSON.stringify(settings) !== JSON.stringify(lecture.answerSheetSettings)) {
+        throw new Error("答题卡已下载或已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描");
+      }
       updated = {
         ...lecture,
         hasAnswerSheet: true,
@@ -235,6 +258,98 @@ export const lectureService = {
       return updated;
     }));
     return updated ? withDerivedKnowledgePoints(updated) : null;
+  },
+
+  /** 下载/打印即固化：此后该版本的版面不得调整，扫描按此快照识别。 */
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"]): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      if (!item.hasAnswerSheet) throw new Error("请先制作答题卡");
+      if (isAnswerSheetFrozen(item) && settings && JSON.stringify(settings) !== JSON.stringify(item.answerSheetSettings)) {
+        throw new Error("答题卡已下载或已扫描，不能调整答题卡版面；请先撤销下载或撤销扫描");
+      }
+      updated = {
+        ...item,
+        ...(settings ? { answerSheetSettings: settings } : {}),
+        answerSheetExportedAt: item.answerSheetExportedAt || new Date().toISOString(),
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    captureAnswerSheetSnapshot(updated, "lecture", "download");
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /**
+   * 撤销下载/打印：解除版面锁定，但保留已打印答题卡的快照。
+   * 当前版本已固化时轮换版本号，避免再次编辑后旧二维码被误认成新版面。
+   */
+  async revokeAnswerSheetDownload(id: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    let previousRevisionId: string | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      previousRevisionId = item.answerSheetRevisionId;
+      updated = {
+        ...item,
+        answerSheetExportedAt: undefined,
+        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /** 撤销扫描状态：不再因扫描锁定版面，历史扫描件仍按原快照识别。 */
+  async revokeAnswerSheetScan(id: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    let previousRevisionId: string | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      previousRevisionId = item.answerSheetRevisionId;
+      updated = {
+        ...item,
+        answerSheetScannedAt: undefined,
+        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+      };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  /**
+   * 首次扫描即固化：只有扫描的版本就是文档当前版本时才固化并锁定当前版面；历史
+   * 版本的扫描件复用它自己的快照，不影响当前版面的可编辑性。
+   */
+  async markAnswerSheetScanned(id: string, scannedRevisionId?: string): Promise<Lecture> {
+    let updated: Lecture | undefined;
+    db.update("lectures", (list) => list.map((item) => {
+      if (item.id !== id) return item;
+      if (!isCurrentAnswerSheetRevision(item, scannedRevisionId)) {
+        updated = item;
+        return updated;
+      }
+      updated = { ...item, answerSheetScannedAt: item.answerSheetScannedAt || new Date().toISOString() };
+      return updated;
+    }));
+    if (!updated) throw new Error("讲义不存在");
+    if (isCurrentAnswerSheetRevision(updated, scannedRevisionId)) {
+      captureAnswerSheetSnapshot(updated, "lecture", "scan");
+    }
+    return withDerivedKnowledgePoints(updated);
+  },
+
+  async listAnswerSheetSnapshots(id: string): Promise<AnswerSheetSnapshot[]> {
+    return listAnswerSheetSnapshots(id);
+  },
+
+  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
+    return resolveAnswerSheetSnapshot(id, revisionId);
   },
 
   async listColumnTemplates(
@@ -347,6 +462,8 @@ export const lectureService = {
       list.map((l) => {
         if (l.id === id) {
           const safePatch = sanitizeLecturePatch(l, patch);
+          // 已下载/已扫描的答题卡不得调整版面；撤销后才允许继续调整。
+          assertAnswerSheetEditable(l, safePatch, "lecture");
           delete safePatch.knowledgePointIds;
           updated = {
             ...l,
@@ -364,12 +481,43 @@ export const lectureService = {
     return withDerivedKnowledgePoints(updated);
   },
 
+  /** 软删除：讲义进入回收站，保留内容与归属，可撤销删除。 */
   async deleteLecture(id: string): Promise<void> {
     await delay(200);
-    if (db.read("lectures").some((item) => item.id === id && item.answerSheetPublishedAt)) {
+    const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === id);
+    if (!lecture) throw new Error("讲义不存在或已在回收站中");
+    if (lecture.answerSheetPublishedAt) {
       throw new Error("答题卡已发布，请先撤回发布再删除讲义");
     }
-    db.update("lectures", (list) => list.filter((l) => l.id !== id));
+    moveToRecycleBin<Lecture>("lectures", id, new Date().toISOString());
+  },
+
+  /** 回收站列表：仅包含已进入回收站的讲义。 */
+  async listLectureRecycleBin(teacher: TeacherRecord): Promise<Lecture[]> {
+    await delay(80);
+    return trashedRecords<Lecture>("lectures")
+      .filter((lecture) => lecture.teacherId === teacher.id)
+      .map(withDerivedKnowledgePoints);
+  },
+
+  /** 撤销删除：讲义回到原来的分类、专辑与目录位置。 */
+  async restoreLecture(id: string, teacher: TeacherRecord): Promise<Lecture> {
+    await delay(120);
+    const trashed = findTrashedRecord<Lecture>("lectures", id);
+    if (!trashed) throw new Error("回收站中不存在该讲义");
+    assertResourceOwner(trashed, teacher, "无权撤销删除其他教师的讲义");
+    const restored = restoreFromRecycleBin<Lecture>("lectures", id, new Date().toISOString());
+    return withDerivedKnowledgePoints(restored);
+  },
+
+  /** 彻底删除：物理移除讲义并清理关联引用，不可恢复。 */
+  async purgeLecture(id: string, teacher: TeacherRecord): Promise<void> {
+    await delay(200);
+    const trashed = findTrashedRecord<Lecture>("lectures", id);
+    if (!trashed) throw new Error("回收站中不存在该讲义");
+    assertResourceOwner(trashed, teacher, "无权彻底删除其他教师的讲义");
+    detachResourceReferences("lecture", id, new Date().toISOString());
+    removeRecord("lectures", id);
   },
 
   /**
@@ -381,7 +529,7 @@ export const lectureService = {
   ): Promise<Lecture> {
     await delay(400);
     maybeThrowError();
-    const source = db.read("lectures").find((l) => l.id === sourceId);
+    const source = activeRecords<Lecture>("lectures").find((l) => l.id === sourceId);
     if (!source) throw new Error("原讲义不存在");
     assertResourceCapacity(source.teacherId, "lecture");
     const now = new Date().toISOString();
@@ -435,7 +583,7 @@ export const lectureService = {
     position?: number,
   ): Promise<void> {
     await delay(200);
-    const lecture = db.read("lectures").find((l) => l.id === lectureId);
+    const lecture = activeRecords<Lecture>("lectures").find((l) => l.id === lectureId);
     if (!lecture) throw new Error("讲义不存在");
     if (lecture.answerSheetPublishedAt) throw new Error("答题卡已发布，请先撤回发布再编辑讲义");
     const question = db.read("questions").find((q) => q.id === questionId);
@@ -467,7 +615,7 @@ export const lectureService = {
   ): Promise<LectureSection> {
     await delay(250);
     const newSection: LectureSection = { ...section, id: genId("sec") };
-    const lecture = db.read("lectures").find((l) => l.id === lectureId);
+    const lecture = activeRecords<Lecture>("lectures").find((l) => l.id === lectureId);
     if (!lecture) throw new Error("讲义不存在");
     await this.updateLecture(lectureId, {
       sections: [...lecture.sections, newSection],
@@ -477,7 +625,7 @@ export const lectureService = {
 
   async removeSection(lectureId: string, sectionId: string): Promise<void> {
     await delay(200);
-    const lecture = db.read("lectures").find((l) => l.id === lectureId);
+    const lecture = activeRecords<Lecture>("lectures").find((l) => l.id === lectureId);
     if (!lecture) throw new Error("讲义不存在");
     await this.updateLecture(lectureId, {
       sections: lecture.sections.filter((s) => s.id !== sectionId),
@@ -486,7 +634,7 @@ export const lectureService = {
 
   async reorderSections(lectureId: string, sectionIds: string[]): Promise<void> {
     await delay(200);
-    const lecture = db.read("lectures").find((l) => l.id === lectureId);
+    const lecture = activeRecords<Lecture>("lectures").find((l) => l.id === lectureId);
     if (!lecture) throw new Error("讲义不存在");
     const sectionMap = new Map(lecture.sections.map((s) => [s.id, s]));
     const newSections = sectionIds
@@ -497,7 +645,7 @@ export const lectureService = {
 
   async publish(lectureId: string): Promise<void> {
     await delay(300);
-    const lecture = db.read("lectures").find((item) => item.id === lectureId) as Lecture | undefined;
+    const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === lectureId);
     if (!lecture) throw new Error("讲义不存在");
     await this.updateLecture(lectureId, { status: "published" });
 
@@ -552,7 +700,7 @@ export const lectureService = {
   ): Promise<Lecture> {
     await delay(400);
     maybeThrowError();
-    const source = db.read("lectures").find((l) => l.id === sourceId);
+    const source = activeRecords<Lecture>("lectures").find((l) => l.id === sourceId);
     if (!source) throw new Error("源讲义不存在");
     if (source.answerSheetPublishedAt) throw new Error("答题卡已发布，请先撤回发布再拆解讲义");
     assertResourceCapacity(source.teacherId, "lecture");
@@ -655,7 +803,7 @@ export const lectureService = {
    */
   async getExtractCopy(sourceId: string): Promise<Lecture | null> {
     await delay(200);
-    const copy = db.read("lectures").find(
+    const copy = activeRecords<Lecture>("lectures").find(
       (l) => l.sourceResourceId === sourceId && l.isExtractCopy,
     );
     return copy ? withDerivedKnowledgePoints(copy) : null;

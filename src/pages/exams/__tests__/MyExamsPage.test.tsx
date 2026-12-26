@@ -342,6 +342,51 @@ describe("MyExamsPage", () => {
     expect(gradeService.saveCohortSettings).not.toHaveBeenCalled();
   });
 
+  it("places the uploaded-exams hint below the source select row and keeps recycle controls with it", async () => {
+    const settings = buildDefaultGradeSettings(["数学"], []);
+    const exam: GradeExam = {
+      id: "exam-1770", schoolId: "school-1", teacherId: "teacher-1",
+      cohortKey: "grad-2026", cohortLabel: "2026届高三", name: "期中",
+      sourceFileName: "scores.xlsx", sourceSheetName: "成绩",
+      subjects: ["数学"], records: [], settings,
+      createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z",
+    };
+    vi.mocked(gradeService.listExams).mockResolvedValue([exam]);
+
+    render(<MemoryRouter initialEntries={["/my-exams/grades"]}><MyExamsPage section="grades" /></MemoryRouter>);
+
+    const source = await screen.findByRole("combobox", { name: "统计数据来源" });
+    const scope = screen.getByRole("combobox", { name: "配置编辑范围" });
+    const hint = screen.getByTestId("grade-source-hint");
+    expect(hint).toHaveTextContent("已上传 1 次考试；未单独保存时沿用同届配置，保存后可独立调整本次统计。");
+
+    const controlsGrid = source.closest(".grid");
+    expect(controlsGrid).not.toBeNull();
+    expect(controlsGrid).toContainElement(scope);
+    expect(controlsGrid).not.toContainElement(hint);
+    expect(source.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scope.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(hint.parentElement as HTMLElement).getByRole("button", { name: /移入回收站/ })).toBeInTheDocument();
+  });
+
+  it("keeps the read-only badge on the hint row below the source selects", async () => {
+    const settings = buildDefaultGradeSettings(["数学"], []);
+    const exam: GradeExam = {
+      id: "exam-1770-readonly", schoolId: "school-1", teacherId: "teacher-2",
+      cohortKey: "grad-2026", cohortLabel: "2026届高三", name: "期中",
+      sourceFileName: "scores.xlsx", sourceSheetName: "成绩",
+      subjects: ["数学"], records: [], settings,
+      createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z",
+    };
+    vi.mocked(gradeService.listExams).mockResolvedValue([exam]);
+
+    render(<MemoryRouter initialEntries={["/my-exams/grades"]}><MyExamsPage section="grades" /></MemoryRouter>);
+
+    const hint = await screen.findByTestId("grade-source-hint");
+    expect(within(hint.parentElement as HTMLElement).getByText("只读")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /移入回收站/ })).not.toBeInTheDocument();
+  });
+
   it("saves this exam independently and switches to its saved configuration", async () => {
     const user = userEvent.setup();
     const settings = buildDefaultGradeSettings(["数学"], []);

@@ -6,7 +6,9 @@ import { Modal } from "@/components/ui/Modal";
 import {
   fileNameDifferenceParts,
   fileSizeSimilarity,
+  passesDuplicateThresholds,
   sortFileDuplicateMatches,
+  VISIBLE_DUPLICATE_MATCH_COUNT,
   type FileNameDuplicateMatch,
 } from "@/lib/file-name-duplicate";
 
@@ -25,7 +27,7 @@ interface FileDuplicateReviewModalProps {
   onConfirm: (decisions: Record<string, UploadDuplicateDecision>) => void;
 }
 
-const COLLAPSED_MATCH_COUNT = 2;
+const COLLAPSED_MATCH_COUNT = VISIBLE_DUPLICATE_MATCH_COUNT;
 
 function formatFileSize(bytes?: number): string {
   if (bytes === undefined) return "未知";
@@ -42,10 +44,6 @@ function previewLocalFile(file: File) {
 
 function candidateFileName(match: FileNameDuplicateMatch): string {
   return match.candidate.fileName || match.candidate.title;
-}
-
-function sortedMatches(conflict: UploadFileDuplicateConflict): FileNameDuplicateMatch[] {
-  return sortFileDuplicateMatches(conflict.matches);
 }
 
 function Highlight({ children }: { children: ReactNode }) {
@@ -86,19 +84,23 @@ function DifferingFileSize({ bytes, peerBytes }: { bytes?: number; peerBytes?: n
 function similarityLabel(
   nameSimilarity: number,
   sizeSimilarity: number | undefined,
-  similarity: number,
 ): { text: string; variant: "red" | "gold" } {
-  const percent = Math.round(similarity * 100);
+  // 展示口径与判定口径一致：文件名相似度为主，大小接近度为辅。
+  const namePercent = Math.round(nameSimilarity * 100);
+  const sizePercent = sizeSimilarity === undefined ? null : Math.round(sizeSimilarity * 100);
   if (nameSimilarity === 1 && sizeSimilarity === 1) {
     return { text: "同名同大小", variant: "red" };
   }
-  if (nameSimilarity === 1 && sizeSimilarity === undefined) {
+  if (nameSimilarity === 1 && sizePercent === null) {
     return { text: "同名", variant: "red" };
   }
   if (nameSimilarity === 1) {
-    return { text: `同名 · ${percent}%`, variant: "gold" };
+    return { text: `同名 · 大小接近 ${sizePercent}%`, variant: "gold" };
   }
-  return { text: `相似 ${percent}%`, variant: "gold" };
+  return {
+    text: sizePercent === null ? `文件名相似 ${namePercent}%` : `文件名相似 ${namePercent}% · 大小接近 ${sizePercent}%`,
+    variant: "gold",
+  };
 }
 
 export function FileDuplicateReviewModal({
@@ -115,7 +117,7 @@ export function FileDuplicateReviewModal({
       open
       onClose={onClose}
       title="发现同名或相似文件"
-      description="请比较本次文件与资源库中的相似文件内容，再决定放弃该文件或继续上传。"
+      description="仅列出文件名相似 80% 以上且文件大小接近 90% 以上的文件，默认展示相似度最高的两个。请比较内容后再决定放弃该文件或继续上传。"
       size="xl"
       footer={(
         <div className="flex w-full items-center justify-between gap-3">
@@ -138,7 +140,9 @@ export function FileDuplicateReviewModal({
     >
       <div className="space-y-5">
         {conflicts.map((conflict, index) => {
-          const matches = sortedMatches(conflict);
+          // 只保留满足“文件名相似 80% 以上 且 大小接近 90% 以上”的候选，
+          // 前端与服务端共用同一判定，避免两边列出不一致。
+          const matches = sortFileDuplicateMatches(conflict.matches.filter((match) => passesDuplicateThresholds(match)));
           const expanded = Boolean(expandedConflicts[conflict.id]);
           const visibleMatches = expanded ? matches : matches.slice(0, COLLAPSED_MATCH_COUNT);
           const topMatch = matches[0];
@@ -213,8 +217,8 @@ export function FileDuplicateReviewModal({
                   <div className="mb-3 text-sm font-semibold text-ink-800">资源库中的相似文件</div>
                   <div className="space-y-3">
                     {visibleMatches.map((match) => {
-                      const { candidate, similarity, nameSimilarity, sizeSimilarity } = match;
-                      const badge = similarityLabel(nameSimilarity, sizeSimilarity, similarity);
+                      const { candidate, nameSimilarity, sizeSimilarity } = match;
+                      const badge = similarityLabel(nameSimilarity, sizeSimilarity);
                       return (
                         <div key={candidate.id} className="rounded-lg border border-ink-100 bg-mist/20 p-3">
                           <div className="flex flex-wrap items-start justify-between gap-2">

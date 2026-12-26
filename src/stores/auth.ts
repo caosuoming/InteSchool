@@ -9,6 +9,8 @@ interface AuthState {
   error: string | null;
   init: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<boolean>;
+  /** 扫描端“本校任一老师登录认证”：成功返回已切换到该校的教师，失败抛错以便页面展示原因。 */
+  scannerLogin: (schoolId: string, identifier: string, password: string) => Promise<Teacher>;
   register: (input: Parameters<typeof authService.register>[0]) => Promise<"active" | "pending" | false>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -52,6 +54,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ error: error instanceof Error ? error.message : "登录失败", loading: false });
       return false;
     }
+  },
+
+  scannerLogin: async (schoolId, identifier, password) => {
+    const teacher = await authService.scannerLogin(schoolId, identifier, password);
+    clearResourceCache();
+    set({ teacher, error: null, loading: false });
+    return teacher;
   },
 
   register: async (input) => {

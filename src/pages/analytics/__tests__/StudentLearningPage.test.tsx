@@ -358,7 +358,7 @@ describe("StudentLearningPage", () => {
     expect(screen.getAllByText(/历史记录题/)).toHaveLength(2);
   });
 
-  it("excludes sibling-class answered questions from the unanswered tab only after opting in", async () => {
+  it("keeps only questions the taught class has not done but sibling classes have done after opting in (#1768)", async () => {
     const siblingClass: SchoolClass = {
       id: "class-2",
       type: "school",
@@ -420,23 +420,63 @@ describe("StudentLearningPage", () => {
 
     const checkbox = await screen.findByRole("checkbox", { name: "兄弟班级做过" });
     expect(checkbox).not.toBeChecked();
+    // 未勾选：列出所教班级没做过的全部题目（兄弟班已做 + 大家都未做）。
     expect(screen.getByRole("tab", { name: /未做题（2）/ })).toBeInTheDocument();
     expect(screen.getByText("兄弟班已做题")).toBeInTheDocument();
+    expect(screen.getByText("大家都未做题")).toBeInTheDocument();
     expect(analyticsService.getAnsweredQuestionIds).not.toHaveBeenCalled();
 
     fireEvent.click(checkbox);
 
+    // 勾选：只保留“本班没做过 ∧ 兄弟班级做过”的题目，即白名单（交集）。
     await waitFor(() => {
       expect(analyticsService.getAnsweredQuestionIds).toHaveBeenCalledWith(["student-2"], undefined);
       expect(screen.getByRole("tab", { name: /未做题（1）/ })).toBeInTheDocument();
     });
-    expect(screen.queryByText("兄弟班已做题")).not.toBeInTheDocument();
-    expect(screen.getByText("大家都未做题")).toBeInTheDocument();
+    expect(screen.getByText("兄弟班已做题")).toBeInTheDocument();
+    expect(screen.queryByText("大家都未做题")).not.toBeInTheDocument();
 
+    // 取消勾选：回到全部未做题。
     fireEvent.click(screen.getByRole("checkbox", { name: "兄弟班级做过" }));
     await waitFor(() => {
       expect(screen.getByRole("tab", { name: /未做题（2）/ })).toBeInTheDocument();
     });
     expect(screen.getByText("兄弟班已做题")).toBeInTheDocument();
+    expect(screen.getByText("大家都未做题")).toBeInTheDocument();
+  });
+
+  it("resets the sibling-class filter and reports a failure when the sibling roster cannot be loaded", async () => {
+    vi.mocked(classService.listSchoolClasses).mockRejectedValue(new Error("boom"));
+    const ownDoneQuestion = makeQuestion("q-own-done", "本班已做题", ["chapter-1"], ["point-1"]);
+    const freshQuestion = makeQuestion("q-fresh", "大家都未做题", ["chapter-1"], ["point-1"]);
+    vi.mocked(questionService.listQuestions).mockResolvedValue([ownDoneQuestion, freshQuestion]);
+    vi.mocked(analyticsService.getStudentAnswerDetails).mockResolvedValue([
+      {
+        question: ownDoneQuestion,
+        record: {
+          id: "record-own", studentId: "student-1", questionId: ownDoneQuestion.id,
+          lectureId: "lecture-1", isCorrect: true, score: "correct",
+          answeredAt: "2026-08-20T00:00:00.000Z",
+        },
+      },
+    ]);
+    vi.mocked(classService.listStudentsByClass).mockResolvedValue([
+      { id: "student-1", name: "甲", studentNo: "1", classId: "class-1", schoolId: "school-1", grade: "高一", status: "active" },
+    ]);
+
+    render(<StudentLearningPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看章节课目录 苏教必修第一册" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /未做题/ }));
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "兄弟班级做过" }));
+
+    // 加载失败：不做限制（回退为全部未做题）并明确提示，而不是误报“没有符合条件的题目”。
+    await waitFor(() => {
+      expect(screen.getByText("兄弟班级做题情况加载失败，已显示全部未做题")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("tab", { name: /未做题（1）/ })).toBeInTheDocument();
+    expect(screen.getByText("大家都未做题")).toBeInTheDocument();
+    expect(analyticsService.getAnsweredQuestionIds).not.toHaveBeenCalled();
   });
 });

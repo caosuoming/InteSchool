@@ -58,8 +58,8 @@ describe("classroomHomeworkAnswers", () => {
       expect(answers.map((item) => item.id)).toEqual(["scanned:2026-10-13", "recorded:2026-10-12"]);
       expect(answers[0]).toMatchObject({ subject: "语文", assignedDate: "2026-10-13" });
       expect(answers[1].questions).toEqual([
-        { id: "q1", number: 1, answer: "A" },
-        { id: "q2", number: 2, answer: "" },
+        { id: "q1", number: 1, answer: "A", analysis: "", type: "single", isChoice: true },
+        { id: "q2", number: 2, answer: "", analysis: "", type: "fill", isChoice: false },
       ]);
       expect(classroomHomeworkAnswers("school-1", "missing")).toEqual([]);
       expect(classroomHomeworkAnswers("school-2", "class-1")).toEqual([]);
@@ -223,6 +223,105 @@ describe("classroomHomeworkAnswers", () => {
     s.examPapers = [paper("exam", { managementCategory: "exam" }), paper("copy", { isExtractCopy: true })];
     await runWithState(s, async () => {
       expect(classroomHomeworkAnswers("school-1", "class-1")).toEqual([]);
+    });
+  });
+
+  it("releases answers for a paper that already has usage records", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.students = [{ id: "student-1", schoolId: "school-1", classId: "class-1" }];
+    s.answerRecords = [{
+      id: "ar-1", studentId: "student-1", questionId: "q1", lectureId: "not-eligible",
+      isCorrect: true, score: "correct", source: "import", answeredAt: "2026-10-14T10:00:00Z",
+    }];
+    await runWithState(s, async () => {
+      const answers = classroomHomeworkAnswers("school-1", "class-1");
+      expect(answers.map((item) => item.id)).toEqual(["not-eligible:2026-10-14"]);
+      expect(answers[0].questions[0]).toEqual({
+        id: "q1", number: 1, answer: "A", analysis: "", type: "single", isChoice: true,
+      });
+    });
+  });
+
+  it("releases answers for an unlinked paper without an assigned date once it has usage records", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.examPapers = [paper("used", { assignedDate: undefined })];
+    s.students = [{ id: "student-1", schoolId: "school-1", classId: "class-1" }];
+    s.answerRecords = [{
+      id: "ar-1", studentId: "student-1", questionId: "q1", lectureId: "used",
+      isCorrect: false, score: "wrong", source: "manual", answeredAt: "2026-10-20T08:00:00Z",
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1").map((item) => item.id))
+        .toEqual(["used:2026-10-20"]);
+    });
+  });
+
+  it("releases a linked paper's answers from usage records within the assignment window", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.examPapers = [paper("linked", { assignedDate: undefined })];
+    s.students = [{ id: "student-1", schoolId: "school-1", classId: "class-1" }];
+    s.classroomHomeworks = [{
+      id: "hw-1", teacherId: "teacher-1", teacherName: "老师", schoolId: "school-1",
+      subject: "数学", content: "作业", classIds: ["class-1"], examPaperIds: ["linked"],
+      assignedDate: DATE, assignedEndDate: "2026-10-13", publishAt: "2026-10-01T00:00:00Z",
+      createdAt: DATE, updatedAt: DATE,
+    }];
+    s.answerRecords = [{
+      id: "ar-1", studentId: "student-1", questionId: "q1", lectureId: "linked",
+      isCorrect: true, score: "correct", source: "import", answeredAt: "2026-10-13T10:00:00Z",
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1").map((item) => item.id)).toEqual([`linked:${DATE}`]);
+    });
+    s.answerRecords = [{
+      id: "ar-2", studentId: "student-1", questionId: "q1", lectureId: "linked",
+      isCorrect: true, score: "correct", source: "import", answeredAt: "2026-09-01T10:00:00Z",
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1")).toEqual([]);
+    });
+  });
+
+  it("keeps unpublished linked assignments locked even with usage records", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.examPapers = [paper("linked", { assignedDate: undefined })];
+    s.students = [{ id: "student-1", schoolId: "school-1", classId: "class-1" }];
+    s.classroomHomeworks = [{
+      id: "hw-1", teacherId: "teacher-1", teacherName: "老师", schoolId: "school-1",
+      subject: "数学", content: "作业", classIds: ["class-1"], examPaperIds: ["linked"],
+      assignedDate: DATE, publishAt: "2099-01-01T00:00:00Z", createdAt: DATE, updatedAt: DATE,
+    }];
+    s.answerRecords = [{
+      id: "ar-1", studentId: "student-1", questionId: "q1", lectureId: "linked",
+      isCorrect: true, score: "correct", source: "import", answeredAt: `${DATE}T10:00:00Z`,
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1")).toEqual([]);
+    });
+  });
+
+  it("never unlocks answers with another class's usage records", async () => {
+    const s = state();
+    s.homeworkClassOverviewRecords = [];
+    s.scannerPages = [];
+    s.examPapers = [paper("shared", { classIds: ["class-1", "class-2"] })];
+    s.students = [{ id: "student-2", schoolId: "school-1", classId: "class-2" }];
+    s.answerRecords = [{
+      id: "ar-1", studentId: "student-2", questionId: "q1", lectureId: "shared",
+      isCorrect: true, score: "correct", source: "import", answeredAt: `${DATE}T10:00:00Z`,
+    }];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1")).toEqual([]);
+      expect(classroomHomeworkAnswers("school-1", "class-2").map((item) => item.id))
+        .toEqual([`shared:${DATE}`]);
     });
   });
 

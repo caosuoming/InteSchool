@@ -142,3 +142,81 @@ describe("English listening audio extraction", () => {
     });
   });
 });
+
+describe("语文参考译文入库 (#1773)", () => {
+  it("persists the reviewed reference translation on the created question", async () => {
+    const state: AppState = { teachers: [], currentTeacherId: null, questions: [], knowledgePoints: [] };
+    await runWithState(state, async () => {
+      const result = await extractService.confirmExtract(
+        "teacher-1", "school-1",
+        {
+          questions: [{
+            id: "question-1",
+            type: "chineseClassicalReading",
+            stem: "（一）阅读下面的文言文\n1. 下列说法不正确的一项是（ ）",
+            answer: "D",
+            analysis: "考查文言实词。",
+            summary: "略",
+            referenceTranslation: "古时候楚国有个人，他家的院子里有一棵大树。",
+            categories: ["文言文阅读·1个小题"],
+            difficulty: 3,
+            status: "new",
+          }],
+          knowledgeBlocks: [],
+        },
+        [], [], "高三", "2026-2027", "上学期", "lecture-1", "document-import", "practice",
+      );
+      expect(result.createdQuestions[0].referenceTranslation).toBe("古时候楚国有个人，他家的院子里有一棵大树。");
+      expect(state.questions[0].referenceTranslation).toBe("古时候楚国有个人，他家的院子里有一棵大树。");
+    });
+  });
+
+  it("leaves the field unset for historical questions without a translation", async () => {
+    const state: AppState = { teachers: [], currentTeacherId: null, questions: [], knowledgePoints: [] };
+    await runWithState(state, async () => {
+      const result = await extractService.confirmExtract(
+        "teacher-1", "school-1",
+        {
+          questions: [{
+            id: "question-1",
+            type: "chineseModernReading",
+            stem: "1. 下列说法不正确的一项是（ ）",
+            answer: "D",
+            analysis: "略",
+            difficulty: 3,
+            status: "new",
+          }],
+          knowledgeBlocks: [],
+        },
+        [], [], "高三", "2026-2027", "上学期", "lecture-1",
+      );
+      expect(result.createdQuestions[0].referenceTranslation).toBeUndefined();
+      expect("referenceTranslation" in result.createdQuestions[0]).toBe(true);
+      expect(result.createdQuestions[0].referenceTranslation).toBeFalsy();
+    });
+  });
+
+  it("treats a blank translation as absent", async () => {
+    const state: AppState = { teachers: [], currentTeacherId: null, questions: [], knowledgePoints: [] };
+    await runWithState(state, async () => {
+      const result = await extractService.confirmExtract(
+        "teacher-1", "school-1",
+        {
+          questions: [{
+            id: "question-1",
+            type: "chineseClassicalReading",
+            stem: "1. 下列说法不正确的一项是（ ）",
+            answer: "D",
+            analysis: "略",
+            referenceTranslation: "   ",
+            difficulty: 3,
+            status: "new",
+          }],
+          knowledgeBlocks: [],
+        },
+        [], [], "高三", "2026-2027", "上学期", "lecture-1",
+      );
+      expect(result.createdQuestions[0].referenceTranslation).toBeUndefined();
+    });
+  });
+});

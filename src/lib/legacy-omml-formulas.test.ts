@@ -162,3 +162,27 @@ n\cdot\overrightarrow{AB}=4\sqrt{3}x=0,
   });
 
 });
+
+describe("rich markup inside formulas (issue 1752)", () => {
+  it("restores bare equation systems containing math-variable markup", () => {
+    expect(normalizeLegacyOmmlMathText(
+      String.raw`∴ \left\{\begin{matrix} <i class="math-variable">x</i>=0 \\ <i class="math-variable">y</i>=2 \end{matrix}\right.，解得`,
+    )).toBe(
+      String.raw`∴ $\left\{\begin{matrix} x=0 \\ y=2 \end{matrix}\right.$，解得`,
+    );
+  });
+
+  it("restores script tags inside delimited formulas", () => {
+    expect(normalizeLegacyOmmlMathText('$<i class="math-variable">x</i><sub>2</sub>+<sup>3</sup>$'))
+      .toBe("$x_{2}+^{3}$");
+  });
+
+  it("keeps inequalities that are not paired tags", () => {
+    expect(normalizeLegacyOmmlMathText("$0<i<3$")).toBe("$0<i<3$");
+  });
+
+  it("keeps rich markup outside formulas untouched", () => {
+    const source = '<i class="math-variable">f</i>(<i class="math-variable">x</i>) 的零点';
+    expect(normalizeLegacyOmmlMathText(source)).toBe(source);
+  });
+});
