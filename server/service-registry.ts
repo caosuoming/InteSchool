@@ -36,6 +36,7 @@ import { schoolBackupService } from "./domain/schoolBackup.js";
 import { settingsService } from "./domain/settings.js";
 import { shareService } from "./domain/share.js";
 import { studentInteractionService } from "./domain/studentInteraction.js";
+import { uploadDuplicateService } from "./domain/uploadDuplicate.js";
 
 export const serviceRegistry = {
   chat: chatService,
@@ -76,6 +77,7 @@ export const serviceRegistry = {
   settings: settingsService,
   share: shareService,
   studentInteraction: studentInteractionService,
+  uploadDuplicate: uploadDuplicateService,
 } as const;
 
 export type ServiceName = keyof typeof serviceRegistry;

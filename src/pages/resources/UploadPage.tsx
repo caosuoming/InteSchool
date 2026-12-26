@@ -40,7 +40,7 @@ import { timeAgo } from "@/lib/service-utils";
 import { cn } from "@/lib/utils";
 import { inferMaterialTypeFromFile } from "@/lib/material-media";
 import { countPptxSlides } from "@/lib/pptx";
-import { findFileNameDuplicates, type FileNameCandidate } from "@/lib/file-name-duplicate";
+import { uploadDuplicateService } from "@/services/uploadDuplicate";
 import { teacherResourceScopeId } from "@/lib/personal-resource-scope";
 import { activeTeacherSubject } from "@/lib/math-subject";
 
@@ -337,67 +337,6 @@ export function UploadPage() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const loadDuplicateCandidates = async (resourceType: ResourceType): Promise<FileNameCandidate[]> => {
-    if (!teacher || !resourceScopeId) return [];
-    const filter = { teacherId: teacher.id, schoolId: resourceScopeId };
-
-    if (resourceType === "examPaper") {
-      const resources = await examPaperService.listPapers(filter);
-      return resources
-        .filter((resource) => Boolean(resource.originalFileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.originalFileName || resource.title,
-          description: resource.description,
-          fileSize: resource.originalFileSize,
-          fileUrl: resource.originalFileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-    if (resourceType === "lecture") {
-      const resources = await lectureService.listLectures(filter);
-      return resources
-        .filter((resource) => Boolean(resource.originalFileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.originalFileName || resource.title,
-          description: resource.description,
-          fileSize: resource.originalFileSize,
-          fileUrl: resource.originalFileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-    if (resourceType === "courseware") {
-      const resources = await coursewareService.listCoursewares(filter);
-      return resources
-        .filter((resource) => Boolean(resource.fileUrl))
-        .map((resource) => ({
-          id: resource.id,
-          title: resource.title,
-          fileName: resource.fileName || resource.title,
-          description: resource.description,
-          fileSize: resource.fileSize,
-          fileUrl: resource.fileUrl,
-          updatedAt: resource.updatedAt,
-        }));
-    }
-
-    const resources = await materialService.listMaterials(filter);
-    return resources
-      .filter((resource) => Boolean(resource.fileUrl))
-      .map((resource) => ({
-        id: resource.id,
-        title: resource.title,
-        fileName: resource.fileName || resource.title,
-        description: resource.description,
-        fileSize: resource.fileSize,
-        fileUrl: resource.fileUrl,
-        updatedAt: resource.updatedAt,
-      }));
-  };
-
   const uploadBatchItems = async (items: BatchFileItem[], currentType: ResourceType) => {
     if (!teacher || !resourceScopeId || items.length === 0) return;
 
@@ -554,16 +493,19 @@ export function UploadPage() {
 
     setCheckingDuplicates(true);
     try {
-      const candidates = await loadDuplicateCandidates(selectedType);
+      // 查重由服务端统一判定（文件名相似 80% 以上 且 文件大小接近 90% 以上），
+      // 前端不再自行拉全量资源列表计算，避免两端口径不一致。
+      const results = await Promise.all(pendingItems.map((item) => uploadDuplicateService.checkUploadDuplicates({
+        resourceType: selectedType,
+        fileName: item.file.name,
+        fileSize: item.file.size,
+      })));
       const conflicts = pendingItems
-        .map((item) => ({
+        .map((item, index) => ({
           id: item.id,
           file: item.file,
           title: item.title,
-          matches: findFileNameDuplicates(
-            { fileName: item.file.name, fileSize: item.file.size },
-            candidates,
-          ),
+          matches: results[index].matches,
         }))
         .filter((conflict) => conflict.matches.length > 0);
 
