@@ -1194,19 +1194,19 @@ export const knowledgeService = {
     return getAliasIds(knowledgePointId, scopeId);
   },
 
-  async getChapterTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
+  async getChapterTree(scopeId: string, includeCounts = false): Promise<TreeNode> {
     return getDirectoryTree(scopeId, "chapter", includeCounts);
   },
 
-  async getKnowledgeTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
+  async getKnowledgeTree(scopeId: string, includeCounts = false): Promise<TreeNode> {
     return getDirectoryTree(scopeId, "knowledge", includeCounts);
   },
 
-  async getMethodTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
+  async getMethodTree(scopeId: string, includeCounts = false): Promise<TreeNode> {
     return getDirectoryTree(scopeId, "method", includeCounts);
   },
 
-  async getErrorReasonTree(scopeId: string, includeCounts = true): Promise<TreeNode> {
+  async getErrorReasonTree(scopeId: string, includeCounts = false): Promise<TreeNode> {
     return getDirectoryTree(scopeId, "error", includeCounts);
   },
 

@@ -72,10 +72,10 @@ export function QuestionAttributesModal({ question, schoolId, initialTab = "chap
         if (active) setTrees((current) => ({ ...current, [tab]: null }));
       }
     };
-    void load("chapterIds", () => knowledgeService.getChapterTree(schoolId));
-    void load("knowledgePointIds", () => knowledgeService.getKnowledgeTree(schoolId));
-    void load("thoughtMethodIds", () => knowledgeService.getMethodTree(ownerId));
-    void load("errorReasonIds", () => knowledgeService.getErrorReasonTree(ownerId));
+    void load("chapterIds", () => knowledgeService.getChapterTree(schoolId, false));
+    void load("knowledgePointIds", () => knowledgeService.getKnowledgeTree(schoolId, false));
+    void load("thoughtMethodIds", () => knowledgeService.getMethodTree(ownerId, false));
+    void load("errorReasonIds", () => knowledgeService.getErrorReasonTree(ownerId, false));
     return () => { active = false; };
   }, [schoolId, ownerId]);
   const tab = catalogTabs.find((item) => item.id === activeTab)!;

@@ -54,10 +54,10 @@ export function DocumentQuestionBatchActions({ schoolId, questions, onUpdated, d
     setLoading(true);
     try {
       const treeRequest = nextMode === "chapter"
-        ? knowledgeService.getChapterTree(schoolId)
+        ? knowledgeService.getChapterTree(schoolId, false)
         : nextMode === "knowledge"
-          ? knowledgeService.getKnowledgeTree(schoolId)
-          : knowledgeService.getMethodTree(schoolId);
+          ? knowledgeService.getKnowledgeTree(schoolId, false)
+          : knowledgeService.getMethodTree(schoolId, false);
       const [loaded, targets] = await Promise.all([treeRequest, loadQuestions?.(nextMode)]);
       if (targets) {
         setLoadedQuestions(targets);

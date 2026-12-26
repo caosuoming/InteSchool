@@ -56,6 +56,20 @@ const tree: TreeNode = {
 };
 
 describe("TreeView", () => {
+  it("skips unchanged memoized rows when the parent rerenders", () => {
+    const testGlobal = globalThis as typeof globalThis & { __treeViewRowRenders?: Record<string, number> };
+    testGlobal.__treeViewRowRenders = {};
+    const onCheck = vi.fn();
+    const checkedIds: string[] = [];
+    const { rerender } = render(<TreeView data={tree} checkable checkedIds={checkedIds} onCheck={onCheck} defaultExpandAll className="first" />);
+    const before = { ...testGlobal.__treeViewRowRenders };
+    rerender(<TreeView data={tree} checkable checkedIds={checkedIds} onCheck={onCheck} defaultExpandAll className="second" />);
+    expect(testGlobal.__treeViewRowRenders).toEqual(before);
+    fireEvent.click(screen.getByRole("button", { name: "勾选同层节点 A" }));
+    expect(onCheck).toHaveBeenCalledWith(["lesson-a"]);
+    delete testGlobal.__treeViewRowRenders;
+  });
+
   it("aligns nodes by their declared level and indents the next level", () => {
     render(<TreeView data={tree} defaultExpandAll />);
 

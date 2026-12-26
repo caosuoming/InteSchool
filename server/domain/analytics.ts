@@ -659,6 +659,10 @@ export const analyticsService = {
     const requestedIds = Array.from(new Set(questionIds));
     if (requestedIds.length === 0) return [];
 
+    const indexed = await db.getSchoolQuestionStats(schoolId, requestedIds, teacher.id);
+    if (indexed) return indexed;
+
+    // 内存态回退仅用于无 SQL 后端的工具与单元测试；生产 PostgreSQL 不再扫描全部答题记录。
     const requested = new Set(requestedIds);
     const readableQuestionIds = new Set(
       db.read("questions")

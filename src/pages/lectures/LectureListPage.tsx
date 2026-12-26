@@ -60,8 +60,8 @@ export default function LectureListPage() {
     const load = async () => {
       if (!teacher) return;
       const [chTree, kpTree, chs, kps] = await Promise.all([
-        knowledgeService.getChapterTree(teacher.schoolId!),
-        knowledgeService.getKnowledgeTree(teacher.schoolId!),
+        knowledgeService.getChapterTree(teacher.schoolId!, true),
+        knowledgeService.getKnowledgeTree(teacher.schoolId!, true),
         knowledgeService.listChapters(teacher.schoolId!),
         knowledgeService.listKnowledgePoints(teacher.schoolId!),
       ]);

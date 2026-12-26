@@ -1492,8 +1492,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     for (const kind of kinds) {
       const scope = teacher?.id || schoolId;
       const treePromise = kind === "chapter"
-        ? knowledgeService.getChapterTree(scope)
-        : knowledgeService.getMethodTree(scope);
+        ? knowledgeService.getChapterTree(scope, false)
+        : knowledgeService.getMethodTree(scope, false);
       void treePromise
         .then((tree) => analyticsService.annotateTreeWithStudentProgress(
           tree, basketAudienceStudentIds, kind,
@@ -1524,9 +1524,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     const scope = teacher?.id || schoolId;
     try {
       const [chapters, knowledge, methods] = await Promise.all([
-        chapterTree ? Promise.resolve(chapterTree) : knowledgeService.getChapterTree(scope),
-        knowledgeTree ? Promise.resolve(knowledgeTree) : knowledgeService.getKnowledgeTree(scope),
-        methodTree ? Promise.resolve(methodTree) : knowledgeService.getMethodTree(scope),
+        chapterTree ? Promise.resolve(chapterTree) : knowledgeService.getChapterTree(scope, false),
+        knowledgeTree ? Promise.resolve(knowledgeTree) : knowledgeService.getKnowledgeTree(scope, false),
+        methodTree ? Promise.resolve(methodTree) : knowledgeService.getMethodTree(scope, false),
       ]);
       setChapterTree(chapters);
       setKnowledgeTree(knowledge);
@@ -2903,7 +2903,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
 
     if (mode === "chapter") {
       if (chapterTree) return;
-      void knowledgeService.getChapterTree(teacher?.id || schoolId)
+      void knowledgeService.getChapterTree(teacher?.id || schoolId, false)
         .then(setChapterTree)
         .catch((error) => {
           toast.error("加载章节课目录失败", error instanceof Error ? error.message : undefined);
@@ -2913,13 +2913,13 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
 
     if (mode === "method") {
       if (methodTree) return;
-      void knowledgeService.getMethodTree(teacher?.id || schoolId)
+      void knowledgeService.getMethodTree(teacher?.id || schoolId, false)
         .then(setMethodTree)
         .catch((error) => toast.error("加载思想方法目录失败", error instanceof Error ? error.message : undefined));
       return;
     }
     if (knowledgeTree) return;
-    void knowledgeService.getKnowledgeTree(teacher?.id || schoolId)
+    void knowledgeService.getKnowledgeTree(teacher?.id || schoolId, false)
       .then(setKnowledgeTree)
       .catch((error) => {
         toast.error("加载知识点目录失败", error instanceof Error ? error.message : undefined);

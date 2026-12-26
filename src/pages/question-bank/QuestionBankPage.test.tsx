@@ -90,7 +90,7 @@ vi.mock("@/components/tree/SearchableTree", () => ({
       data-show-pending={String(showPendingCount)}
       data-show-basket={String(showBasketCount)}
     >
-      目录
+      {data.name}
       {onCheck && <button type="button" onClick={() => onCheck(["base"])}>勾选测试目录</button>}
       {headerActions}
     </div>
@@ -359,6 +359,13 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(screen.queryByText("缓存题干")).not.toBeInTheDocument();
   });
 
+  it("starts the visible tree request in parallel with a pending first question page", async () => {
+    vi.mocked(questionService.listQuestionPage).mockImplementation(() => new Promise(() => {}));
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1", false));
+    expect(questionService.listQuestionPage).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the requested knowledge tree and question list without waiting for auxiliary metadata", async () => {
     // Slow school roster and resource basket endpoints must not delay the first useful render.
     vi.mocked(basketService.listBaskets).mockImplementation(() => new Promise(() => {}));
@@ -385,6 +392,17 @@ describe("QuestionBankPage personal resource scope", () => {
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
     expect(knowledgeService.getMethodTree).not.toHaveBeenCalled();
     expect(knowledgeService.getErrorReasonTree).not.toHaveBeenCalled();
+  });
+
+  it("keeps the previous directory during a tab switch without an extra state render", async () => {
+    let resolveKnowledge!: (tree: TreeNode) => void;
+    vi.mocked(knowledgeService.getKnowledgeTree).mockImplementation(() => new Promise((resolve) => { resolveKnowledge = resolve; }));
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId("searchable-tree-chapter")).toHaveTextContent("全部章节"));
+    fireEvent.click(screen.getByRole("button", { name: "知识" }));
+    expect(screen.getByTestId("searchable-tree-chapter")).toHaveTextContent("全部章节");
+    await act(async () => resolveKnowledge(knowledgeTree));
+    await waitFor(() => expect(screen.getByTestId("searchable-tree-knowledge")).toHaveTextContent("全部知识点"));
   });
 
   it("reuses a fresh shared directory cache without a network request", async () => {

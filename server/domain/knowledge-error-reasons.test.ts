@@ -36,7 +36,7 @@ describe("error reason dictionaries", () => {
 
       await questionService.updateQuestion("q1", { errorReasonIds: [child.id] });
       await questionService.updateQuestion("q2", { errorReasonIds: [root.id, child.id] });
-      const tree = await knowledgeService.getErrorReasonTree("t1");
+      const tree = await knowledgeService.getErrorReasonTree("t1", true);
       expect(tree.name).toBe("全部错因");
       expect(tree.children[0].count).toBe(2);
       expect(tree.children[0].directCount).toBe(1);

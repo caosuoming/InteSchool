@@ -493,8 +493,8 @@ export default function LectureEditorPage() {
       setLoading(true);
       try {
         const [chs, kps, lecTypes, savedColumnTemplates] = await Promise.all([
-          knowledgeService.getChapterTree(teacher.schoolId!),
-          knowledgeService.getKnowledgeTree(teacher.schoolId!),
+          knowledgeService.getChapterTree(teacher.schoolId!, true),
+          knowledgeService.getKnowledgeTree(teacher.schoolId!, true),
           settingsService.listLectureTypes(teacher.schoolId!),
           lectureService.listColumnTemplates(teacher.id, teacher.schoolId!),
         ]);

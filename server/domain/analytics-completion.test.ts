@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AnswerRecord,
   Chapter,
@@ -98,6 +98,21 @@ function state(): AppState {
 }
 
 describe("school question statistics", () => {
+  it("uses the SQL aggregate without reading full question and answer collections", async () => {
+    const appState = state();
+    const expected = [{ questionId: "question-scored", scoreRate: 1, studentCount: 1 }];
+    const getSchoolQuestionStats = vi.fn().mockResolvedValue(expected);
+    Object.defineProperties(appState, {
+      questions: { get: () => { throw new Error("不应全量读取题库"); } },
+      answerRecords: { get: () => { throw new Error("不应全量读取答题记录"); } },
+    });
+    await runWithState(appState, async () => {
+      await expect(analyticsService.getSchoolQuestionStats("school-1", ["question-scored"], { id: "teacher-1" } as TeacherRecord))
+        .resolves.toEqual(expected);
+    }, { getSchoolQuestionStats });
+    expect(getSchoolQuestionStats).toHaveBeenCalledWith("school-1", ["question-scored"], "teacher-1");
+  });
+
   it("scopes stats to the active school, counts unique students, and uses each student's latest answer", async () => {
     const appState = state();
     const sharedQuestion = {

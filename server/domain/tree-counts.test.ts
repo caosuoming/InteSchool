@@ -177,11 +177,11 @@ describe("live directory counts", () => {
   it("derives chapter and knowledge counts from current questions instead of stale snapshots", async () => {
     const appState = state();
     await runWithState(appState, async () => {
-      const chapterTree = await knowledgeService.getChapterTree("school-a");
+      const chapterTree = await knowledgeService.getChapterTree("school-a", true);
       expect(findNode(chapterTree, "ch-parent")).toMatchObject({ count: 3, directCount: 2 });
       expect(findNode(chapterTree, "ch-child")).toMatchObject({ count: 2, directCount: 2 });
 
-      const knowledgeTree = await knowledgeService.getKnowledgeTree("school-a");
+      const knowledgeTree = await knowledgeService.getKnowledgeTree("school-a", true);
       expect(findNode(knowledgeTree, "kp-group-a")).toMatchObject({ count: 3, directCount: 0 });
       expect(findNode(knowledgeTree, "kp-alias-a")).toMatchObject({ count: 3, directCount: 3 });
       expect(findNode(knowledgeTree, "kp-alias-a").description).toBeUndefined();
@@ -193,7 +193,7 @@ describe("live directory counts", () => {
         question("q-new", "school-a", ["ch-child"], ["kp-alias-a"]),
       );
 
-      const refreshedChapterTree = await knowledgeService.getChapterTree("school-a");
+      const refreshedChapterTree = await knowledgeService.getChapterTree("school-a", true);
       expect(findNode(refreshedChapterTree, "ch-parent")).toMatchObject({ count: 4, directCount: 2 });
       expect(findNode(refreshedChapterTree, "ch-child")).toMatchObject({ count: 3, directCount: 3 });
     });
@@ -219,7 +219,7 @@ describe("live directory counts", () => {
       });
       expect(point.chapterId).toBeUndefined();
 
-      const tree = await knowledgeService.getKnowledgeTree("school-a");
+      const tree = await knowledgeService.getKnowledgeTree("school-a", true);
       expect(findNode(tree, point.id).name).toBe("独立知识点");
     });
   });
@@ -260,7 +260,7 @@ describe("live directory counts", () => {
       answer("a-7", "student-1", "q-parent", now, "done"),
     );
     await runWithState(appState, async () => {
-      const baseTree = await knowledgeService.getChapterTree("school-a");
+      const baseTree = await knowledgeService.getChapterTree("school-a", true);
       const annotated = await analyticsService.annotateTreeWithStudentProgress(
         baseTree,
         ["student-1", "student-2"],

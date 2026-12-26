@@ -227,7 +227,7 @@ describe("KnowledgeTreePage", () => {
     );
 
     expect(await screen.findByText("章节课")).toBeInTheDocument();
-    expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1");
+    expect(knowledgeService.getChapterTree).toHaveBeenCalledWith("teacher-1", true);
     expect(knowledgeService.listDirectoryCatalogs).toHaveBeenCalledWith("teacher-1", "chapter");
     expect(basketService.listBaskets).not.toHaveBeenCalled();
 

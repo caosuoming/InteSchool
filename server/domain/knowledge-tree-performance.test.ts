@@ -35,6 +35,13 @@ describe("directory tree snapshots", () => {
       expect(second.children[0].name).toBe("node 0");
       const counted = await knowledgeService.getKnowledgeTree("teacher", true);
       expect(counted.count).toBe(0);
+      const beforeCountedAgain = reads;
+      const beforeCountedParents = parentReads;
+      expect((await knowledgeService.getKnowledgeTree("teacher", true)).count).toBe(0);
+      expect(reads).toBe(beforeCountedAgain);
+      expect(parentReads).toBe(beforeCountedParents);
+      const lightweight = await knowledgeService.getKnowledgeTree("teacher");
+      expect(lightweight.count).toBe(0);
       const names = questionDirectoryNames("teacher", [{ knowledgePointIds: ["p0"] }] as never);
       expect(names.knowledge).toEqual({ p0: "node 0" });
       const nameReads = reads;

@@ -178,8 +178,8 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
     Promise.all([
       chapterEnabled ? knowledgeService.listChapters(teacher.id) : Promise.resolve([]),
       knowledgeEnabled ? knowledgeService.listKnowledgePoints(teacher.id) : Promise.resolve([]),
-      chapterEnabled ? knowledgeService.getChapterTree(teacher.id) : Promise.resolve(null),
-      knowledgeEnabled ? knowledgeService.getKnowledgeTree(teacher.id) : Promise.resolve(null),
+      chapterEnabled ? knowledgeService.getChapterTree(teacher.id, false) : Promise.resolve(null),
+      knowledgeEnabled ? knowledgeService.getKnowledgeTree(teacher.id, false) : Promise.resolve(null),
     ]).then(([chs, kps, cTree, kTree]) => {
       setChapters(chs);
       setPoints(kps);
