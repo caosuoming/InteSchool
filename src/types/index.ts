@@ -3521,7 +3521,17 @@ export interface ClassroomHomeworkAnswer {
   homeworkTitle?: string;
   subject: string;
   assignedDate: string;
-  questions: Array<{ id: string; number: number; answer: string }>;
+  questions: Array<{
+    id: string;
+    number: number;
+    answer: string;
+    /** 题目解析；历史试卷可能没有解析。 */
+    analysis?: string;
+    /** 题型，用于“只显示选择题答案”筛选；历史试卷可能缺失。 */
+    type?: QuestionType;
+    /** 是否为选择题；历史试卷没有题型记录时按是否带选项推断。 */
+    isChoice?: boolean;
+  }>;
 }
 
 export interface ClassroomHomeworkFilter {
