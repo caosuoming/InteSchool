@@ -9,6 +9,8 @@ import type {
   ResourceSemester,
   ExtractedDocumentBlock,
   QuestionAudioReference,
+  ExamPaper,
+  Lecture,
 } from "../../src/types/index.js";
 import {
   createDuplicateConfirmationError,
@@ -20,6 +22,7 @@ import { materialService } from "./material.js";
 import { lectureService } from "./lecture.js";
 import { examPaperService } from "./examPaper.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import {
   HIGH_SIMILARITY_THRESHOLD,
   questionContentSimilarity,
@@ -30,6 +33,11 @@ const OMITTED_CONTENT = "略";
 function normalizeQuestionField(value: string | undefined, missingMarkers: string[] = []): string {
   const normalized = value?.trim() || "";
   return normalized && !missingMarkers.includes(normalized) ? normalized : OMITTED_CONTENT;
+}
+
+/** 参考译文是可选字段：没有内容时不写入，历史题目保持无此字段。 */
+function normalizeOptionalField(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
 }
 
 function mergeTextField(
@@ -69,7 +77,7 @@ function resolveListeningAudios(
   if (references.length && !item.type.startsWith("englishListening")) {
     throw new Error("只有英语听力题能够关联听力音频");
   }
-  const materials = db.read("materials") as Material[];
+  const materials = activeRecords<Material>("materials");
   const seen = new Set<string>();
   return references.map((reference) => {
     if (!reference?.materialId || seen.has(reference.materialId)) {
@@ -115,12 +123,12 @@ export const extractService = {
         throw new Error("文档类型不合法");
       }
       const collection = sourceResourceType === "examPaper" ? "examPapers" : "lectures";
-      const source = (db.read(collection) || []).find((entry: { id: string }) => entry.id === sourceResourceId);
+      const documents = activeRecords<ExamPaper | Lecture>(collection);
+      const source = documents.find((entry) => entry.id === sourceResourceId);
       if (!source || source.teacherId !== teacherId) {
         throw new Error("源文档不存在或无权操作");
       }
-      if ((db.read(collection) || []).some((entry: { sourceResourceId?: string; isExtractCopy?: boolean }) =>
-        entry.isExtractCopy && entry.sourceResourceId === sourceResourceId)) {
+      if (documents.some((entry) => entry.isExtractCopy && entry.sourceResourceId === sourceResourceId)) {
         throw new Error("该文档已入库，请刷新后查看拆解副本");
       }
     }
@@ -177,6 +185,9 @@ export const extractService = {
             answer: mergeTextField(target.answer, item.answer, fields.answer, "答案2"),
             analysis: mergeTextField(target.analysis, item.analysis, fields.analysis, "解析2"),
             summary: mergeTextField(target.summary, item.summary, fields.summary, "总结2"),
+            // 参考译文只属于语文文言文题：库中题没有时才采用上传题的内容。
+            referenceTranslation: target.referenceTranslation?.trim()
+              || normalizeOptionalField(item.referenceTranslation),
             categories: [...new Set([...questionCategories(target), ...(item.categories || [])])],
             listeningAudios: [...new Map([
               ...(target.listeningAudios || []),
@@ -219,6 +230,7 @@ export const extractService = {
           answer,
           analysis,
           summary,
+          referenceTranslation: normalizeOptionalField(item.referenceTranslation),
           chapterIds: [],
           knowledgePointIds: [],
           grade,

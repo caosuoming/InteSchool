@@ -304,6 +304,7 @@ describe("ResourceCard", () => {
       <ResourceCard
         title="函数单元试卷"
         chapterNames={["函数概念", "函数的单调性"]}
+        knowledgeNames={["单调性", "奇偶性"]}
         remark="复习用"
         meta={[]}
         updatedAt="2026-07-30T00:00:00.000Z"
@@ -315,11 +316,17 @@ describe("ResourceCard", () => {
     expect(chapterLabel).toHaveAttribute("title", "函数概念、函数的单调性");
     expect(screen.getByTestId("resource-card-title-row").compareDocumentPosition(chapterLabel)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(chapterLabel.nextElementSibling).toBe(screen.getByTestId("resource-card-remark"));
+    expect(chapterLabel.nextElementSibling).toBe(screen.getByTestId("resource-card-knowledge"));
 
-    rerender(<ResourceCard title="函数单元试卷" chapterNames={[]} meta={[]}
+    const knowledgeLabel = screen.getByTestId("resource-card-knowledge");
+    expect(knowledgeLabel).toHaveTextContent("知识点：单调性、奇偶性");
+    expect(knowledgeLabel).toHaveAttribute("title", "单调性、奇偶性");
+    expect(knowledgeLabel.nextElementSibling).toBe(screen.getByTestId("resource-card-remark"));
+
+    rerender(<ResourceCard title="函数单元试卷" chapterNames={[]} knowledgeNames={[]} meta={[]}
       updatedAt="2026-07-30T00:00:00.000Z" />);
     expect(screen.queryByTestId("resource-card-chapters")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("resource-card-knowledge")).not.toBeInTheDocument();
   });
 
   it("shows all missing annotation counts immediately below the document title", () => {

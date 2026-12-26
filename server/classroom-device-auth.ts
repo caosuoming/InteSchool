@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AppState } from "./types.js";
+import { isTrashed } from "./domain/resource-recycle-bin.js";
 
 export const CLASSROOM_DEVICE_COOKIE = "inteschool_classroom_device";
 export const CLASSROOM_DEVICE_COOKIE_MAX_AGE = 365 * 86400;
@@ -90,7 +91,7 @@ export function canClassroomDeviceReadFile(
     .filter((item) => item.schoolId === device.schoolId && assignedToDevice([item.classId]))
     .flatMap((item) => Array.isArray(item.images) ? item.images : []);
   const linkedPapers = ((state.examPapers || []) as Array<Record<string, unknown>>).filter((paper) =>
-    paper.schoolId === device.schoolId && homeworks.some((homework) =>
+    paper.schoolId === device.schoolId && !isTrashed(paper) && homeworks.some((homework) =>
       Array.isArray(homework.examPaperIds) && homework.examPaperIds.includes(paper.id)
       && Array.isArray(homework.classIds) && Array.isArray(paper.classIds)
       && homework.classIds.some((classId) => assignedToDevice([classId]) && (paper.classIds as unknown[]).includes(classId))));

@@ -66,7 +66,6 @@ function renderInspector(overrides: Partial<ComponentProps<typeof LessonEditorIn
     onAddImage: vi.fn(),
     onAddLink: vi.fn(),
     onAddMaterial: vi.fn(),
-    onAddGeoGebra: vi.fn(),
     onAddQuestion: vi.fn(),
     onAddSlide: vi.fn(),
     onSplitSlide: vi.fn(),
@@ -95,15 +94,14 @@ describe("LessonEditorInspector", () => {
     expect(screen.getByRole("button", { name: "动画" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关联" })).toBeInTheDocument();
     expect(screen.queryByText("课后反思")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /GGB/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/插入 GGB/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "超链接" }));
     expect(props.onAddLink).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "素材" }));
     expect(props.onAddMaterial).toHaveBeenCalledOnce();
-
-    await user.click(screen.getByRole("button", { name: "插入 GGB" }));
-    expect(props.onAddGeoGebra).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "题目" }));
     expect(props.onAddQuestion).toHaveBeenCalledOnce();
@@ -139,6 +137,27 @@ describe("LessonEditorInspector", () => {
     const scheduledTime = screen.getByLabelText("预约播放时刻");
     fireEvent.change(scheduledTime, { target: { value: "09:35" } });
     expect(onUpdateElement).toHaveBeenCalledWith({ scheduledPlayAt: "09:35" });
+  });
+
+  it("lists and configures embedded mathLab experiment elements", async () => {
+    const user = userEvent.setup();
+    const mathLab: LessonSlideElement = {
+      id: "math-1",
+      kind: "mathLab",
+      content: JSON.stringify({ version: 1, kind: "mathLab", tab: "2d", geometry2d: { objects: [] }, geometry3d: { objects: [] } }),
+      title: "中位线实验",
+      x: 10, y: 10, width: 60, height: 60,
+    };
+    const onUpdateElement = vi.fn();
+    renderInspector({ elements: [mathLab], selectedElement: mathLab, onUpdateElement });
+
+    expect(screen.getByText("中位线实验")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "属性" }));
+    expect(screen.getByText("数学实验预览")).toBeInTheDocument();
+    expect(screen.getByText(/可在课堂上直接选中、拖动和缩放/)).toBeInTheDocument();
+    const titleInput = screen.getByDisplayValue("中位线实验");
+    fireEvent.change(titleInput, { target: { value: "新实验名称" } });
+    expect(onUpdateElement).toHaveBeenLastCalledWith({ title: "新实验名称" });
   });
 
   it("allows webpage backgrounds to follow the slide or use a custom color", async () => {

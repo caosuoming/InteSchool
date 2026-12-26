@@ -53,7 +53,7 @@ interface QuestionEditorProps {
   onCancel: () => void;
 }
 
-type CollapsibleSectionKey = "answer" | "analysis" | "summary" | "board";
+type CollapsibleSectionKey = "answer" | "analysis" | "summary" | "referenceTranslation" | "board";
 
 interface CollapsibleEditorSectionProps {
   title: string;
@@ -122,6 +122,7 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
     answer: question.answer,
     analysis: question.analysis,
     summary: question.summary ?? "",
+    referenceTranslation: question.referenceTranslation ?? "",
     board: question.board ?? "",
     chapterIds: [...question.chapterIds],
     knowledgePointIds: [...question.knowledgePointIds],
@@ -155,6 +156,7 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
     answer: false,
     analysis: false,
     summary: false,
+    referenceTranslation: false,
     board: false,
   });
   // 公式编辑器目标字段
@@ -203,7 +205,10 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
   };
   const toggleAllDetails = () => {
     const expanded = !allDetailsExpanded;
-    setExpandedSections({ answer: expanded, analysis: expanded, summary: expanded, board: expanded });
+    setExpandedSections({
+      answer: expanded, analysis: expanded, summary: expanded,
+      referenceTranslation: expanded, board: expanded,
+    });
   };
 
   const persistQuestion = async (duplicateDecision?: "add") => {
@@ -216,6 +221,7 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
         answer: form.answer,
         analysis: form.analysis,
         summary: form.summary,
+        referenceTranslation: form.referenceTranslation,
         board: form.board,
         chapterIds: form.chapterIds,
         knowledgePointIds: form.knowledgePointIds,
@@ -533,6 +539,28 @@ export function QuestionEditor({ question, onSaved, onCancel }: QuestionEditorPr
               <div className="mb-1 text-[11px] text-amber-700">总结预览：</div>
               <MathHtml className="prose-sm whitespace-pre-wrap text-sm text-amber-800">
                 {form.summary}
+              </MathHtml>
+            </div>
+          )}
+        </CollapsibleEditorSection>
+
+        <CollapsibleEditorSection
+          title="参考译文"
+          expanded={expandedSections.referenceTranslation}
+          preview={collapsedPreview(form.referenceTranslation)}
+          onToggle={() => toggleSection("referenceTranslation")}
+        >
+          <Textarea
+            value={form.referenceTranslation}
+            onChange={(e) => update("referenceTranslation", e.target.value)}
+            rows={3}
+            placeholder="请输入文言文题的参考译文（历史题目没有此字段时视为空）"
+          />
+          {needsRichPreview(form.referenceTranslation) && (
+            <div className="mt-2 rounded-md border border-violet-100 bg-violet-50/40 p-2">
+              <div className="mb-1 text-[11px] text-violet-700">参考译文预览：</div>
+              <MathHtml className="prose-sm whitespace-pre-wrap text-sm text-violet-900">
+                {form.referenceTranslation}
               </MathHtml>
             </div>
           )}

@@ -5,6 +5,17 @@ import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { reflectionService } from "./reflection.js";
 import { assertResourceCapacity } from "./quota.js";
 import { assertMathCoursewareUpload } from "../lib/math-courseware-rules.js";
+import type { TeacherRecord } from "../types.js";
+import {
+  activeRecords,
+  assertResourceOwner,
+  detachResourceReferences,
+  findTrashedRecord,
+  moveToRecycleBin,
+  removeRecord,
+  restoreFromRecycleBin,
+  trashedRecords,
+} from "./resource-recycle-bin.js";
 
 function matchFilter(c: Courseware, filter: ResourceFilter): boolean {
   if (filter.keyword) {
@@ -90,8 +101,7 @@ export interface CoursewareInput {
 export const coursewareService = {
   async listCoursewares(filter: ResourceFilter = {}): Promise<Courseware[]> {
     await delay(300);
-    return db
-      .read("coursewares")
+    return activeRecords<Courseware>("coursewares")
       .filter((c) => !c.migratedToMaterial && matchFilter(c, filter))
       .map(ensureOnlineAccessToken)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -99,7 +109,7 @@ export const coursewareService = {
 
   async getCourseware(id: string): Promise<Courseware | null> {
     await delay(200);
-    const courseware = db.read("coursewares").find((c) => c.id === id);
+    const courseware = activeRecords<Courseware>("coursewares").find((c) => c.id === id);
     return courseware ? ensureOnlineAccessToken(courseware) : null;
   },
 
@@ -195,17 +205,36 @@ export const coursewareService = {
     return updated;
   },
 
+  /** 软删除：课件进入回收站，保留内容与归属，可撤销删除。 */
   async deleteCourseware(id: string): Promise<void> {
     await delay(200);
-    const courseware = db.read("coursewares").find((item) => item.id === id);
-    db.update("coursewares", (list) => list.filter((c) => c.id !== id));
-    if (courseware?.lessonCoursewareId) {
-      db.update("lessonCoursewares", (list) => list.map((lesson) => (
-        lesson.id === courseware.lessonCoursewareId
-          ? { ...lesson, libraryCoursewareId: undefined }
-          : lesson
-      )));
-    }
+    moveToRecycleBin<Courseware>("coursewares", id, new Date().toISOString());
+  },
+
+  /** 回收站列表：仅包含已进入回收站的课件。 */
+  async listCoursewareRecycleBin(teacher: TeacherRecord): Promise<Courseware[]> {
+    await delay(80);
+    return trashedRecords<Courseware>("coursewares")
+      .filter((courseware) => courseware.teacherId === teacher.id && !courseware.migratedToMaterial);
+  },
+
+  /** 撤销删除：课件回到原来的分类、专辑与目录位置。 */
+  async restoreCourseware(id: string, teacher: TeacherRecord): Promise<Courseware> {
+    await delay(120);
+    const trashed = findTrashedRecord<Courseware>("coursewares", id);
+    if (!trashed) throw new Error("回收站中不存在该课件");
+    assertResourceOwner(trashed, teacher, "无权撤销删除其他教师的课件");
+    return restoreFromRecycleBin<Courseware>("coursewares", id, new Date().toISOString());
+  },
+
+  /** 彻底删除：物理移除课件并清理关联引用，不可恢复。 */
+  async purgeCourseware(id: string, teacher: TeacherRecord): Promise<void> {
+    await delay(200);
+    const trashed = findTrashedRecord<Courseware>("coursewares", id);
+    if (!trashed) throw new Error("回收站中不存在该课件");
+    assertResourceOwner(trashed, teacher, "无权彻底删除其他教师的课件");
+    detachResourceReferences("courseware", id, new Date().toISOString());
+    removeRecord("coursewares", id);
   },
 
   /**
@@ -217,7 +246,7 @@ export const coursewareService = {
   ): Promise<Courseware> {
     await delay(400);
     maybeThrowError();
-    const source = db.read("coursewares").find((c) => c.id === sourceId);
+    const source = activeRecords<Courseware>("coursewares").find((c) => c.id === sourceId);
     if (!source) throw new Error("原课件不存在");
     if (source.migratedToMaterial) throw new Error("该资源已归入素材库");
     assertResourceCapacity(source.teacherId, "courseware");

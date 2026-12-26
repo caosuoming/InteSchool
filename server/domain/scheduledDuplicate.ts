@@ -7,6 +7,7 @@ import { linkSameQuestions } from "./sameQuestion.js";
 import { prepService } from "./prep.js";
 import { assertResourceCapacity } from "./quota.js";
 import { selectedSubject } from "../lib/resource-subject.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import type { TeacherRecord } from "../types.js";
 
 export type DuplicateTaskKind = "library" | "student";
@@ -23,7 +24,7 @@ export interface DuplicateCandidate {
 }
 
 function paperQuestionSources(): Question[] {
-  return ((db.read("examPapers") || []) as ExamPaper[]).flatMap((paper) =>
+  return activeRecords<ExamPaper>("examPapers").flatMap((paper) =>
     paper.questions.filter((q) => !q.questionId).map((q) => ({
       id: `exam-item:${paper.id}:${q.id}`, teacherId: paper.teacherId, schoolId: paper.schoolId,
       subject: paper.subject, type: q.type, stem: q.stem, options: q.options, answer: q.answer,
@@ -57,14 +58,14 @@ function questionSources(teacherId: string, questions: Question[], wantedIds: Se
       if (document) add(question.id, "文档：" + document.fileName);
     }
   }
-  for (const paper of (db.read("examPapers") || []) as ExamPaper[]) {
+  for (const paper of activeRecords<ExamPaper>("examPapers")) {
     if (paper.teacherId !== teacherId) continue;
     for (const item of paper.questions) if (item.questionId) add(item.questionId, "试卷：" + paper.title);
     for (const block of paper.contentBlocks || []) {
       if (block.type === "question" && block.questionId) add(block.questionId, "试卷：" + paper.title);
     }
   }
-  for (const lecture of (db.read("lectures") || []) as Lecture[]) {
+  for (const lecture of activeRecords<Lecture>("lectures")) {
     if (lecture.teacherId !== teacherId) continue;
     const walk = (sections: Lecture["sections"]) => {
       for (const section of sections) {

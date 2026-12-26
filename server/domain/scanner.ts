@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { db } from "../runtime-db.js";
 import { withUsagePublishedAnswerSheet } from "./document-resource-lock.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import type { TeacherRecord } from "../types.js";
 import type { ExamPaper, Lecture } from "../../src/types/index.js";
-import type { ThirdPartyCard, CardRegion, CardRegionType } from "../../src/types/scanner.js";
+import type { ThirdPartyCard, CardRegion, CardRegionType, ScannerSchoolTeacher } from "../../src/types/scanner.js";
 
 export interface PublishedScannerSheet {
   id: string;
@@ -71,11 +72,11 @@ export const scannerService = {
         return found ? [{ id, name: `${found.grade} · ${found.name}` }] : [];
       }),
     });
-    const papers = (db.read("examPapers") as ExamPaper[])
+    const papers = activeRecords<ExamPaper>("examPapers")
       .map(withUsagePublishedAnswerSheet)
       .filter((item) => item.schoolId === schoolId && item.hasAnswerSheet && item.answerSheetPublishedAt)
       .map((item) => mapItem(item, "paper"));
-    const lectures = (db.read("lectures") as Lecture[])
+    const lectures = activeRecords<Lecture>("lectures")
       .map(withUsagePublishedAnswerSheet)
       .filter((item) => item.schoolId === schoolId && item.hasAnswerSheet && item.answerSheetPublishedAt)
       .map((item) => mapItem(item, "lecture"));
@@ -98,7 +99,7 @@ export const scannerService = {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("更新数据不正确");
     const fileName = patch.fileName === undefined ? card.fileName : validateName(patch.fileName);
     const paperId = patch.paperId === undefined ? card.paperId : patch.paperId || undefined;
-    if (paperId !== undefined && (typeof paperId !== "string" || !((db.read("examPapers") || []) as ExamPaper[]).some((paper) =>
+    if (paperId !== undefined && (typeof paperId !== "string" || !activeRecords<ExamPaper>("examPapers").some((paper) =>
       paper.id === paperId && paper.schoolId === schoolId && paper.teacherId === teacher.id))) {
       throw new Error("所选试卷不存在或无权关联");
     }
@@ -107,14 +108,46 @@ export const scannerService = {
     db.write("thirdPartyCards", cards.map((entry) => entry.id === cardId ? updated : entry));
     return updated;
   },
+
+  /**
+   * 扫描端“选择用户”窗口的候选名单：只列出本校在职教师。
+   * 只返回展示所需的最小字段，不暴露邮箱、手机号等账号信息。
+   */
+  async listSchoolTeachers(schoolId: string, teacher: TeacherRecord): Promise<ScannerSchoolTeacher[]> {
+    if (requireTeacher(teacher) !== schoolId) throw new Error("无权访问其他学校的数据");
+    const teachers = (db.read("teachers") || []) as TeacherRecord[];
+    return teachers
+      .filter((item) => !item.accountDisabled && item.affiliations?.some((affiliation) =>
+        affiliation.schoolId === schoolId && affiliation.status === "active"))
+      .map((item) => {
+        const affiliation = item.affiliations.find((entry) => entry.schoolId === schoolId);
+        return {
+          id: item.id,
+          name: String(item.name || "未命名教师"),
+          subject: String(affiliation?.subject || item.subject || ""),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN") || a.id.localeCompare(b.id));
+  },
 };
 
-export async function createThirdPartyCard(input: { fileId: string; fileName: string }, teacher: TeacherRecord): Promise<ThirdPartyCard> {
+export async function createThirdPartyCard(
+  input: { fileId: string; fileName: string },
+  teacher: TeacherRecord,
+  targetTeacherId?: string,
+): Promise<ThirdPartyCard> {
   const schoolId = requireTeacher(teacher);
   if (typeof input?.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.fileId)) throw new Error("扫描文件无效");
+  // 第三方卡归属到被选择的用户名下：只能选择本校在职教师，跨校或已停用一律拒绝。
+  const owner = targetTeacherId === undefined || targetTeacherId === teacher.id
+    ? teacher
+    : ((db.read("teachers") || []) as TeacherRecord[]).find((item) => item.id === targetTeacherId
+      && !item.accountDisabled
+      && item.affiliations?.some((affiliation) => affiliation.schoolId === schoolId && affiliation.status === "active"));
+  if (!owner) throw new Error("只能将第三方卡添加到本校教师的题卡库");
   const now = new Date().toISOString();
   const card: ThirdPartyCard = {
-    id: randomUUID(), schoolId, teacherId: teacher.id, fileId: input.fileId,
+    id: randomUUID(), schoolId, teacherId: owner.id, fileId: input.fileId,
     fileName: validateName(input.fileName), imageUrl: `/api/files/${input.fileId}`,
     regions: [], createdAt: now, updatedAt: now,
   };

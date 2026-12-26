@@ -19,6 +19,7 @@ import type {
   ShareableResourceType,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 import { shareService } from "./share.js";
 import { createNotification } from "./notification.js";
 
@@ -33,10 +34,10 @@ const resourceCollections: Record<ShareableResourceType, string> = {
 function sourceSnapshot(record: ShareRecord): PlatformResourceSnapshot {
   if (record.resourceSnapshot) return structuredClone(record.resourceSnapshot);
   const sourceId = record.sourceResourceId || record.resourceId;
-  const source = (db.read(resourceCollections[record.resourceType]) || [])
-    .find((item: { id: string }) => item.id === sourceId);
-  if (!source) throw new Error("捐赠源资源不存在");
-  return structuredClone(source) as PlatformResourceSnapshot;
+  const source = activeRecords<PlatformResourceSnapshot>(resourceCollections[record.resourceType])
+    .find((item) => item.id === sourceId);
+  if (!source) throw new Error("捐赠源资源不存在或已在回收站中");
+  return structuredClone(source);
 }
 
 function teacherNickname(teacherId: string): string {

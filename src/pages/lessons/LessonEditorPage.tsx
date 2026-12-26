@@ -28,10 +28,10 @@ import {
   GripVertical, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { isMathSubjectTeacher } from "@/lib/math-subject";
 import { toast } from "@/stores/ui";
 import { lessonCoursewareService } from "@/services/lessonCourseware";
 import { boardService } from "@/services/board";
-import { coursewareService } from "@/services/courseware";
 import { basketService } from "@/services/basket";
 import { materialService } from "@/services/material";
 import { questionService } from "@/services/question";
@@ -41,7 +41,6 @@ import { studentInteractionService } from "@/services/studentInteraction";
 import { uploadFile } from "@/services/api";
 import type {
   LessonCourseware,
-  Courseware,
   BoardDocument,
   LessonSlide,
   LessonSlideElement,
@@ -59,12 +58,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { cn } from "@/lib/utils";
-import { mathLabExperimentSummary } from "@/lib/math-lab-material";
+import { mathLabExperimentSummary, parseMathLabExperiment } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
 import { PresentationMode } from "./PresentationMode";
 import { WpsFormulaEditor } from "@/components/editor/WpsFormulaEditor";
 import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
-import { getCoursewareEditorUrl, getCoursewareFileUrl } from "@/lib/courseware-online";
+import { getCoursewareEditorUrl } from "@/lib/courseware-online";
 import { downloadOfflineLessonCourseware } from "@/lib/lesson-courseware-offline";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
 import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
@@ -271,10 +270,6 @@ export function LessonEditorPage() {
   const [selectedQuestionBasketId, setSelectedQuestionBasketId] = useState<string | null>(null);
   const [basketQuestions, setBasketQuestions] = useState<Question[]>([]);
   const [basketQuestionsLoading, setBasketQuestionsLoading] = useState(false);
-  const [geogebraPickerOpen, setGeogebraPickerOpen] = useState(false);
-  const [geogebraInsertMode, setGeogebraInsertMode] = useState<"slide" | "element">("slide");
-  const [geogebraCoursewares, setGeogebraCoursewares] = useState<(Courseware | Material)[]>([]);
-  const [geogebraPickerLoading, setGeogebraPickerLoading] = useState(false);
   const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
   const [basketMaterials, setBasketMaterials] = useState<Material[]>([]);
   const [basketMaterialsLoading, setBasketMaterialsLoading] = useState(false);
@@ -902,6 +897,26 @@ export function LessonEditorPage() {
         id: genId("element"), kind: "geogebra", src: material.fileUrl,
         title: material.title, x: 10, y: 10, width: 75, height: 75,
       };
+    } else if (material.type === "mathLab") {
+      if (!parseMathLabExperiment(material.content)) {
+        toast.error("数学实验素材内容无法解析");
+        return;
+      }
+      element = {
+        id: genId("element"),
+        kind: "mathLab",
+        content: material.content,
+        title: material.title,
+        materialId: material.id,
+        x: 12,
+        y: 10,
+        width: 68,
+        height: 68,
+        animation: "none",
+        enterAnimation: "none",
+        actionAnimation: "none",
+        exitAnimation: "none",
+      };
     } else if (material.type === "image") {
       if (!material.fileUrl) {
         toast.error("图片素材缺少可用文件");
@@ -950,10 +965,7 @@ export function LessonEditorPage() {
           : undefined;
       const content = material.type === "knowledgeBlock"
         ? `${material.title}${material.content ? `\n${material.content}` : ""}`
-        : material.type === "mathLab"
-          // 数学实验素材的 content 为实验 JSON，插入课堂时仅展示标题与说明，避免出现原始 JSON。
-          ? `${material.title}${material.description ? `\n${material.description}` : ""}`
-          : material.content || material.title;
+        : material.content || material.title;
       element = {
         id: genId("element"),
         kind: "text",
@@ -1458,69 +1470,6 @@ export function LessonEditorPage() {
     toast.success("已合并");
   };
 
-  const openGeoGebraPicker = async (mode: "slide" | "element" = "slide") => {
-    if (!teacher) return;
-    setGeogebraInsertMode(mode);
-    setGeogebraPickerOpen(true);
-    setGeogebraPickerLoading(true);
-    try {
-      const [available, materials] = await Promise.all([
-        coursewareService.listCoursewares({ teacherId: teacher.id }),
-        materialService.listMaterials({ teacherId: teacher.id }),
-      ]);
-      setGeogebraCoursewares([
-        ...materials.filter((item) => /\.ggb$/i.test(item.fileName || "") && Boolean(item.fileUrl)),
-        ...available.filter((item) => item.type === "ggb" && Boolean(getCoursewareFileUrl(item))),
-      ]);
-    } catch (error) {
-      toast.error("加载 GGB 课件失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setGeogebraPickerLoading(false);
-    }
-  };
-
-  const insertGeoGebraCourseware = (source: Courseware | Material) => {
-    const sourceUrl = "onlineAccessToken" in source ? getCoursewareFileUrl(source as Courseware) : source.fileUrl;
-    if (geogebraInsertMode === "element" && currentSlide?.type !== "courseware") {
-      if (!currentSlide) return;
-      const element: LessonSlideElement = {
-        id: genId("element"),
-        kind: "geogebra",
-        src: sourceUrl!,
-        title: source.title,
-        ...(source.type === "ggb" ? { coursewareId: source.id } : { materialId: source.id }),
-        x: 12,
-        y: 12,
-        width: 68,
-        height: 68,
-      };
-      updateCurrentElements([...(currentSlide.elements || []), element]);
-      setSelectedElementId(element.id);
-      setSelectedTextRegion(null);
-      setGeogebraPickerOpen(false);
-      toast.success("已在当前页插入 GeoGebra 课件");
-      return;
-    }
-    const slide: LessonSlide = {
-      id: genId("slide"),
-      type: "courseware",
-      title: source.title,
-      content: source.description || source.content,
-      coursewareType: "ggb",
-      fileUrl: source.fileUrl,
-      fileName: source.fileName,
-      ...("onlineAccessToken" in source ? { onlineAccessToken: source.onlineAccessToken, editorUrl: source.editorUrl } : {}),
-      relatedQuestionIds: [],
-      askableStudentIds: [],
-    };
-    const next = [...slides];
-    next.splice(currentIndex + 1, 0, slide);
-    setSlides(next);
-    setCurrentIndex(currentIndex + 1);
-    setGeogebraPickerOpen(false);
-    toast.success("已插入 GeoGebra 课件");
-  };
-
   const addNewSlide = () => {
     const newSlide: LessonSlide = {
       id: genId("slide"),
@@ -1992,7 +1941,6 @@ export function LessonEditorPage() {
                     onAddImage={addImageElement}
                     onAddLink={addLinkElement}
                     onAddMaterial={openMaterialPicker}
-                    onAddGeoGebra={() => void openGeoGebraPicker("element")}
                     onAddQuestion={openQuestionPicker}
                     onAddSlide={addNewSlide}
                     onSplitSlide={splitSlide}
@@ -2027,7 +1975,7 @@ export function LessonEditorPage() {
         open={materialPickerOpen}
         onClose={() => setMaterialPickerOpen(false)}
         title="从资源篮插入素材"
-        description="显示当前教师所有资源篮中的素材。图片、知识块、音频、视频等会插入当前页；音视频插入后可在属性中设置预约播放时刻。"
+        description="显示当前教师所有资源篮中的素材。图片、知识块、GGB 文件、音频、视频等会插入当前页；音视频插入后可在属性中设置预约播放时刻。"
         size="lg"
         footer={null}
       >
@@ -2224,41 +2172,6 @@ export function LessonEditorPage() {
         )}
       </Modal>
 
-      <Modal
-        open={geogebraPickerOpen}
-        onClose={() => setGeogebraPickerOpen(false)}
-        title="插入 GGB 素材"
-        description={geogebraInsertMode === "element" && currentSlide?.type !== "courseware"
-          ? "选择素材库中的 GeoGebra 文件，插入当前页面。可拖动、缩放并在上课时交互。"
-          : "选择素材库中的 GeoGebra 文件，在当前页之后插入一个可交互的课件页面。"}
-        size="lg"
-      >
-        {geogebraPickerLoading ? (
-          <div className="py-10 text-center text-sm text-ink-500">正在加载 GGB 课件...</div>
-        ) : geogebraCoursewares.length === 0 ? (
-          <div className="space-y-3 py-6 text-center">
-            <p className="text-sm text-ink-500">素材库中暂无 GGB 文件，请先在素材库制作并保存。</p>
-            <Button variant="outline" size="sm" onClick={() => openPage("/geogebra/new?mode=classic")}>
-              <Plus className="w-4 h-4" />制作 GGB
-            </Button>
-          </div>
-        ) : (
-          <div className="max-h-[60vh] space-y-2 overflow-y-auto">
-            {geogebraCoursewares.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 rounded-lg border border-ink-100 p-3">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-ink-800">{item.title}</div>
-                  <div className="text-xs text-ink-500">{item.tags.includes("几何画板") ? "几何画板" : "GeoGebra"} · {item.grade}</div>
-                </div>
-                <Button variant="gold" size="sm" onClick={() => insertGeoGebraCourseware(item)}>
-                  <Plus className="w-4 h-4" />插入
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </Modal>
-
       <Modal open={boardPickerOpen} onClose={() => setBoardPickerOpen(false)} title="关联结构板书" size="lg">
         <div className="max-h-[55vh] space-y-2 overflow-auto p-1">
           {boardOptions.length === 0 ? <p className="py-5 text-center text-sm text-ink-500">暂无结构板书，请先在“我的资源 → 导图库”创建。</p> :
@@ -2296,6 +2209,7 @@ export function LessonEditorPage() {
           ignoredStudentIds={ignoredStudentIds}
           relatedQuestionsById={relatedQuestionsMap}
           preferenceOwnerId={teacher?.id}
+          coursewareSubject={isMathSubjectTeacher(teacher) ? "数学" : undefined}
           onExit={closePreview}
         />
       )}

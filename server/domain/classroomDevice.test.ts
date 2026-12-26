@@ -133,7 +133,9 @@ describe("classroomDeviceService", () => {
       expect(snapshot).not.toHaveProperty("homeworkAnswers");
       const answers = await classroomDeviceService.getHomeworkAnswers(TOKEN_1);
       expect(answers.map((item) => item.id)).toEqual([`paper-class-1:${localDateValue()}`]);
-      expect(answers[0].questions).toEqual([{ id: "q1", number: 1, answer: "C" }]);
+      expect(answers[0].questions).toEqual([
+        { id: "q1", number: 1, answer: "C", analysis: "", type: "", isChoice: false },
+      ]);
     });
   });
 

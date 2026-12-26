@@ -1,4 +1,5 @@
 import katex from "katex";
+import { stripRichMarkupForLatex } from "@/lib/latex-rich-markup";
 import { containsHtmlTag, protectMathAnglesForHtmlParsing, sanitizeRichText } from "@/lib/question-rich-text";
 import { normalizeLegacyOmmlMathText } from "@/lib/legacy-omml-formulas";
 import { normalizePlainMathText } from "@/lib/plain-math";
@@ -180,14 +181,17 @@ export function containsMathDelimiter(content: string): boolean {
 }
 
 function createFormulaElement(latex: string, displayMode: boolean): HTMLElement {
+  // 公式内部残留的富文本标记必须先还原成纯 LaTeX，否则 KaTeX 会把原始
+  // LaTeX 字面量标红显示给用户。
+  const normalizedLatex = stripRichMarkupForLatex(latex);
   const wrapper = document.createElement("span");
   wrapper.className = displayMode
     ? "katex-formula katex-formula-block block my-1 overflow-x-auto text-center"
     : "katex-formula";
-  wrapper.dataset.latex = latex;
+  wrapper.dataset.latex = normalizedLatex;
   wrapper.contentEditable = "false";
-  wrapper.title = latex;
-  wrapper.innerHTML = katex.renderToString(latex, {
+  wrapper.title = normalizedLatex;
+  wrapper.innerHTML = katex.renderToString(normalizedLatex, {
     throwOnError: false,
     displayMode,
     output: "html",

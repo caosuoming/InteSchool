@@ -15,6 +15,7 @@ import {
   CheckSquare, Square, SquareX, WandSparkles, Link2, Video, NotebookPen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { activeTeacherSubject } from "@/lib/math-subject";
 import { questionService, type QuestionPage } from "@/services/question";
 import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { knowledgeService } from "@/services/knowledge";
@@ -85,6 +86,7 @@ const searchFieldOptions: { value: QuestionSearchField; label: string }[] = [
   { value: "stem", label: "题干" },
   { value: "analysis", label: "解析" },
   { value: "summary", label: "总结" },
+  { value: "referenceTranslation", label: "参考译文" },
   { value: "remark", label: "备注" },
 ];
 
@@ -187,7 +189,8 @@ export default function QuestionBankPage({
 }: QuestionBankPageProps = {}) {
   const { teacher } = useAuthStore();
   const [firstPageScope, setFirstPageScope] = useState("");
-  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject } : null;
+  const activeSubject = activeTeacherSubject(teacher);
+  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined } : null;
   const scopeKey = resourceScope ? resourceCacheKey("scope", resourceScope, null) : "";
   const firstPageReady = !!scopeKey && firstPageScope === scopeKey;
   const metadataSchoolId = firstPageReady ? teacher?.schoolId : undefined;
@@ -197,7 +200,7 @@ export default function QuestionBankPage({
   const isTreeEnabled = useCallback((kind: LeftTab) => enabledTreeKinds.includes(kind), [enabledTreeKinds]);
   const hasEnabledTree = enabledTreeKinds.length > 0;
   const { gradeOptions, schoolYearOptions, semesterOptions } = useSchoolResourceOptions(metadataSchoolId);
-  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(metadataSchoolId, teacher?.subject);
+  const { options: questionTypeOptions, getLabel: getQuestionTypeLabel } = useQuestionTypeOptions(metadataSchoolId, activeSubject);
   const {
     sourceOptions,
     categoryOptions,
@@ -300,14 +303,20 @@ export default function QuestionBankPage({
     [pendingQuestionAssignments],
   );
   const [excludeDone, setExcludeDone] = useState(true);
-  const [excludeSiblingDone, setExcludeSiblingDone] = useState(false);
+  const [showSiblingDone, setShowSiblingDone] = useState(false);
   const [siblingRoster, setSiblingRoster] = useState<SiblingClassRoster | null>(null);
+  const [siblingRosterReady, setSiblingRosterReady] = useState(false);
+  const [siblingRosterLoading, setSiblingRosterLoading] = useState(false);
+  // 最近一次加载是否已应用“兄弟班级做过的题”白名单（用于空状态文案）。
+  const [siblingWhitelistApplied, setSiblingWhitelistApplied] = useState(false);
   const [showDoneOnly, setShowDoneOnly] = useState(false);
   const loadSiblingRoster = useSiblingClassRoster(teacher?.schoolId);
-  // 兄弟班级排除只在“自动排除做过和待做的题目”生效时启用，默认不选。
+  // “兄弟班级做过的题”子选项（#1768）：只看“所选班级没做过、但同年级其它班级做过”的题目。
+  // 它挂在“自动排除做过和待做的题目”下，默认不选，只有父选项生效时才启用；
+  // 父选项负责保证“所选班级没做过”，本子选项负责取兄弟班级已做题目的交集。
   const siblingDoneFilterActive = mode === "use" && excludeDone && !showDoneOnly
-    && excludeSiblingDone && selectedStudentIds.length > 0;
-  // 兄弟班级学生 ID：仅在勾选“兄弟班级做过的题”且排除做过题生效时使用。
+    && showSiblingDone && selectedStudentIds.length > 0;
+  // 兄弟班级学生 ID：仅在勾选“兄弟班级做过的题”且父选项生效时使用。
   const siblingStudentIds = useMemo(() => {
     if (!siblingRoster || !siblingDoneFilterActive) return [];
     const knownStudents = [
@@ -404,21 +413,39 @@ export default function QuestionBankPage({
 
     try {
       let excludeIds: string[] = [];
+      // 兄弟班级做过的题白名单（#1768）；null 表示不限制（子选项未生效或名单尚未就绪）。
+      let onlyQuestionIds: string[] | null = null;
       const doneOnly = mode === "use" && showDoneOnly && selectedStudentIds.length > 0;
       const answeredOnlyIds = doneOnly ? new Set(await analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange)) : null;
       if (mode === "use" && !doneOnly && excludeDone && selectedStudentIds.length > 0) {
+        // “做过”在本页统一包含同类变式题（includeSimilar），与“自动排除做过和待做的题目”一致。
+        const siblingReady = siblingDoneFilterActive && siblingRosterReady;
         const [answeredIds, pendingAssignments, siblingAnsweredIds] = await Promise.all([
           analyticsService.getAnsweredQuestionIds(selectedStudentIds, dateRange, true),
           analyticsService.listPendingQuestionAssignments(selectedStudentIds),
-          siblingStudentIds.length > 0
-            ? analyticsService.getAnsweredQuestionIds(siblingStudentIds, dateRange, true)
-            : Promise.resolve(new Set<string>()),
+          // 名单未就绪时返回 null（不限制），避免把“加载中”误判成“兄弟班级没做过题”。
+          // 名单已就绪但没有兄弟班级学生时返回空集合，表示确实没有符合条件的题目。
+          siblingReady
+            ? (siblingStudentIds.length > 0
+              ? analyticsService.getAnsweredQuestionIds(siblingStudentIds, dateRange, true).catch(() => {
+                if (questionsLoadIdRef.current === loadId) {
+                  toast.error("兄弟班级做题情况加载失败", "已恢复显示所选班级未做过的全部题目");
+                }
+                return null;
+              })
+              : Promise.resolve(new Set<string>()))
+            : Promise.resolve(null),
         ]);
+        // 所选班级（所选学生）已做或待做的题目：始终排除。
         excludeIds = Array.from(new Set([
           ...answeredIds,
           ...pendingAssignments.map((item) => item.questionId),
-          ...siblingAnsweredIds,
         ]));
+        if (siblingReady && siblingAnsweredIds) {
+          // #1768：“兄弟班级做过的题”= 所选班级没做过，但同年级其它班级做过的题。
+          // 取兄弟班级已做题目的白名单（交集）；所选班级已做/待做的题目仍由 excludeIds 排除。
+          onlyQuestionIds = [...siblingAnsweredIds];
+        }
       }
 
       const filter = {
@@ -451,6 +478,7 @@ export default function QuestionBankPage({
         criteria.directory = { kind: facetKind, requiredIds: refinementIds, preferFewer: manualSort === null };
       }
       if (answeredOnlyIds) criteria.answeredOnlyIds = [...answeredOnlyIds];
+      if (onlyQuestionIds) criteria.onlyQuestionIds = onlyQuestionIds;
       if (mode === "use" && selectedStudentIds.length > 0 && isTreeEnabled("knowledge") && trainingStatus !== "all") {
         criteria.trainingStatus = trainingStatus;
         criteria.mastery = await analyticsService.getKnowledgeMastery(selectedStudentIds, teacher.schoolId!, dateRange);
@@ -459,7 +487,7 @@ export default function QuestionBankPage({
       }
       if (questionsLoadIdRef.current !== loadId) return;
       const cacheKey = resourceCacheKey("question", {
-        teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject,
+        teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined,
       }, { filter, currentPage, pageSize, sortKey, ...(criteria.directory ? { directory: criteria.directory } : {}) });
       const cached = mode === "manage" ? readResourceCache<QuestionPage>(cacheKey) : null;
       if (cached && Array.isArray(cached.items) && Number.isFinite(cached.total)) {
@@ -477,21 +505,25 @@ export default function QuestionBankPage({
       setPageDirectoryNames(page.directoryNames);
       setFacets(page.directoryFacets || []);
       setTotalQuestionCount(page.total);
+      setSiblingWhitelistApplied(onlyQuestionIds !== null);
       if (mode === "manage") writeResourceCache(cacheKey, page);
     } catch (error) {
-      if (questionsLoadIdRef.current === loadId) console.error("加载题库失败", error);
+      if (questionsLoadIdRef.current === loadId) {
+        console.error("加载题库失败", error);
+        setSiblingWhitelistApplied(false);
+      }
     } finally {
       if (questionsLoadIdRef.current === loadId) {
         setLoading(false);
-        setFirstPageScope(resourceCacheKey("scope", { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject }, null));
+        setFirstPageScope(resourceCacheKey("scope", { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined }, null));
       }
     }
   }, [
     teacher, submittedKeyword, searchFields, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors, chapterLogic, knowledgeLogic, methodLogic, errorLogic,
     noChapter, noKnowledge, noMethod,
     selectedDifficulties, selectedTypes, selectedGrade, selectedYear, selectedSemester,
-    selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, siblingStudentIds, sortKey, trainingStatus, dateRange,
-    currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort,
+    selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, siblingStudentIds, siblingDoneFilterActive, siblingRosterReady, sortKey, trainingStatus, dateRange,
+    currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort, activeSubject,
   ]);
 
   useEffect(() => {
@@ -525,7 +557,7 @@ export default function QuestionBankPage({
   useEffect(() => {
     if (!teacher || !firstPageReady || !isTreeEnabled(visibleLeftTab)) return;
     let cancelled = false;
-    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: teacher.subject };
+    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined };
     const requests = {
       chapter: { label: "章节课", request: () => knowledgeService.getChapterTree(teacher.id, false), update: setChapterTree },
       knowledge: { label: "知识点", request: () => knowledgeService.getKnowledgeTree(teacher.id, false), update: setKnowledgeTree },
@@ -553,7 +585,7 @@ export default function QuestionBankPage({
       if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, label])]);
     });
     return () => { cancelled = true; };
-  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken]);
+  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken, activeSubject]);
 
   useEffect(() => {
     if (!teacher || !firstPageReady) return;
@@ -598,17 +630,39 @@ export default function QuestionBankPage({
   }, [teacher, selectedStudentIds.length, showStudentPicker]);
 
   // 勾选“兄弟班级做过的题”时，按同校同年级其它班级加载兄弟班级学生 ID。
+  // 名单未就绪时不请求兄弟班级做题情况，避免把“尚无兄弟班级学生”误当成“兄弟班级没做过题”。
   useEffect(() => {
     if (!siblingDoneFilterActive) {
       setSiblingRoster(null);
+      setSiblingRosterReady(false);
+      setSiblingRosterLoading(false);
       return;
     }
     let cancelled = false;
+    setSiblingRosterLoading(true);
+    setSiblingRosterReady(false);
     void loadSiblingRoster()
-      .then((roster) => { if (!cancelled) setSiblingRoster(roster); })
-      .catch(() => { if (!cancelled) setSiblingRoster(null); });
+      .then((roster) => {
+        if (cancelled) return;
+        setSiblingRoster(roster);
+        setSiblingRosterReady(true);
+        setSiblingRosterLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSiblingRoster(null);
+        setSiblingRosterReady(false);
+        setSiblingRosterLoading(false);
+        toast.error("兄弟班级名单加载失败", "已恢复显示所选班级未做过的全部题目");
+      });
     return () => { cancelled = true; };
   }, [siblingDoneFilterActive, loadSiblingRoster]);
+
+  // 切换所选学生后，“兄弟班级做过的题”回到默认不选，避免沿用上一批学生的口径。
+  const selectedStudentKey = selectedStudentIds.join(",");
+  useEffect(() => {
+    setShowSiblingDone(false);
+  }, [selectedStudentKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -649,7 +703,7 @@ export default function QuestionBankPage({
     }
 
     let cancelled = false;
-    const cacheKey = resourceCacheKey("question-stats", { teacherId: teacher.id, schoolId, subject: teacher.subject }, questions.map((question) => question.id));
+    const cacheKey = resourceCacheKey("question-stats", { teacherId: teacher.id, schoolId, subject: activeSubject || undefined }, questions.map((question) => question.id));
     const cached = readResourceCache<SchoolQuestionStat[]>(cacheKey, 30 * 1000);
     if (cached) setSchoolQuestionStats(new Map(cached.map((stat) => [stat.questionId, stat])));
     analyticsService.getSchoolQuestionStats(schoolId, questions.map((question) => question.id))
@@ -665,7 +719,7 @@ export default function QuestionBankPage({
     return () => {
       cancelled = true;
     };
-  }, [teacher, firstPageReady, questions, studentAnswerRecords]);
+  }, [teacher, firstPageReady, questions, studentAnswerRecords, activeSubject]);
 
   useEffect(() => {
     if (refreshToken === 0) return;
@@ -1397,7 +1451,7 @@ export default function QuestionBankPage({
                 </div>
                 <div className="flex flex-wrap items-start gap-3">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" checked={showDoneOnly} onChange={(e) => { setShowDoneOnly(e.target.checked); if (e.target.checked) { setExcludeDone(false); setExcludeSiblingDone(false); } }} />
+                  <input type="checkbox" checked={showDoneOnly} onChange={(e) => { setShowDoneOnly(e.target.checked); if (e.target.checked) { setExcludeDone(false); setShowSiblingDone(false); } }} />
                   做过的题目
                 </label>
                 <div className="flex flex-col gap-1.5">
@@ -1405,25 +1459,32 @@ export default function QuestionBankPage({
                   <input
                     type="checkbox"
                     checked={excludeDone}
-                    onChange={(e) => { setExcludeDone(e.target.checked); if (e.target.checked) setShowDoneOnly(false); else setExcludeSiblingDone(false); }}
+                    onChange={(e) => { setExcludeDone(e.target.checked); if (e.target.checked) setShowDoneOnly(false); else setShowSiblingDone(false); }}
                     className="w-4 h-4 rounded border-ink-300 text-gold-500 focus:ring-gold-500"
                   />
                   <span className="text-ink-600">自动排除做过和待做的题目</span>
                 </label>
                 {excludeDone && (
+                  <>
                   <label
                     className="flex items-center gap-1.5 text-xs cursor-pointer pl-6"
-                    title="同时排除同校同年级兄弟班级学生做过的题目"
+                    title="只看所选班级没做过、但同年级其它班级做过的题目"
                   >
                     <input
                       type="checkbox"
                       aria-label="兄弟班级做过的题"
-                      checked={excludeSiblingDone}
-                      onChange={(e) => setExcludeSiblingDone(e.target.checked)}
+                      checked={showSiblingDone}
+                      onChange={(e) => setShowSiblingDone(e.target.checked)}
                       className="w-3.5 h-3.5 rounded border-ink-300 text-gold-500 focus:ring-gold-500"
                     />
                     <span className="text-ink-600">兄弟班级做过的题</span>
                   </label>
+                  {showSiblingDone && siblingRosterLoading && (
+                    <span className="flex items-center gap-1 pl-6 text-xs text-ink-400">
+                      <Spinner size={12} /> 正在加载兄弟班级名单
+                    </span>
+                  )}
+                  </>
                 )}
                 </div>
                 </div>
@@ -1603,8 +1664,12 @@ export default function QuestionBankPage({
             <Card>
               <EmptyState
                 icon={<FileQuestion className="w-7 h-7" />}
-                title="未找到匹配的题目"
-                description={hasFilter ? "尝试调整筛选条件或清空筛选" : "您还没有题目，可以从导入文档开始"}
+                title={siblingWhitelistApplied ? "没有“所选班级没做过、但同年级其它班级做过”的题目" : "未找到匹配的题目"}
+                description={
+                  siblingWhitelistApplied
+                    ? "可取消勾选“兄弟班级做过的题”，或调整筛选条件"
+                    : hasFilter ? "尝试调整筛选条件或清空筛选" : "您还没有题目，可以从导入文档开始"
+                }
                 action={
                   hasFilter ? (
                     <Button variant="outline" size="sm" onClick={clearAllFilters}>

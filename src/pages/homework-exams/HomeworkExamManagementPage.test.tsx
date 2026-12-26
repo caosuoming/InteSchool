@@ -112,6 +112,28 @@ describe("作业考试管理页面", () => {
     expect(patch.regions![0].height).toBeCloseTo(0.3);
   });
 
+  it("files scanned originals under 作业和答题卡 in homework management and 试卷和答题卡 in exam management", async () => {
+    const scan = (id: string, scanKind: "ungraded" | "manual" | "correction") => ({
+      id, schoolId: "school-1", teacherId: "teacher-1", sheetType: "paper" as const, sheetId: "paper-1",
+      fileId: `file-${id}`, qrPayload: null, verified: false, studentId: null, status: "pending" as const,
+      createdAt: "2026-10-20T00:00:00Z", scanKind,
+    });
+    vi.mocked(scannerService.listPages).mockResolvedValue([scan("a", "ungraded"), scan("b", "manual"), scan("c", "correction")]);
+    const view = mount("homework");
+    fireEvent.click(await screen.findByText(/扫描件处理 · 3 张/));
+    expect(await screen.findByText("作业和答题卡 · 答题原图")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "作业和答题卡 · 答题原图（1 张）" })).toBeInTheDocument();
+    expect(screen.queryByText("试卷和答题卡 · 手阅原图 / 订正图象")).not.toBeInTheDocument();
+    view.unmount();
+
+    mount("exams");
+    fireEvent.click(await screen.findByText(/扫描件处理 · 3 张/));
+    expect(await screen.findByText("试卷和答题卡 · 手阅原图 / 订正图象")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "试卷和答题卡 · 手阅原图（1 张）" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "试卷和答题卡 · 订正图象（1 张）" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /答题原图/ })).not.toBeInTheDocument();
+  });
+
   it("offers a standalone blank answer sheet only from exam management", async () => {
     const view = mount("exams");
     expect(await screen.findByRole("link", { name: "制作空白答题卡" })).toHaveAttribute(

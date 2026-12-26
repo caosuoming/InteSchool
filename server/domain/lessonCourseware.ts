@@ -37,6 +37,7 @@ import { extractUnderlinedAnswers, renderKnowledgeInlineAnswers } from "../../sr
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { assertResourceCapacity } from "./quota.js";
 import { examPaperKnowledgePointIds, lectureKnowledgePointIds } from "./document-knowledge.js";
+import { activeRecords } from "./resource-recycle-bin.js";
 
 function matchFilter(c: LessonCourseware, filter: LessonCoursewareFilter): boolean {
   const lifecycleStatus = c.lifecycleStatus || "active";
@@ -304,7 +305,7 @@ function normalizeLegacyCoursewareLayout(courseware: LessonCourseware): LessonCo
     : courseware;
   if (normalized.sourceType !== "lecture" || !normalized.sourceId) return normalized;
 
-  const lecture = db.read("lectures").find((item) => item.id === normalized.sourceId);
+  const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === normalized.sourceId);
   if (!lecture) return normalized;
   const sourceQuestions = flattenLectureSections(lecture.sections)
     .filter((section) => section.type === "question");
@@ -1436,7 +1437,7 @@ export const lessonCoursewareService = {
     schoolClassIds?: string[],
   ): Promise<LessonCourseware> {
     const sourceId = typeof source === "string" ? source : source.id;
-    const examPaper = db.read("examPapers").find((item) =>
+    const examPaper = activeRecords<ExamPaper>("examPapers").find((item) =>
       item.id === sourceId && item.teacherId === teacherId);
     if (!examPaper) throw new Error("试卷不存在或无权访问");
 
@@ -1489,7 +1490,7 @@ export const lessonCoursewareService = {
     schoolClassIds?: string[],
   ): Promise<LessonCourseware> {
     const sourceId = typeof source === "string" ? source : source.id;
-    const lecture = db.read("lectures").find((item) =>
+    const lecture = activeRecords<Lecture>("lectures").find((item) =>
       item.id === sourceId && item.teacherId === teacherId);
     if (!lecture) throw new Error("讲义不存在或无权访问");
 
@@ -1587,7 +1588,7 @@ export const lessonCoursewareService = {
       }>;
     } = {},
   ): Promise<LessonCourseware> {
-    const source = db.read("coursewares").find((item) =>
+    const source = activeRecords<Courseware>("coursewares").find((item) =>
       item.id === sourceId && item.teacherId === teacherId);
     if (!source) throw new Error("课件不存在或无权访问");
     const mode = options.mode === "direct" ? "direct" : "editable";

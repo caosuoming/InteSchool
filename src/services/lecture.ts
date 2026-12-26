@@ -1,6 +1,7 @@
 import { rpcCall } from "./api";
 
 import type {
+  AnswerSheetSnapshot,
   ExtractedDocumentBlock,
   Lecture,
   LectureColumnTemplate,
@@ -73,6 +74,29 @@ export const lectureService = {
     return rpcCall("lecture", "markAnswerSheetCreated", [id, settings]) as any;
   },
 
+  /** 下载/打印即固化：此后该版本版面锁定，扫描按此快照识别。 */
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"]): Promise<Lecture> {
+    return rpcCall("lecture", "markAnswerSheetExported", [id, settings]) as any;
+  },
+
+  /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */
+  async revokeAnswerSheetDownload(id: string): Promise<Lecture> {
+    return rpcCall("lecture", "revokeAnswerSheetDownload", [id]) as any;
+  },
+
+  /** 撤销扫描：解除版面锁定；历史扫描件仍按原版面识别。 */
+  async revokeAnswerSheetScan(id: string): Promise<Lecture> {
+    return rpcCall("lecture", "revokeAnswerSheetScan", [id]) as any;
+  },
+
+  async listAnswerSheetSnapshots(id: string): Promise<AnswerSheetSnapshot[]> {
+    return rpcCall("lecture", "listAnswerSheetSnapshots", [id]) as any;
+  },
+
+  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
+    return rpcCall("lecture", "getAnswerSheetSnapshot", [id, revisionId]) as any;
+  },
+
   async listColumnTemplates(teacherId: string, schoolId: string): Promise<LectureColumnTemplate[]> {
     return rpcCall("lecture", "listColumnTemplates", [teacherId, schoolId]) as any;
   },
@@ -97,8 +121,21 @@ export const lectureService = {
     return rpcCall("lecture", "updateLecture", [id, patch]) as any;
   },
 
+  /** 软删除：讲义进入回收站。 */
   async deleteLecture(id: string): Promise<void> {
     return rpcCall("lecture", "deleteLecture", [id]) as any;
+  },
+
+  async listLectureRecycleBin(): Promise<Lecture[]> {
+    return rpcCall("lecture", "listLectureRecycleBin", []) as any;
+  },
+
+  async restoreLecture(id: string): Promise<Lecture> {
+    return rpcCall("lecture", "restoreLecture", [id]) as any;
+  },
+
+  async purgeLecture(id: string): Promise<void> {
+    return rpcCall("lecture", "purgeLecture", [id]) as any;
   },
 
   async duplicateLecture(sourceId: string, newTitle?: string): Promise<Lecture> {

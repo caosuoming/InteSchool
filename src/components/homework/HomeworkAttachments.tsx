@@ -2,23 +2,20 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   Download,
-  Pencil,
-  MousePointer2,
-  Undo2,
-  Eraser,
   ExternalLink,
   File,
   FileText,
   Image as ImageIcon,
   Minus,
   Plus,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { OfficeDocumentHtml } from "@/components/resource/OfficeDocumentHtml";
 import { HomeworkInkLayer, type Stroke } from "./HomeworkPaperAnnotation";
+import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "./HomeworkAnnotationToolbar";
+import { clampPanPoint } from "@/lib/pan-offset";
 import { cn } from "@/lib/utils";
 import { extractStoredFile } from "@/services/api";
 import type { ClassroomHomeworkAttachment } from "@/types";
@@ -57,6 +54,19 @@ function AttachmentIcon({ attachment, className }: {
   return <File className={className} />;
 }
 
+const IMAGE_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
+  toolbar: "图片批注工具栏",
+  browse: "移动图片",
+  annotate: "批注图片",
+  eraser: "批注橡皮擦",
+  penWidth: "批注笔画粗细",
+  color: "批注笔颜色",
+  undo: "撤销批注",
+  clear: "清空图片批注",
+  close: "关闭图片",
+  drag: "按住拖动工具栏",
+};
+
 function FullscreenImagePreview({
   attachment,
   onClose,
@@ -71,6 +81,7 @@ function FullscreenImagePreview({
   const [color, setColor] = useState("#ef4444");
   const [penWidth, setPenWidth] = useState(3);
   const [eraser, setEraser] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
@@ -78,6 +89,7 @@ function FullscreenImagePreview({
     setOffset({ x: 0, y: 0 });
     setStrokes([]);
     setDrawing(false);
+    setEraser(false);
   }, [attachment?.id]);
 
   useEffect(() => {
@@ -96,6 +108,17 @@ function FullscreenImagePreview({
 
   if (!attachment) return null;
 
+  const applyOffset = (next: { x: number; y: number }) => {
+    const image = imageRef.current?.getBoundingClientRect();
+    const viewportWidth = typeof window === "undefined" ? 0 : window.innerWidth || 0;
+    const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight || 0;
+    setOffset(clampPanPoint(
+      next,
+      { width: image?.width || 0, height: image?.height || 0 },
+      { width: viewportWidth, height: viewportHeight },
+    ));
+  };
+
   return createPortal(
     <div
       role="dialog"
@@ -106,74 +129,84 @@ function FullscreenImagePreview({
       <div className="absolute inset-0 overflow-hidden">
         <div className="flex min-h-full min-w-full items-center justify-center p-4 sm:p-8">
           <img
+            ref={imageRef}
             src={attachment.url}
             alt={attachment.name}
             draggable={false}
             className="max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] select-none object-contain touch-none cursor-move sm:max-h-[calc(100vh-4rem)] sm:max-w-[calc(100vw-4rem)]"
             style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom / 100})` }}
             onPointerDown={(event) => {
-              if (drawing || event.button !== 0) return;
+              if (drawing || drag.current || (event.button !== undefined && event.button !== 0)) return;
               event.currentTarget.setPointerCapture?.(event.pointerId);
               drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: offset.x, originY: offset.y };
             }}
             onPointerMove={(event) => {
               const start = drag.current;
-              if (start?.id === event.pointerId) setOffset({ x: start.originX + event.clientX - start.x, y: start.originY + event.clientY - start.y });
+              if (!start || start.id !== event.pointerId) return;
+              applyOffset({ x: start.originX + event.clientX - start.x, y: start.originY + event.clientY - start.y });
             }}
-            onPointerUp={() => { drag.current = null; }}
+            onPointerUp={(event) => { if (drag.current?.id === event.pointerId) drag.current = null; }}
             onPointerCancel={() => { drag.current = null; }}
             onLostPointerCapture={() => { drag.current = null; }}
           />
         </div>
       </div>
 
-      <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? 18 : penWidth}
-        kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
-      <div className="absolute right-4 top-4 flex items-center gap-1 rounded-xl border border-white/15 bg-black/70 p-1.5 text-white shadow-2xl backdrop-blur sm:right-6 sm:top-6">
+      <div
+        data-testid="homework-image-ink"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          transformOrigin: "center",
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom / 100})`,
+        }}
+      >
+        <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? 18 : penWidth}
+          kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
+      </div>
+      <HomeworkAnnotationToolbar
+        labels={IMAGE_TOOLBAR_LABELS}
+        drawing={drawing}
+        eraser={eraser}
+        color={color}
+        penWidth={penWidth}
+        canUndo={strokes.length > 0}
+        onBrowse={() => setDrawing(false)}
+        onAnnotate={() => { setEraser(false); setDrawing(true); }}
+        onEraser={() => { setEraser(true); setDrawing(true); }}
+        onColorChange={setColor}
+        onPenWidthChange={setPenWidth}
+        onUndo={() => setStrokes((items) => items.slice(0, -1))}
+        onClear={() => setStrokes([])}
+        onClose={onClose}
+        className="absolute right-4 top-4 sm:right-6 sm:top-6"
+      >
+        <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
         <button
           type="button"
           aria-label="缩小图片"
           disabled={zoom <= 50}
           onClick={() => setZoom((value) => Math.max(50, value - 25))}
-          className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-30"
+          className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-30"
         >
-          <Minus className="h-5 w-5" />
+          <Minus className="h-4 w-4" />
         </button>
-        <span className="w-14 text-center text-sm tabular-nums" aria-live="polite">{zoom}%</span>
+        <span className="w-12 text-center text-xs tabular-nums" aria-live="polite">{zoom}%</span>
         <button
           type="button"
           aria-label="放大图片"
           disabled={zoom >= 200}
           onClick={() => setZoom((value) => Math.min(200, value + 25))}
-          className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-30"
+          className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-30"
         >
-          <Plus className="h-5 w-5" />
+          <Plus className="h-4 w-4" />
         </button>
-        <button type="button" aria-label="重置图片位置" onClick={() => { setOffset({ x: 0, y: 0 }); setZoom(100); }} className="rounded px-2 py-2 hover:bg-white/15">复位</button>
-        <button type="button" aria-label="移动图片" aria-pressed={!drawing} onClick={() => setDrawing(false)} className={cn("rounded p-2", !drawing && "bg-amber-400 text-black")}><MousePointer2 className="h-5 w-5" /></button>
-        <button type="button" aria-label="批注图片" aria-pressed={drawing} onClick={() => setDrawing(true)} className={cn("rounded p-2", drawing && "bg-amber-400 text-black")}><Pencil className="h-5 w-5" /></button>
-        <button type="button" aria-label="批注橡皮擦" aria-pressed={eraser}
-          onClick={() => { setEraser((value) => !value); setDrawing(true); }}
-          className={cn("rounded p-2", eraser && "bg-amber-400 text-black")}><Eraser className="h-5 w-5" /></button>
-        <button type="button" aria-label="批注画笔" aria-pressed={!eraser} onClick={() => setEraser(false)}
-          className={cn("rounded p-2", !eraser && "bg-amber-400 text-black")}><Pencil className="h-5 w-5" /></button>
-        <select aria-label="批注笔画粗细" value={penWidth} onChange={(event) => setPenWidth(Number(event.target.value))}
-          className="rounded bg-neutral-800 px-2 py-1 text-xs">
-          {[2, 3, 5].map((width) => <option key={width} value={width}>{width}px</option>)}
-        </select>
-        <input type="color" aria-label="批注笔颜色" value={color} onChange={(event) => setColor(event.target.value)} className="h-8 w-8" />
-        <button type="button" aria-label="撤销批注" disabled={!strokes.length} onClick={() => setStrokes((items) => items.slice(0, -1))} className="rounded p-2 disabled:opacity-30"><Undo2 className="h-5 w-5" /></button>
-        <button type="button" aria-label="清空图片批注" disabled={!strokes.length} onClick={() => setStrokes([])} className="rounded p-2 disabled:opacity-30"><Eraser className="h-5 w-5" /></button>
-        <div className="mx-1 h-6 w-px bg-white/20" />
         <button
           type="button"
-          aria-label="关闭图片"
-          onClick={onClose}
-          className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/15"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+          aria-label="重置图片位置"
+          onClick={() => { setOffset({ x: 0, y: 0 }); setZoom(100); }}
+          className="rounded-lg bg-neutral-800 px-2 py-2 text-xs hover:bg-neutral-700"
+        >复位</button>
+      </HomeworkAnnotationToolbar>
     </div>,
     document.body,
   );

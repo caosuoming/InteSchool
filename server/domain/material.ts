@@ -8,6 +8,17 @@ import type {
 import { db } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { assertResourceCapacity } from "./quota.js";
+import type { TeacherRecord } from "../types.js";
+import {
+  activeRecords,
+  assertResourceOwner,
+  detachResourceReferences,
+  findTrashedRecord,
+  moveToRecycleBin,
+  removeRecord,
+  restoreFromRecycleBin,
+  trashedRecords,
+} from "./resource-recycle-bin.js";
 
 function matchFilter(m: Material, filter: ResourceFilter): boolean {
   if (filter.keyword) {
@@ -112,15 +123,14 @@ export function assertMathLabContent(content: unknown): void {
 export const materialService = {
   async listMaterials(filter: ResourceFilter = {}): Promise<Material[]> {
     await delay(300);
-    return db
-      .read("materials")
+    return activeRecords<Material>("materials")
       .filter((m) => matchFilter(m, filter))
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   },
 
   async getMaterial(id: string): Promise<Material | null> {
     await delay(200);
-    return db.read("materials").find((m) => m.id === id) || null;
+    return activeRecords<Material>("materials").find((m) => m.id === id) || null;
   },
 
   async createMaterial(
@@ -187,9 +197,36 @@ export const materialService = {
     return updated;
   },
 
+  /** 软删除：素材进入回收站，保留内容与归属，可撤销删除。 */
   async deleteMaterial(id: string): Promise<void> {
     await delay(200);
-    db.update("materials", (list) => list.filter((m) => m.id !== id));
+    moveToRecycleBin<Material>("materials", id, new Date().toISOString());
+  },
+
+  /** 回收站列表：仅包含已进入回收站的素材。 */
+  async listMaterialRecycleBin(teacher: TeacherRecord): Promise<Material[]> {
+    await delay(80);
+    return trashedRecords<Material>("materials")
+      .filter((material) => material.teacherId === teacher.id);
+  },
+
+  /** 撤销删除：素材回到原来的分类与目录位置。 */
+  async restoreMaterial(id: string, teacher: TeacherRecord): Promise<Material> {
+    await delay(120);
+    const trashed = findTrashedRecord<Material>("materials", id);
+    if (!trashed) throw new Error("回收站中不存在该素材");
+    assertResourceOwner(trashed, teacher, "无权撤销删除其他教师的素材");
+    return restoreFromRecycleBin<Material>("materials", id, new Date().toISOString());
+  },
+
+  /** 彻底删除：物理移除素材并清理关联引用，不可恢复。 */
+  async purgeMaterial(id: string, teacher: TeacherRecord): Promise<void> {
+    await delay(200);
+    const trashed = findTrashedRecord<Material>("materials", id);
+    if (!trashed) throw new Error("回收站中不存在该素材");
+    assertResourceOwner(trashed, teacher, "无权彻底删除其他教师的素材");
+    detachResourceReferences("material", id, new Date().toISOString());
+    removeRecord("materials", id);
   },
 
   /**
@@ -201,8 +238,7 @@ export const materialService = {
     schoolId?: string,
   ): Promise<Material[]> {
     const hash = computeKnowledgeHash(title, content);
-    return db
-      .read("materials")
+    return activeRecords<Material>("materials")
       .filter((m) => {
         if (m.type !== "knowledgeBlock") return false;
         if (m.duplicateHash !== hash) return false;
