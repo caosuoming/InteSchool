@@ -8,20 +8,10 @@ import {
   type Ref,
 } from "react";
 import {
-  Box,
-  CircleDot,
-  Compass,
-  Cuboid,
-  Dot,
   Eye,
   EyeOff,
-  Minus,
-  MousePointer2,
   Orbit,
   Plus,
-  Ruler,
-  Square,
-  Triangle,
   Trash2,
   Waypoints,
 } from "lucide-react";
@@ -52,6 +42,8 @@ import type {
   MathLabPanelHistoryState,
 } from "./MathLabPanelHandle";
 import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
+import { MathLabToolBar } from "./MathLabToolBar";
+import type { MathLabShapePreset } from "./MathLabToolCatalog";
 import {
   TOOL3D_HINTS,
   TOOL3D_LABELS,
@@ -69,33 +61,11 @@ import {
 } from "@/lib/geometry-history";
 import { formatNumber } from "@/lib/expression";
 import type { AppearanceMode } from "@/stores/settings";
+import type { ReactNode } from "react";
 import { GeoCanvas3D, type Canvas3DClickPayload } from "./GeoCanvas3D";
 import { mathLabPalette } from "./palette";
 
 const EMPTY_SOLID: SolidDocument = { objects: [] };
-
-const SHAPE_PRESETS: { id: string; label: string; icon: typeof Box }[] = [
-  { id: "cuboid", label: "长方体", icon: Cuboid },
-  { id: "prism", label: "三棱柱", icon: Box },
-  { id: "pyramid", label: "四棱锥", icon: Triangle },
-];
-
-const TOOL_GROUPS: Tool3D[][] = [
-  ["move", "point", "edge", "face"],
-  ["midpoint", "distance", "angle", "area", "volume"],
-];
-
-const TOOL_ICONS: Record<Tool3D, typeof Dot> = {
-  move: MousePointer2,
-  point: Dot,
-  edge: Minus,
-  face: Square,
-  midpoint: CircleDot,
-  distance: Ruler,
-  angle: Compass,
-  area: Triangle,
-  volume: Box,
-};
 
 function formatSolidValue(document: SolidDocument, object: SolidObject): string {
   const info = solidObjectValue(document, object);
@@ -134,6 +104,8 @@ export interface MathLab3DPanelProps {
   /** 把撤销 / 重做 / 清空操作与可用状态上报给页面级工具条。 */
   onHistoryStateChange?: (state: MathLabPanelHistoryState) => void;
   actionRef?: Ref<MathLabPanelHandle>;
+  /** 页面级 2D / 3D 标签，与一级工具栏同排显示。 */
+  dimensionTabs?: ReactNode;
 }
 
 export function MathLab3DPanel({
@@ -143,6 +115,7 @@ export function MathLab3DPanel({
   onDocumentChange,
   onHistoryStateChange,
   actionRef,
+  dimensionTabs,
 }: MathLab3DPanelProps) {
   const palette = useMemo(() => mathLabPalette(appearance), [appearance]);
   const [history, setHistory] = useState<HistoryState<SolidDocument>>(
@@ -245,7 +218,7 @@ export function MathLab3DPanel({
     return () => window.removeEventListener("pointerup", release);
   }, []);
 
-  const handlePreset = useCallback((preset: string) => {
+  const handlePreset = useCallback((preset: MathLabShapePreset) => {
     const created = preset === "cuboid"
       ? addCuboid(document)
       : preset === "prism"
@@ -332,65 +305,24 @@ export function MathLab3DPanel({
 
   return (
     <div className="space-y-3" data-testid="math-lab-3d-panel">
-      <Card className="p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {TOOL_GROUPS.map((group, groupIndex) => (
-            <div key={groupIndex} className="flex items-center gap-1 rounded-lg border border-ink-100 bg-mist/60 p-1">
-              {group.map((item) => {
-                const Icon = TOOL_ICONS[item];
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    title={TOOL3D_LABELS[item]}
-                    aria-label={TOOL3D_LABELS[item]}
-                    aria-pressed={tool === item}
-                    onClick={() => {
-                      setTool(item);
-                      setPendingIds([]);
-                      setHint(TOOL3D_HINTS[item]);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
-                      tool === item
-                        ? "bg-ink-900 text-gold-300 shadow-sm"
-                        : "text-ink-600 hover:bg-paper hover:text-ink-900",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span className="hidden xl:inline">{TOOL3D_LABELS[item]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          <div className="flex items-center gap-1 rounded-lg border border-ink-100 bg-mist/60 p-1">
-            {SHAPE_PRESETS.map((preset) => {
-              const Icon = preset.icon;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  title={`添加${preset.label}`}
-                  aria-label={`添加${preset.label}`}
-                  onClick={() => handlePreset(preset.id)}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-600 transition-colors hover:bg-paper hover:text-ink-900"
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden 2xl:inline">{preset.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {(canFinishFace || (tool === "volume" && pendingIds.length >= 4)) && (
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="gold" size="sm" onClick={() => handleFaceComplete(pendingIds)}>
-                <Waypoints className="h-3.5 w-3.5" />
-                {tool === "volume" ? "计算体积" : "完成面"}
-              </Button>
-            </div>
-          )}
-        </div>
+      <Card className="p-2">
+        <MathLabToolBar
+          dimension="3d"
+          activeTool={tool}
+          leading={dimensionTabs}
+          onSelectTool={(item) => {
+            setTool(item);
+            setPendingIds([]);
+            setHint(TOOL3D_HINTS[item]);
+          }}
+          onSelectPreset={handlePreset}
+          trailing={canFinishFace ? (
+            <Button variant="gold" size="sm" onClick={() => handleFaceComplete(pendingIds)}>
+              <Waypoints className="h-3.5 w-3.5" />
+              {tool === "volume" ? "计算体积" : "完成面"}
+            </Button>
+          ) : undefined}
+        />
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-500">
           <span className="rounded bg-gold-50 px-2 py-0.5 font-medium text-gold-700">
             当前工具：{TOOL3D_LABELS[tool]}

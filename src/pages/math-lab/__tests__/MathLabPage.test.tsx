@@ -126,6 +126,7 @@ let fullscreenElement: Element | null;
 
 describe("MathLabPage", () => {
   beforeEach(() => {
+    window.localStorage.removeItem("inteschool:math-lab:quick-tools:v1");
     vi.clearAllMocks();
     installPointerEventPolyfill();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
@@ -239,22 +240,37 @@ describe("MathLabPage", () => {
     expect(screen.getByRole("button", { name: "全屏" })).toBeInTheDocument();
   });
 
-  it("renders page-level actions in the tab row and keeps them out of the 2D/3D panels", async () => {
+  it("aligns compact page actions with the title and embeds 2D/3D tabs in the primary toolbar", async () => {
     renderPage();
-    const tabRow = screen.getByTestId("math-lab-tab-row");
-    const actions = within(tabRow).getByTestId("math-lab-page-actions");
+    const header = screen.getByTestId("math-lab-header");
+    const title = within(header).getByRole("heading", { name: "数学实验" });
+    const actions = within(header).getByTestId("math-lab-page-actions");
+    expect(title).toBeInTheDocument();
     expect(within(actions).getByTestId("math-lab-page-save")).toBeInTheDocument();
     expect(within(actions).getByRole("button", { name: "全屏" })).toBeInTheDocument();
     expect(within(actions).getByRole("button", { name: /撤销/ })).toBeInTheDocument();
     expect(within(actions).getByRole("button", { name: /重做/ })).toBeInTheDocument();
     expect(within(actions).getByRole("button", { name: /清空/ })).toBeInTheDocument();
-    // 标签行中的全局操作位于“平面几何/立体几何”之后
-    const labels = within(tabRow).getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"));
-    expect(labels).toEqual(["平面几何", "立体几何"]);
+    expect(actions.className).toContain("flex-nowrap");
+    expect(actions.className).toContain("gap-0.5");
 
-    const panel = screen.getByTestId("math-lab-2d-panel");
+    const primary = screen.getByTestId("math-lab-2d-primary-toolbar");
+    const tabRow = within(primary).getByTestId("math-lab-tab-row");
+    const labels = within(tabRow).getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"));
+    expect(labels).toEqual(["2D", "3D"]);
+    expect(screen.queryByRole("tab", { name: "平面几何" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "立体几何" })).not.toBeInTheDocument();
+    expect(primary).toHaveAttribute("role", "toolbar");
+    expect(primary).toHaveAttribute("aria-label", "2D 数学实验一级工具栏");
+
+    fireEvent.click(screen.getByRole("tab", { name: "3D" }));
+    const primary3d = screen.getByTestId("math-lab-3d-primary-toolbar");
+    expect(within(primary3d).getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual(["2D", "3D"]);
+    expect(within(header).getByTestId("math-lab-page-actions")).toBe(actions);
+
+    const panel3d = screen.getByTestId("math-lab-3d-panel");
     for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
-      expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+      expect(within(panel3d).queryByRole("button", { name })).not.toBeInTheDocument();
     }
   });
 
@@ -285,13 +301,14 @@ describe("MathLabPage", () => {
     fireEvent.click(clear);
     expect(screen.getAllByText(/0 个对象/).length).toBeGreaterThan(0);
 
-    // 3D 面板共用同一行全局操作
-    fireEvent.click(screen.getByRole("tab", { name: "立体几何" }));
+    // 3D 面板共用同一标题行全局操作
+    fireEvent.click(screen.getByRole("tab", { name: "3D" }));
     const panel3d = screen.getByTestId("math-lab-3d-panel");
     for (const name of [/保存到素材库/, /全屏/, /退出全屏/, /^撤销$/, /^重做$/, /^清空$/]) {
       expect(within(panel3d).queryByRole("button", { name })).not.toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: /撤销/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "常用模型" }));
     fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
     expect(screen.getByRole("button", { name: /撤销/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /撤销/ }));
@@ -319,7 +336,7 @@ describe("MathLabPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("math-lab-page")).toHaveAttribute("data-fullscreen", "false");
     });
-    expect(within(screen.getByTestId("math-lab-tab-row")).getByTestId("math-lab-page-actions"))
+    expect(within(screen.getByTestId("math-lab-header")).getByTestId("math-lab-page-actions"))
       .toBeInTheDocument();
   });
 
@@ -515,7 +532,8 @@ describe("MathLabPage", () => {
 
   it("edits selected solid properties including face opacity and rename", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "立体几何" }));
+    fireEvent.click(screen.getByRole("tab", { name: "3D" }));
+    fireEvent.click(screen.getByRole("button", { name: "常用模型" }));
     fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
     const faceRow = screen.getAllByTestId(/^solid-row-/).find((row) => row.textContent?.includes("面"));
     expect(faceRow).toBeTruthy();
@@ -537,7 +555,8 @@ describe("MathLabPage", () => {
 
   it("saves the 3D document snapshot with the selected tab", async () => {
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "立体几何" }));
+    fireEvent.click(screen.getByRole("tab", { name: "3D" }));
+    fireEvent.click(screen.getByRole("button", { name: "常用模型" }));
     fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
     fireEvent.click(screen.getByTestId("math-lab-page-save"));
     fireEvent.change(await screen.findByLabelText("素材标题"), { target: { value: "长方体模型" } });

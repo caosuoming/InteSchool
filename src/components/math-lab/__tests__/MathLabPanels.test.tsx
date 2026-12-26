@@ -127,6 +127,7 @@ describe("math lab palette", () => {
 
 describe("MathLab2DPanel", () => {
   beforeEach(() => {
+    window.localStorage.removeItem("inteschool:math-lab:quick-tools:v1");
     installPointerEventPolyfill();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
   });
@@ -217,7 +218,8 @@ describe("MathLab2DPanel", () => {
     pointer(canvas, "pointerUp", CENTER.x + 20, CENTER.y + 20);
     expect(screen.getAllByTestId(/^algebra-row-/)[0].textContent).not.toBe(before);
 
-    // 度量长度：点击两个已有点（B、C）
+    // 度量长度：在二级工具栏选择后，点击两个已有点（B、C）
+    fireEvent.click(screen.getByRole("button", { name: "度量" }));
     fireEvent.click(screen.getByRole("button", { name: "度量长度" }));
     clickCanvas(canvas, CENTER.x + 60, CENTER.y);
     clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
@@ -260,6 +262,7 @@ describe("MathLab2DPanel", () => {
 
 describe("MathLab3DPanel", () => {
   beforeEach(() => {
+    window.localStorage.removeItem("inteschool:math-lab:quick-tools:v1");
     installPointerEventPolyfill();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
   });
@@ -274,6 +277,7 @@ describe("MathLab3DPanel", () => {
     expect(screen.getByTitle("重做")).toBeDisabled();
     expect(screen.getByTitle("清空画布")).toBeDisabled();
     expect(screen.getByText(/暂无立体对象/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "常用模型" }));
     fireEvent.click(screen.getByRole("button", { name: "添加长方体" }));
     expect(screen.getByText(/8 顶点/)).toBeInTheDocument();
     expect(screen.getByText(/36 体积/)).toBeInTheDocument();
@@ -320,7 +324,8 @@ describe("MathLab3DPanel", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /完成面/ }).at(-1)!);
     expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已创建多边形面");
 
-    // 体积工具：在空白处依次创建 4 个顶点并通过“计算体积”完成
+    // 体积工具：在二级工具栏选择，依次点击 4 个顶点后自动完成
+    fireEvent.click(screen.getByRole("button", { name: "度量" }));
     fireEvent.click(screen.getByRole("button", { name: "度量体积" }));
     clickCanvas(canvas, 80, 80);
     clickCanvas(canvas, 150, 80);
