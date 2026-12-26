@@ -1911,20 +1911,28 @@ describe("PresentationMode", () => {
     );
     expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-models-state", "collapsed");
 
-    await user.click(screen.getByRole("button", { name: "展开工具栏" }));
+    await user.click(screen.getByTestId("math-lab-embed"));
+    await user.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
     expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-dock-state", "expanded");
     const tools = screen.getAllByTestId("math-lab-embed-dock-tool");
-    expect(tools.length).toBeGreaterThan(15);
+    expect(tools.length).toBeGreaterThan(8);
     // 按钮尺寸固定，画布缩放不会放大或缩小工具
     for (const node of tools) expect(node.className).toContain("h-9");
 
-    await user.click(screen.getByRole("button", { name: "展开常见数学模型" }));
+    expect(screen.queryByRole("button", { name: "插入正方体" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "数学实验立体几何小组件" }));
+    await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
+    expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
+    expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(3);
+    expect(screen.getByText("立体展示区 B", { selector: "strong" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
     expect(screen.getByRole("button", { name: "插入正方体" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "插入圆柱" }));
-    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
+    expect(screen.getAllByTestId("math-lab-embed").at(-1)).toHaveAttribute("data-math-lab-tab", "3d");
   });
 
-  it("does not mount the math lab dock on slides without math lab elements", () => {
+  it("keeps the two classroom launchers available on slides without math lab elements", () => {
     render(
       <PresentationMode
         slides={slides}
@@ -1935,7 +1943,8 @@ describe("PresentationMode", () => {
         onExit={vi.fn()}
       />,
     );
-    expect(screen.queryByTestId("math-lab-embed-dock")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "数学实验立体几何小组件" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "数学实验编辑工具" })).toBeInTheDocument();
   });
 
   it("shows question options by default and keeps only answer and analysis as display toggles", async () => {

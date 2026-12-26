@@ -26,6 +26,7 @@ import {
 } from "@/lib/geometry3d";
 import { formatNumber } from "@/lib/expression";
 import { hexWithAlpha, type MathLabPalette } from "./palette";
+import { isEdgeOccluded3D } from "@/lib/geometry3d-occlusion";
 
 export type Tool3D =
   | "move"
@@ -256,7 +257,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   }[] = [];
   const edges: {
     id: string; from: ProjectedPoint3; to: ProjectedPoint3; depth: number;
-    color?: string; lineWidth?: number;
+    color?: string; lineWidth?: number; hidden: boolean; arrow: boolean;
   }[] = [];
   const points: {
     id: string; label: string; free: boolean; projected: ProjectedPoint3;
@@ -271,6 +272,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   for (const object of document.objects) {
     if (!object.visible && !pendingSet.has(object.id)) continue;
     if (isPoint3D(object)) {
+      if (object.style?.axisOrigin) continue;
       const world = resolvePoint3(document, object.id);
       if (!world) continue;
       points.push({
@@ -297,6 +299,8 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
         depth: (from.depth + to.depth) / 2,
         color: object.style?.color,
         lineWidth: object.style?.lineWidth,
+        hidden: isEdgeOccluded3D(document, object.id, camera, center),
+        arrow: object.style?.arrow === true,
       });
       continue;
     }
@@ -396,7 +400,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     ctx.beginPath();
     ctx.moveTo(edge.from.screenX, edge.from.screenY);
     ctx.lineTo(edge.to.screenX, edge.to.screenY);
-    ctx.setLineDash(pending ? [6, 4] : []);
+    ctx.setLineDash(pending || edge.hidden ? [6, 4] : []);
     if (selected) {
       ctx.strokeStyle = hexWithAlpha(palette.selection, 0.32);
       ctx.lineWidth = baseWidth + 7;
@@ -406,6 +410,17 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     ctx.lineWidth = selected ? baseWidth + 1.2 : pending ? baseWidth + 0.8 : baseWidth;
     ctx.stroke();
     ctx.setLineDash([]);
+    if (edge.arrow && !edge.hidden) {
+      const angle = Math.atan2(edge.to.screenY - edge.from.screenY, edge.to.screenX - edge.from.screenX);
+      const size = 10;
+      ctx.beginPath();
+      ctx.moveTo(edge.to.screenX, edge.to.screenY);
+      ctx.lineTo(edge.to.screenX - Math.cos(angle - Math.PI / 6) * size, edge.to.screenY - Math.sin(angle - Math.PI / 6) * size);
+      ctx.lineTo(edge.to.screenX - Math.cos(angle + Math.PI / 6) * size, edge.to.screenY - Math.sin(angle + Math.PI / 6) * size);
+      ctx.closePath();
+      ctx.fillStyle = selected ? palette.selection : baseColor;
+      ctx.fill();
+    }
   }
 
   for (const point of points) {
@@ -723,6 +738,7 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
         ),
       )}
       data-testid="geo-canvas-3d-container"
+      data-hidden-edge-ids={document.objects.filter((object) => isEdge3D(object) && isEdgeOccluded3D(document, object.id, camera, center)).map((object) => object.id).join(",")}
     >
       <canvas
         ref={canvasRef}

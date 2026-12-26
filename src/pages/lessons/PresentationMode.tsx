@@ -34,7 +34,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { inlineAnswerAnimationOrders } from "@/lib/lesson-inline-answers";
-import type { LessonSlide, LessonSlideElement, LessonSlideTextElement, Question, HomeworkClassOverviewRecord } from "@/types";
+import type { LessonSlide, LessonSlideElement, LessonSlideMathLabElement, LessonSlideTextElement, Question, HomeworkClassOverviewRecord } from "@/types";
 import { cn } from "@/lib/utils";
 import { getMaximumContrastTextColor, normalizeHexColor } from "@/lib/color-contrast";
 import { eligibleLotteryStudents, pickWeightedLotteryStudent, studentLotteryDurationMs } from "@/lib/student-lottery";
@@ -43,6 +43,10 @@ import {
   hasLessonElementAnimation,
 } from "@/lib/lesson-animation";
 import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
+import { createMathLabSolidDisplay, mathLabGroupLabel } from "@/lib/math-lab-classroom";
+import { createMathLabSnapshot, serializeMathLabExperiment } from "@/lib/math-lab-material";
+import { genId } from "@/lib/service-utils";
+import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
 import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
 import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
@@ -1097,6 +1101,7 @@ export function PresentationMode({
   const [sidePanel, setSidePanel] = useState<{ side: Side; tab: SideTab } | null>(null);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [elementOverrides, setElementOverrides] = useState<Record<string, LessonSlideElement[]>>({});
+  const [mathLabToolsAvailable, setMathLabToolsAvailable] = useState(false);
   const [animationProgress, setAnimationProgress] = useState<Record<string, number>>({});
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [boardsBySlide, setBoardsBySlide] = useState<Record<string, BoardPage[]>>({});
@@ -1346,7 +1351,9 @@ export function PresentationMode({
   );
   const questionRevealElements = visibleSlideElements.filter(isQuestionRevealElement);
   const regularVisibleSlideElements = visibleSlideElements.filter((element) => !isQuestionRevealElement(element));
-  const hasMathLabElement = regularVisibleSlideElements.some((element) => element.kind === "mathLab");
+  const hasMathLabElement = regularVisibleSlideElements.some((element) => element.kind === "mathLab") || mathLabToolsAvailable;
+  const solidDisplays = regularVisibleSlideElements.flatMap((element) => element.kind === "mathLab" && element.title.startsWith("立体展示区 ")
+    ? [{ id: element.id, label: element.title.slice("立体展示区 ".length) }] : []);
   const mathCourseware = (coursewareSubject || "").trim() === "数学";
 
   const questionContentControls = currentSlide?.questionSnapshot
@@ -1428,6 +1435,7 @@ export function PresentationMode({
     setQuestionVisibility({ ...DEFAULT_PRESENTATION_QUESTION_VISIBILITY });
     setSidePanel(null);
     setSelectedElementId(null);
+    setMathLabToolsAvailable(false);
     setPresetMenuToolId(null);
     setEraserSizeMenuOpen(false);
     setClearConfirmOpen(false);
@@ -1528,6 +1536,32 @@ export function PresentationMode({
       ...current,
       [currentSlide.id]: currentElements.map((element) => changedById.get(element.id) ?? element),
     }));
+  };
+
+  const updateMathLabElement = (element: LessonSlideMathLabElement) => {
+    if (!currentSlide) return;
+    setElementOverrides((current) => {
+      const source = current[currentSlide.id] ?? currentElements;
+      return { ...current, [currentSlide.id]: source.map((item) => item.id === element.id ? element : item) };
+    });
+  };
+
+  const addSolidDisplay = () => {
+    if (!currentSlide) return;
+    const groupIndex = currentElements.filter((element) => element.kind === "mathLab" && element.title.startsWith("立体展示区 ")).length;
+    const label = mathLabGroupLabel(groupIndex);
+    const id = genId("math-lab-display");
+    const element: LessonSlideElement = {
+      id, kind: "mathLab", title: `立体展示区 ${label}`,
+      content: serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: createMathLabSolidDisplay(groupIndex) })),
+      x: 8 + (groupIndex % 2) * 46, y: 8 + (Math.floor(groupIndex / 2) % 2) * 46, width: 44, height: 44,
+    };
+    setElementOverrides((current) => {
+      const source = current[currentSlide.id] ?? currentElements;
+      return { ...current, [currentSlide.id]: [...source, element] };
+    });
+    setMathLabToolsAvailable(true);
+    setSelectedElementId(id);
   };
 
   const updateQuestionPanelElement = useCallback((
@@ -2854,6 +2888,7 @@ export function PresentationMode({
                   enableScheduledMediaPlayback
                   selectedElementId={selectedElementId}
                   onSelectElement={setSelectedElementId}
+                  onMathLabElementChange={updateMathLabElement}
                   onElementsChange={updateVisibleElements}
                   className="h-full w-full aspect-auto rounded-none shadow-none"
                   canvasStyle={{ backgroundColor: effectivePageBackgroundColor }}
@@ -2904,8 +2939,15 @@ export function PresentationMode({
 
         {linkedBoardIndex === null && renderMainWriting("z-10")}
 
+        {!hasMathLabElement && <div className="pointer-events-auto absolute left-1 top-1/2 z-[95] -translate-y-1/2">
+          <MathLabEmbedDock showModels={mathCourseware} solidDisplays={[]} activeDisplayId={null}
+            onAddSolidDisplay={addSolidDisplay} onSelectSolidDisplay={() => undefined} />
+        </div>}
         {hasMathLabElement && (
-          <MathLabEmbedDock showModels={mathCourseware} />
+          <MathLabEmbedDock showModels={mathCourseware} solidDisplays={solidDisplays}
+            activeDisplayId={solidDisplays.some((item) => item.id === selectedElementId) ? selectedElementId : null}
+            onAddSolidDisplay={addSolidDisplay}
+            onSelectSolidDisplay={(id) => { setSelectedElementId(id); useMathLabEmbedStore.getState().selectSession(id); }} />
         )}
 
         {renderSideRail("left")}

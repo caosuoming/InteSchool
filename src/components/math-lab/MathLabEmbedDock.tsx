@@ -1,354 +1,188 @@
-import { useCallback, useRef } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  Blocks,
-  Box,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Circle,
-  CircleDot,
-  Compass,
-  Cone,
-  Crosshair,
-  Cuboid,
-  Cylinder,
-  Dot,
-  Equal,
-  FlaskConical,
-  GitCommitHorizontal,
-  Grid2x2,
-  Layers,
-  LocateFixed,
-  Minus,
-  MousePointer2,
-  MoveUpRight,
-  Package,
-  Pentagon,
-  Plus,
-  Pyramid,
-  RotateCcw,
-  Ruler,
-  Slash,
-  Square,
-  Triangle,
-  Waypoints,
-  type LucideIcon,
+  ArrowUpRight, Blocks, Box, Circle, CircleDot, Compass, Cone, Crosshair,
+  Cuboid, Cylinder, Dot, Equal, Eye, EyeOff, GitCommitHorizontal, Grid2x2,
+  Layers, LocateFixed, Minus, MousePointer2, MoveUpRight, Package, Pentagon,
+  Plus, Pyramid, Redo2, RotateCcw, Ruler, Slash, SlidersHorizontal, Square,
+  Trash2, Triangle, Undo2, Waypoints, X, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
 import { TOOL2D_HINTS, TOOL2D_LABELS, type Tool2D } from "@/lib/geometry2d-tools";
 import { TOOL3D_HINTS, TOOL3D_LABELS, type Tool3D } from "@/lib/geometry3d-tools";
 import { MATH_MODEL_PRESETS, type MathModelId } from "@/lib/math-lab-models";
-
-/** 工具按钮固定尺寸：画布缩放只改变画布视图，不会放大或缩小这些按钮。 */
-const TOOL_BUTTON_CLASS = "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors";
-const SCROLL_STEP = 108;
+import {
+  DEFAULT_MATH_LAB_QUICK_ACTIONS,
+  MATH_LAB_QUICK_ACTION_STORAGE_KEY,
+  loadMathLabQuickActions,
+  type CoordinateAxis,
+  type MathLabDimension,
+  type MathLabQuickAction,
+} from "@/lib/math-lab-classroom";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
 
 const TOOL2D_ICONS: Record<Tool2D, LucideIcon> = {
-  move: MousePointer2,
-  point: Dot,
-  segment: Minus,
-  line: Slash,
-  ray: MoveUpRight,
-  polygon: Pentagon,
-  circle: Circle,
-  midpoint: GitCommitHorizontal,
-  intersection: Crosshair,
-  perpendicular: Compass,
-  parallel: Equal,
-  length: Ruler,
-  angle: Compass,
-  area: Triangle,
+  move: MousePointer2, point: Dot, segment: Minus, line: Slash, ray: MoveUpRight,
+  polygon: Pentagon, circle: Circle, midpoint: GitCommitHorizontal, intersection: Crosshair,
+  perpendicular: Compass, parallel: Equal, length: Ruler, angle: Compass, area: Triangle,
 };
-
-const TOOL2D_GROUPS: Tool2D[][] = [
-  ["move", "point"],
-  ["segment", "line", "ray", "polygon", "circle"],
-  ["midpoint", "intersection", "perpendicular", "parallel"],
-  ["length", "angle", "area"],
-];
-
 const TOOL3D_ICONS: Record<Tool3D, LucideIcon> = {
-  move: MousePointer2,
-  point: Dot,
-  edge: Minus,
-  face: Square,
-  midpoint: CircleDot,
-  distance: Ruler,
-  angle: Compass,
-  area: Triangle,
-  volume: Box,
+  move: MousePointer2, point: Dot, edge: Minus, face: Square, midpoint: CircleDot,
+  distance: Ruler, angle: Compass, area: Triangle, volume: Box,
 };
-
-const TOOL3D_GROUPS: Tool3D[][] = [
-  ["move", "point", "edge", "face"],
-  ["midpoint", "distance", "angle", "area", "volume"],
-];
-
 const MODEL_ICONS: Record<MathModelId, LucideIcon> = {
-  cube: Box,
-  cuboid: Cuboid,
-  parallelepiped: Package,
-  prism: Layers,
-  regularPrism: Blocks,
-  pyramid: Pyramid,
-  tetrahedron: Triangle,
-  cylinder: Cylinder,
-  cone: Cone,
+  cube: Box, cuboid: Cuboid, parallelepiped: Package, prism: Layers, regularPrism: Blocks,
+  pyramid: Pyramid, tetrahedron: Triangle, cylinder: Cylinder, cone: Cone,
 };
+const TOOLS_2D = Object.keys(TOOL2D_LABELS) as Tool2D[];
+const TOOLS_3D = Object.keys(TOOL3D_LABELS) as Tool3D[];
 
-export interface MathLabEmbedDockProps {
-  /** 是否为数学课课件；只有数学课件才在工具栏下方折叠常见数学模型。 */
-  showModels?: boolean;
-  className?: string;
+interface ToolButtonProps {
+  label: string;
+  hint?: string;
+  active?: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+  dimension?: MathLabDimension;
+  tool?: string;
+}
+function ToolButton({ label, hint, active, onClick, children, dimension, tool }: ToolButtonProps) {
+  return <button type="button" aria-label={label} aria-pressed={active} title={hint || label} onClick={onClick}
+    data-testid="math-lab-embed-dock-tool" data-tool-dimension={dimension} data-tool={tool}
+    className={cn("inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors",
+      active ? "bg-ink-900 text-gold-300" : "bg-mist/70 text-ink-700 hover:bg-gold-50 hover:text-ink-900")}>
+    {children}<span>{label}</span>
+  </button>;
 }
 
-/**
- * 课件 / 上课页中数学实验的页面级工具栏：
- * - 折叠在整个上课页面的左侧，按钮尺寸固定，画布缩放不会影响工具大小；
- * - 工具较多显示不下时，可通过上下按钮滚动显示；
- * - 数学课课件在工具栏下方再折叠常见数学模型（正方体、平行六面体、棱锥、棱柱、圆柱、圆锥等）。
- */
-export function MathLabEmbedDock({ showModels = false, className }: MathLabEmbedDockProps) {
+export interface MathLabEmbedDockProps {
+  showModels?: boolean;
+  className?: string;
+  solidDisplays?: { id: string; label: string }[];
+  activeDisplayId?: string | null;
+  onAddSolidDisplay?: () => void;
+  onSelectSolidDisplay?: (id: string) => void;
+}
+
+/** 上课页左侧的圆锥“小组件”和线段“简易编辑”两个独立入口。 */
+export function MathLabEmbedDock({ showModels = false, className, solidDisplays = [], activeDisplayId = null, onAddSolidDisplay = () => undefined, onSelectSolidDisplay = () => undefined }: MathLabEmbedDockProps) {
   const session = useMathLabEmbedStore((state) => state.session);
-  const expanded = useMathLabEmbedStore((state) => state.dockExpanded);
-  const modelsExpanded = useMathLabEmbedStore((state) => state.modelsExpanded);
-  const setDockExpanded = useMathLabEmbedStore((state) => state.setDockExpanded);
-  const setModelsExpanded = useMathLabEmbedStore((state) => state.setModelsExpanded);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<"tools" | "widgets" | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [expression, setExpression] = useState("");
+  const [quickActions, setQuickActions] = useState(() => loadMathLabQuickActions(typeof window === "undefined" ? null : window.localStorage));
+  const dimension: MathLabDimension = session?.tab ?? "2d";
+  const actions = session?.actions;
 
-  const scrollList = useCallback((direction: "up" | "down") => {
-    const list = listRef.current;
-    if (!list) return;
-    list.scrollTop += direction === "up" ? -SCROLL_STEP : SCROLL_STEP;
-  }, []);
+  useEffect(() => { setSettingsOpen(false); }, [open]);
+  const toggleQuickAction = (action: MathLabQuickAction) => {
+    const current = quickActions[dimension];
+    const next = { ...quickActions, [dimension]: current.includes(action) ? current.filter((item) => item !== action) : [...current, action] };
+    setQuickActions(next);
+    try { window.localStorage.setItem(MATH_LAB_QUICK_ACTION_STORAGE_KEY, JSON.stringify(next)); } catch { /* 无存储权限时仍可在本次课堂使用 */ }
+  };
 
-  if (!session) return null;
+  const runQuickAction = (action: MathLabQuickAction) => {
+    if (!actions) return;
+    if (action.startsWith("axis:")) actions.addAxis(action.slice(5) as CoordinateAxis);
+    else if (action.startsWith("2d:")) { actions.switchTab("2d"); actions.selectTool2d(action.slice(3) as Tool2D); }
+    else { actions.switchTab("3d"); actions.selectTool3d(action.slice(3) as Tool3D); }
+  };
+  const quickLabel = (action: MathLabQuickAction) => action.startsWith("axis:")
+    ? `${action.slice(5)} 轴` : action.startsWith("2d:") ? TOOL2D_LABELS[action.slice(3) as Tool2D] : TOOL3D_LABELS[action.slice(3) as Tool3D];
 
-  const { actions } = session;
-
-  return (
-    <aside
-      data-testid="math-lab-embed-dock"
-      data-dock-state={expanded ? "expanded" : "collapsed"}
-      data-models-state={showModels ? (modelsExpanded ? "expanded" : "collapsed") : "hidden"}
-      aria-label="数学实验工具栏"
-      className={cn(
-        "pointer-events-auto absolute left-1 top-1/2 z-[95] flex w-11 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-white/60 bg-paper/95 p-1 text-ink-700 shadow-2xl backdrop-blur",
-        className,
-      )}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <button
-        type="button"
-        aria-label={expanded ? "折叠工具栏" : "展开工具栏"}
-        title={expanded ? "折叠工具栏" : "展开工具栏"}
-        onClick={() => setDockExpanded(!expanded)}
-        className={cn(TOOL_BUTTON_CLASS, "hover:bg-gold-50 hover:text-ink-900")}
-      >
-        {expanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-      </button>
-
-      {expanded && (
-        <>
-          <button
-            type="button"
-            aria-label="向上滚动工具"
-            title="向上滚动工具"
-            onClick={() => scrollList("up")}
-            className={cn(TOOL_BUTTON_CLASS, "h-7 hover:bg-gold-50 hover:text-ink-900")}
-          >
-            <ChevronUp className="h-4 w-4" />
-          </button>
-
-          <div
-            ref={listRef}
-            data-testid="math-lab-embed-dock-tools"
-            className="flex max-h-[38vh] w-full flex-col items-center gap-1 overflow-y-auto overscroll-contain"
-          >
-            <span className="text-[9px] font-semibold leading-none text-ink-400">平面</span>
-            {TOOL2D_GROUPS.map((group, groupIndex) => (
-              <div key={`2d-${groupIndex}`} className="flex w-full flex-col items-center gap-0.5 rounded-lg bg-mist/60 p-0.5">
-                {group.map((tool) => {
-                  const Icon = TOOL2D_ICONS[tool];
-                  const active = session.tab === "2d" && session.tool2d === tool;
-                  return (
-                    <button
-                      key={`2d-${tool}`}
-                      type="button"
-                      data-testid="math-lab-embed-dock-tool"
-                      data-tool-dimension="2d"
-                      data-tool={tool}
-                      aria-label={`平面几何${TOOL2D_LABELS[tool]}`}
-                      aria-pressed={active}
-                      title={`${TOOL2D_LABELS[tool]}：${TOOL2D_HINTS[tool]}`}
-                      onClick={() => {
-                        actions.switchTab("2d");
-                        actions.selectTool2d(tool);
-                      }}
-                      className={cn(
-                        TOOL_BUTTON_CLASS,
-                        active ? "bg-ink-900 text-gold-300 shadow-sm" : "hover:bg-paper hover:text-ink-900",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            <span className="text-[9px] font-semibold leading-none text-ink-400">立体</span>
-            {TOOL3D_GROUPS.map((group, groupIndex) => (
-              <div key={`3d-${groupIndex}`} className="flex w-full flex-col items-center gap-0.5 rounded-lg bg-mist/60 p-0.5">
-                {group.map((tool) => {
-                  const Icon = TOOL3D_ICONS[tool];
-                  const active = session.tab === "3d" && session.tool3d === tool;
-                  return (
-                    <button
-                      key={`3d-${tool}`}
-                      type="button"
-                      data-testid="math-lab-embed-dock-tool"
-                      data-tool-dimension="3d"
-                      data-tool={tool}
-                      aria-label={`立体几何${TOOL3D_LABELS[tool]}`}
-                      aria-pressed={active}
-                      title={`${TOOL3D_LABELS[tool]}：${TOOL3D_HINTS[tool]}`}
-                      onClick={() => {
-                        actions.switchTab("3d");
-                        actions.selectTool3d(tool);
-                      }}
-                      className={cn(
-                        TOOL_BUTTON_CLASS,
-                        active ? "bg-ink-900 text-gold-300 shadow-sm" : "hover:bg-paper hover:text-ink-900",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            <span className="text-[9px] font-semibold leading-none text-ink-400">视图</span>
-            <div className="flex w-full flex-col items-center gap-0.5 rounded-lg bg-mist/60 p-0.5">
-              <button
-                type="button"
-                aria-label="放大画布"
-                title="放大画布"
-                onClick={actions.zoomIn}
-                className={cn(TOOL_BUTTON_CLASS, "hover:bg-paper hover:text-ink-900")}
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="缩小画布"
-                title="缩小画布"
-                onClick={actions.zoomOut}
-                className={cn(TOOL_BUTTON_CLASS, "hover:bg-paper hover:text-ink-900")}
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="重置视图"
-                title="重置视图"
-                onClick={actions.resetView}
-                className={cn(TOOL_BUTTON_CLASS, "hover:bg-paper hover:text-ink-900")}
-              >
-                <LocateFixed className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label={session.showGrid ? "隐藏网格" : "显示网格"}
-                aria-pressed={session.showGrid}
-                title={session.showGrid ? "隐藏网格" : "显示网格"}
-                onClick={actions.toggleGrid}
-                className={cn(
-                  TOOL_BUTTON_CLASS,
-                  session.showGrid ? "text-gold-700 hover:bg-paper" : "text-ink-400 hover:bg-paper",
-                )}
-              >
-                <Grid2x2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="重置实验"
-                title="重置实验：恢复初始图形"
-                onClick={actions.resetExperiment}
-                className={cn(TOOL_BUTTON_CLASS, "hover:bg-paper hover:text-ink-900")}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-            </div>
-
-            {session.canFinish && (
-              <button
-                type="button"
-                aria-label={session.finishLabel}
-                title={session.finishLabel}
-                onClick={actions.finishPending}
-                className={cn(TOOL_BUTTON_CLASS, "bg-gold-400 text-ink-900 hover:bg-gold-300")}
-              >
-                <Waypoints className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            aria-label="向下滚动工具"
-            title="向下滚动工具"
-            onClick={() => scrollList("down")}
-            className={cn(TOOL_BUTTON_CLASS, "h-7 hover:bg-gold-50 hover:text-ink-900")}
-          >
-            <ChevronDown className="h-4 w-4" />
-          </button>
-
-          {showModels && (
-            <div
-              data-testid="math-lab-embed-dock-models"
-              className="flex w-full flex-col items-center gap-0.5 border-t border-ink-100 pt-1"
-            >
-              <button
-                type="button"
-                aria-label={modelsExpanded ? "折叠常见数学模型" : "展开常见数学模型"}
-                aria-expanded={modelsExpanded}
-                title={modelsExpanded ? "折叠常见数学模型" : "展开常见数学模型"}
-                onClick={() => setModelsExpanded(!modelsExpanded)}
-                className={cn(TOOL_BUTTON_CLASS, "hover:bg-gold-50 hover:text-ink-900")}
-              >
-                {modelsExpanded ? <ChevronDown className="h-4 w-4" /> : <FlaskConical className="h-4 w-4 text-gold-700" />}
-              </button>
-              {modelsExpanded && MATH_MODEL_PRESETS.map((preset) => {
-                const Icon = MODEL_ICONS[preset.id];
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    data-testid="math-lab-embed-dock-model"
-                    data-model={preset.id}
-                    aria-label={`插入${preset.label}`}
-                    title={`插入${preset.label}`}
-                    onClick={() => actions.insertModel(preset.id)}
-                    className={cn(TOOL_BUTTON_CLASS, "hover:bg-paper hover:text-ink-900")}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-
-      <span className="sr-only" role="status" data-testid="math-lab-embed-dock-status">
-        {session.hint}
-      </span>
+  return <>
+    <aside data-testid="math-lab-embed-dock" data-dock-state={open ? "expanded" : "collapsed"}
+      data-models-state={showModels ? "collapsed" : "hidden"} aria-label="数学实验课堂工具"
+      className={cn("pointer-events-auto absolute left-1 top-1/2 z-[95] flex w-12 -translate-y-1/2 flex-col items-center gap-2 rounded-xl border border-white/60 bg-paper/95 p-1.5 text-ink-700 shadow-2xl backdrop-blur", className)}
+      onPointerDown={(event) => event.stopPropagation()}>
+      <button type="button" className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gold-50" aria-label="数学实验立体几何小组件" title="数学实验立体几何小组件" aria-expanded={open === "widgets"}
+        onClick={() => setOpen(open === "widgets" ? null : "widgets")}><Cone className="h-5 w-5" /></button>
+      <button type="button" className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gold-50" aria-label="数学实验编辑工具" title="数学实验编辑工具" aria-expanded={open === "tools"}
+        onClick={() => setOpen(open === "tools" ? null : "tools")}><Slash className="h-5 w-5" /></button>
     </aside>
-  );
+
+    <Modal open={open === "widgets"} onClose={() => setOpen(null)} title="数学实验立体几何小组件"
+      description="每添加一个模型都会新开独立展示区；顶点按 A₁、A₂……自动编号，遮挡的棱显示为虚线。" size="md">
+      <div className="space-y-4">
+        <Button variant="gold" onClick={onAddSolidDisplay}><Plus className="h-4 w-4" />添加立体几何展示区</Button>
+        <div className="grid gap-2 sm:grid-cols-2" data-testid="math-lab-solid-display-list">
+          {solidDisplays.length === 0 && <p className="text-sm text-ink-500">尚未添加展示区。点击上方按钮创建第一个展示区 A。</p>}
+          {solidDisplays.map((display) => <button key={display.id} type="button" onClick={() => { onSelectSolidDisplay(display.id); setOpen(null); }}
+            aria-pressed={activeDisplayId === display.id} className={cn("flex items-center gap-3 rounded-lg border p-3 text-left", activeDisplayId === display.id ? "border-gold-400 bg-gold-50" : "border-ink-100 hover:bg-mist")}>
+            <Cone className="h-5 w-5 text-gold-700" /><span><strong className="block text-sm">立体展示区 {display.label}</strong><span className="text-xs text-ink-500">顶点 {display.label}₁、{display.label}₂……</span></span>
+          </button>)}
+        </div>
+      </div>
+    </Modal>
+
+    <Modal open={open === "tools"} onClose={() => setOpen(null)} title="数学实验简易编辑"
+      description={session ? `正在编辑：${session.title || "数学实验"} · ${dimension === "3d" ? "立体几何" : "平面几何"}。快捷工具仅用于上课页，与数学实验独立界面分别设置。` : "请先在当前页面点击一个数学实验素材区或立体展示区。"}
+      size="xl" nonModal className="max-w-4xl">
+      {!session || !actions ? <p className="py-8 text-center text-sm text-ink-500">尚未选中数学实验素材区</p> : <div className="space-y-4">
+        <section aria-label="课堂快捷工具" className="rounded-lg border border-gold-200 bg-gold-50/60 p-3">
+          <div className="mb-2 flex items-center justify-between"><h4 className="text-sm font-semibold">课堂快捷工具</h4>
+            <Button size="sm" variant="outline" onClick={() => setSettingsOpen(!settingsOpen)}><SlidersHorizontal className="h-3.5 w-3.5" />设置快捷工具</Button></div>
+          <div className="flex flex-wrap gap-2">
+            {quickActions[dimension].map((action) => <ToolButton key={action} label={quickLabel(action)} onClick={() => runQuickAction(action)} dimension={dimension} tool={action}>
+              {action.startsWith("axis:") ? <ArrowUpRight className="h-4 w-4" /> : null}
+            </ToolButton>)}
+            {quickActions[dimension].length === 0 && <span className="text-xs text-ink-500">尚未设置快捷工具</span>}
+          </div>
+          {settingsOpen && <div className="mt-3 rounded-lg border border-ink-100 bg-paper p-3" data-testid="math-lab-quick-settings">
+            <p className="mb-2 text-xs text-ink-500">勾选需要在课堂弹窗顶部显示的工具，不影响数学实验独立页面。</p>
+            <div className="flex flex-wrap gap-2">
+              {(dimension === "2d" ? TOOLS_2D.map((tool) => `2d:${tool}` as MathLabQuickAction) : [...TOOLS_3D.map((tool) => `3d:${tool}` as MathLabQuickAction), "axis:x", "axis:y", "axis:z"] as MathLabQuickAction[]).map((action) => <label key={action} className="flex items-center gap-1 rounded bg-mist px-2 py-1 text-xs">
+                <input type="checkbox" checked={quickActions[dimension].includes(action)} onChange={() => toggleQuickAction(action)} aria-label={`快捷工具${quickLabel(action)}`} />{quickLabel(action)}
+              </label>)}
+            </div>
+            <button type="button" className="mt-3 text-xs text-gold-700 underline" onClick={() => {
+              const next = { ...quickActions, [dimension]: [...DEFAULT_MATH_LAB_QUICK_ACTIONS[dimension]] };
+              setQuickActions(next);
+              try { window.localStorage.setItem(MATH_LAB_QUICK_ACTION_STORAGE_KEY, JSON.stringify(next)); } catch { /* 忽略 */ }
+            }}>恢复默认快捷工具</button>
+          </div>}
+        </section>
+
+        <section aria-label="全部数学实验工具" className="space-y-2">
+          <h4 className="text-sm font-semibold">全部{dimension === "3d" ? "立体" : "平面"}几何工具</h4>
+          <div className="flex flex-wrap gap-2">
+            {dimension === "2d" ? TOOLS_2D.map((tool) => { const Icon = TOOL2D_ICONS[tool]; return <ToolButton key={tool} label={`平面几何${TOOL2D_LABELS[tool]}`} hint={TOOL2D_HINTS[tool]} active={session.tool2d === tool} dimension="2d" tool={tool} onClick={() => actions.selectTool2d(tool)}><Icon className="h-4 w-4" /></ToolButton>; })
+              : TOOLS_3D.map((tool) => { const Icon = TOOL3D_ICONS[tool]; return <ToolButton key={tool} label={`立体几何${TOOL3D_LABELS[tool]}`} hint={TOOL3D_HINTS[tool]} active={session.tool3d === tool} dimension="3d" tool={tool} onClick={() => actions.selectTool3d(tool)}><Icon className="h-4 w-4" /></ToolButton>; })}
+          </div>
+        </section>
+
+        {dimension === "2d" && <section aria-label="函数工具" className="flex flex-wrap items-end gap-2 rounded-lg bg-mist p-3">
+          <label className="min-w-52 flex-1 text-xs text-ink-600">函数表达式<input value={expression} onChange={(event) => setExpression(event.target.value)} placeholder="例如 y = x^2" className="input-base mt-1 w-full py-2" /></label>
+          <ToolButton label="绘制函数" onClick={() => { if (actions.addExpression(expression)) setExpression(""); }}><Plus className="h-4 w-4" /></ToolButton>
+        </section>}
+
+        {dimension === "3d" && <section aria-label="建系工具" className="flex flex-wrap items-center gap-2 rounded-lg bg-mist p-3"><span className="text-sm font-semibold">建系工具</span>
+          {(["x", "y", "z"] as CoordinateAxis[]).map((axis) => <ToolButton key={axis} label={`建立 ${axis} 轴`} onClick={() => actions.addAxis(axis)} dimension="3d" tool={`axis-${axis}`}><ArrowUpRight className="h-4 w-4" /><strong>{axis}</strong></ToolButton>)}
+        </section>}
+
+        {showModels && dimension === "3d" && <section aria-label="常见数学模型"><h4 className="mb-2 text-sm font-semibold">常见数学模型</h4><div className="flex flex-wrap gap-2" data-testid="math-lab-embed-dock-models">
+          {MATH_MODEL_PRESETS.map((preset) => { const Icon = MODEL_ICONS[preset.id]; return <ToolButton key={preset.id} label={`插入${preset.label}`} onClick={() => actions.insertModel(preset.id)}><Icon className="h-4 w-4" /></ToolButton>; })}
+        </div></section>}
+
+        <section aria-label="编辑与视图工具" className="flex flex-wrap gap-2 border-t border-ink-100 pt-3">
+          <ToolButton label="撤销" onClick={actions.undo}><Undo2 className="h-4 w-4" /></ToolButton>
+          <ToolButton label="重做" onClick={actions.redo}><Redo2 className="h-4 w-4" /></ToolButton>
+          <ToolButton label="放大画布" onClick={actions.zoomIn}><Plus className="h-4 w-4" /></ToolButton>
+          <ToolButton label="缩小画布" onClick={actions.zoomOut}><Minus className="h-4 w-4" /></ToolButton>
+          <ToolButton label="重置视图" onClick={actions.resetView}><LocateFixed className="h-4 w-4" /></ToolButton>
+          <ToolButton label={session.showGrid ? "隐藏网格" : "显示网格"} onClick={actions.toggleGrid}><Grid2x2 className="h-4 w-4" /></ToolButton>
+          <ToolButton label="重置实验" onClick={actions.resetExperiment}><RotateCcw className="h-4 w-4" /></ToolButton>
+          <ToolButton label="清空画布" onClick={actions.clear}><X className="h-4 w-4" /></ToolButton>
+          {session.selectedObjectLabel && <><ToolButton label={session.selectedObjectVisible ? `隐藏 ${session.selectedObjectLabel}` : `显示 ${session.selectedObjectLabel}`} onClick={actions.toggleSelectedVisible}>{session.selectedObjectVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</ToolButton>
+            <ToolButton label={`删除 ${session.selectedObjectLabel}`} onClick={actions.deleteSelected}><Trash2 className="h-4 w-4" /></ToolButton></>}
+          {session.canFinish && <ToolButton label={session.finishLabel} onClick={actions.finishPending}><Waypoints className="h-4 w-4" /></ToolButton>}
+        </section>
+        <p role="status" data-testid="math-lab-embed-dock-status" className="rounded bg-mist px-3 py-2 text-xs text-ink-600">{session.hint || "在画布上直接作图、选择和拖动对象；所有修改只保留在本次课堂。"}</p>
+      </div>}
+    </Modal>
+  </>;
 }
 
 export default MathLabEmbedDock;
