@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { readAnswerSheetQr } from "@/lib/scanner-qr";
 import { matchPublishedSheet, matchScannedStudent, hashImageContent } from "@/lib/scanner-match";
 import { assertScanBatchSize, validateScanImages } from "@/lib/scanner-import";
@@ -86,6 +87,8 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
   const [scanKind, setScanKind] = useState<ScanKind>(DEFAULT_SCAN_KIND);
   const [duplicateName, setDuplicateName] = useState("");
   const [duplicateExisting, setDuplicateExisting] = useState<ScannerPageRecord | undefined>();
+  // #1805：待处理图片的放大预览；index 为 null 时不显示。
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const duplicateResolver = useRef<((continueUpload: boolean) => void) | null>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const running = useRef(false);
@@ -95,6 +98,20 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
     duplicateResolver.current?.(false);
     duplicateResolver.current = null;
   }, []);
+
+  // #1805：缩略图与放大预览共用同一批 object URL；pending 变化时重建，卸载时释放。
+  const previewUrls = useMemo(
+    () => pending.map((item) => (typeof URL.createObjectURL === "function" ? URL.createObjectURL(item.image) : "")),
+    [pending],
+  );
+  useEffect(() => () => {
+    previewUrls.forEach((url) => { if (url) URL.revokeObjectURL(url); });
+  }, [previewUrls]);
+  // 列表变化后若预览下标越界，关闭预览，避免展示错误图片。
+  useEffect(() => {
+    setPreviewIndex((current) => (current !== null && current >= pending.length ? null : current));
+  }, [pending.length]);
+  const previewItem = previewIndex === null ? null : pending[previewIndex] ?? null;
 
   const pickDirectory = async () => {
     try {
@@ -285,15 +302,7 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
           </div>;
         })}
       </div>
-      <p id={`${hintId}-scan`} className={`text-xs ${scanBlockers.length ? "text-amber-700" : "text-ink-500"}`}>{scanHint}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={busy || disabled} onClick={() => void pickDirectory()}>
-          {directory ? `扫描保存位置：${directory.name}` : pickerSupported ? "选择扫描保存位置" : "当前浏览器不支持选择文件夹"}
-        </Button>
-        {directory && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setDirectory(null)}>清除保存位置</Button>}
-      </div>
-    </div>
-    <div className="space-y-1 border-t border-ink-100 pt-3">
+      {/* #1805：应急上传紧贴三个扫描按钮右侧，不占独立一行。 */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-ink-500">应急备用：</span>
         <button type="button" onClick={() => void run("upload", scanKind)} disabled={uploadBlockers.length > 0}
@@ -303,6 +312,15 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
         </button>
         <span className="text-[11px] text-ink-400">上传本地文件夹图片，仅在扫描仪不可用时应急使用</span>
       </div>
+      <p id={`${hintId}-scan`} className={`text-xs ${scanBlockers.length ? "text-amber-700" : "text-ink-500"}`}>{scanHint}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" disabled={busy || disabled} onClick={() => void pickDirectory()}>
+          {directory ? `扫描保存位置：${directory.name}` : pickerSupported ? "选择扫描保存位置" : "当前浏览器不支持选择文件夹"}
+        </Button>
+        {directory && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setDirectory(null)}>清除保存位置</Button>}
+      </div>
+    </div>
+    <div className="space-y-1 border-t border-ink-100 pt-3">
       <p id={`${hintId}-upload`} className={`text-[11px] ${uploadBlockers.length ? "text-amber-700" : "text-ink-400"}`}>{uploadHint}</p>
       <input ref={folderInput} type="file" multiple {...{ webkitdirectory: "" }} hidden onChange={(event) => {
         setFiles(Array.from(event.currentTarget.files || []).filter((file) => /\.(png|jpe?g)$/i.test(file.name)));
@@ -333,10 +351,20 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
       <h3 className="font-medium">待处理图片（{pending.length}）</h3>
       <p className="text-xs text-ink-500">无法识别二维码或学号的图片保留在此处，不匹配任何学生；可人工指定试卷或归类后重试上传。未登录时这里仅用于查看识别结果，图片不会上传。</p>
       {pending.map((item, index) => <div key={`${item.name}-${index}`} className="space-y-1 rounded border border-ink-100 p-2 text-sm">
-        <p>{item.name}</p>
-        <p className="text-xs text-ink-500">
-          {item.sheet ? `已按二维码识别为「${item.sheet.title}」` : item.qr ? "二维码未匹配本校已发布的答题卡" : "未识别到答题卡二维码"}
-        </p>
+        <div className="flex items-start gap-2">
+          {/* #1805：缩略图 + 点击放大预览。 */}
+          {previewUrls[index] && <button type="button" onClick={() => setPreviewIndex(index)}
+            aria-label={`放大预览 ${item.name}`} title="点击放大预览"
+            className="shrink-0 overflow-hidden rounded border border-ink-200 hover:border-gold-400">
+            <img src={previewUrls[index]} alt={`待处理图片 ${item.name}`} className="h-16 w-12 object-cover" />
+          </button>}
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="truncate">{item.name}</p>
+            <p className="text-xs text-ink-500">
+              {item.sheet ? `已按二维码识别为「${item.sheet.title}」` : item.qr ? "二维码未匹配本校已发布的答题卡" : "未识别到答题卡二维码"}
+            </p>
+          </div>
+        </div>
         <p className="text-xs text-ink-500">
           归入 {SCAN_KIND_META[item.kind || DEFAULT_SCAN_KIND].library} · {SCAN_KIND_META[item.kind || DEFAULT_SCAN_KIND].category}
         </p>
@@ -354,6 +382,7 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
           </option>)}
         </select>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => downloadBlob(item.image, item.name)}>下载原图</Button>
+        {previewUrls[index] && <Button size="sm" variant="outline" onClick={() => setPreviewIndex(index)}>放大预览</Button>}
       </div>)}
       <div className="flex gap-2">
         <Button size="sm" variant="outline" disabled={retryBlockers.length > 0} onClick={() => void run("retry")}>重试待处理图片</Button>
@@ -363,5 +392,21 @@ export default function ScannerBatchPanel({ schoolId, sheets, students, deviceId
       </div>
       {retryBlockers.length > 0 && <p className="text-xs text-amber-700">暂不可重试：{retryBlockers.join("；")}。</p>}
     </div>}
+    {/* #1805：扫描一场的答题卡可放大预览，看清具体是哪张图片。 */}
+    <Modal open={previewItem !== null} onClose={() => setPreviewIndex(null)}
+      title={previewItem?.name ?? "图片预览"} size="full"
+      footer={<>
+        <Button variant="outline" disabled={previewIndex === null || previewIndex <= 0}
+          onClick={() => setPreviewIndex((current) => (current === null ? null : Math.max(0, current - 1)))}>上一张</Button>
+        <Button variant="outline" disabled={previewIndex === null || previewIndex >= pending.length - 1}
+          onClick={() => setPreviewIndex((current) => (current === null ? null : Math.min(pending.length - 1, current + 1)))}>下一张</Button>
+        {previewItem && <Button variant="outline" onClick={() => downloadBlob(previewItem.image, previewItem.name)}>下载原图</Button>}
+        <Button onClick={() => setPreviewIndex(null)}>关闭</Button>
+      </>}>
+      {previewItem && previewIndex !== null && previewUrls[previewIndex] && (
+        <img src={previewUrls[previewIndex]} alt={`放大预览 ${previewItem.name}`}
+          className="mx-auto max-h-[75vh] w-auto object-contain" />
+      )}
+    </Modal>
   </section>;
 }
