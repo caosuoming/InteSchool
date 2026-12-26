@@ -67,6 +67,10 @@ export default function ScannerPage() {
   const [teacherPickerOpen, setTeacherPickerOpen] = useState(false);
   const [targetTeacherId, setTargetTeacherId] = useState("");
   const [loadingTeachers, setLoadingTeachers] = useState(false);
+  // #1804：区分“本校确实没有可选教师”与“名单加载失败（如权限/学校不一致）”，
+  // 避免把接口报错误报成“本校没有老师”。
+  const [teacherLoadFailed, setTeacherLoadFailed] = useState(false);
+  const [teacherLoadError, setTeacherLoadError] = useState("");
   const [error, setError] = useState("");
   const [changingSchool, setChangingSchool] = useState(false);
   const imageUrls = useRef<string[]>([]);
@@ -221,14 +225,21 @@ export default function ScannerPage() {
     setTeacherPickerOpen(true);
     setTargetTeacherId("");
     setLoadingTeachers(true);
+    setTeacherLoadFailed(false);
+    setTeacherLoadError("");
     try {
       const items = await scannerService.listSchoolTeachers(schoolId);
       setSchoolTeachers(items);
       // 默认预选当前认证的教师，仍需用户确认。
       setTargetTeacherId(items.some((item) => item.id === teacher?.id) ? String(teacher?.id) : "");
     } catch (cause) {
+      // #1804：加载失败不是“本校没有老师”，必须保留错误原因并提供重试。
       setSchoolTeachers([]);
-      setError(cause instanceof Error ? cause.message : "本校教师名单加载失败");
+      setTeacherLoadFailed(true);
+      const reason = cause instanceof Error ? cause.message : "本校教师名单加载失败";
+      setTeacherLoadError(reason);
+      // 详细原因在弹窗内展示；页面级只给一句提示，避免重复。
+      setError("本校教师名单加载失败，请在“选择用户”窗口中查看原因并重试");
     } finally {
       setLoadingTeachers(false);
     }
@@ -304,6 +315,8 @@ export default function ScannerPage() {
     setTeacherPickerOpen(false);
     setThirdPartyImage(null);
     setTargetTeacherId("");
+    setTeacherLoadFailed(false);
+    setTeacherLoadError("");
   };
 
   const bindSchool = () => {
@@ -521,7 +534,14 @@ export default function ScannerPage() {
                     options={schoolTeachers.map((item) => ({ value: item.id, label: item.subject ? `${item.name}（${item.subject}）` : item.name }))}
                     placeholder="请选择用户" />
                 )}
-                {schoolTeachers.length === 0 && !loadingTeachers && <p role="alert" className="text-sm text-amber-700">本校暂无可选教师，请联系学校管理员。</p>}
+                {schoolTeachers.length === 0 && !loadingTeachers && !teacherLoadFailed
+                  && <p role="alert" className="text-sm text-amber-700">本校暂无可选教师，请联系学校管理员。</p>}
+                {teacherLoadFailed && !loadingTeachers && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+                  <p className="text-amber-800">本校教师名单加载失败，并非“本校没有老师”。</p>
+                  {teacherLoadError && <p className="text-xs text-amber-700">原因：{teacherLoadError}</p>}
+                  <p className="text-xs text-amber-700">请确认已通过“本校任一老师登录认证”且当前绑定学校与认证学校一致，然后重试。</p>
+                  <Button size="sm" variant="outline" onClick={() => void openTeacherPicker()}>重新加载教师名单</Button>
+                </div>}
                 <Input label="文件名" value={thirdPartyName} maxLength={160} onChange={(event) => setThirdPartyName(event.target.value)} />
               </div>
             </Modal>

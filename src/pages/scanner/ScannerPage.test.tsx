@@ -78,6 +78,17 @@ describe("ScannerPage", () => {
     const upload = screen.getByRole("button", { name: "上传" });
     expect(upload).toBeInTheDocument();
     expect(upload).toHaveClass("text-[11px]");
+    // #1805：应急上传紧贴三个扫描按钮右侧，位于“选择扫描保存位置”之前。
+    const panel = screen.getByLabelText("批量扫描与上传");
+    const order = Array.from(panel.querySelectorAll("button"))
+      .map((button) => (button.textContent || "").trim());
+    const lastScanIndex = Math.max(order.indexOf("未批扫描"), order.indexOf("手阅扫描"), order.indexOf("订正扫描"));
+    expect(lastScanIndex).toBeGreaterThanOrEqual(0);
+    const uploadIndex = order.indexOf("上传");
+    expect(uploadIndex).toBeGreaterThan(lastScanIndex);
+    // 应急上传不再独占一行：它排在“选择扫描保存位置 / 选择本地文件夹”之前。
+    const folderIndex = order.findIndex((label) => label.includes("文件夹"));
+    expect(folderIndex).toBeGreaterThan(uploadIndex);
     expect(screen.getByText("还没批改直接扫描，通常课代表执行，网阅也是这个入口")).toBeInTheDocument();
     expect(screen.getByText("老师手动批阅后扫描")).toBeInTheDocument();
     expect(screen.getByText("学生作业订正后扫描检查订正效果，通常课代表执行")).toBeInTheDocument();
@@ -347,5 +358,64 @@ describe("ScannerPage", () => {
     expect(scannerService.scan).not.toHaveBeenCalled();
     expect(scannerService.listSchoolTeachers).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "选择用户" })).not.toBeInTheDocument();
+  });
+
+  // #1804：名单加载失败不能再报成“本校没有老师”，必须给出原因与重试入口。
+  it("reports a teacher list failure instead of claiming the school has no teachers", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    useAuthStore.setState({ teacher: { id: "t1", schoolId: "school-1", name: "李老师" } as Teacher });
+    vi.mocked(scannerService.scan).mockResolvedValue([new Blob([pngBytes], { type: "image/png" })]);
+    vi.mocked(scannerService.listSchoolTeachers).mockRejectedValueOnce(new Error("无权访问其他学校的数据"));
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    await user.click(screen.getByRole("button", { name: "扫描第三方卡" }));
+    expect(await screen.findByRole("heading", { name: "选择用户" })).toBeInTheDocument();
+    expect(await screen.findByText(/本校教师名单加载失败，并非“本校没有老师”/)).toBeInTheDocument();
+    expect(screen.getByText(/无权访问其他学校的数据/)).toBeInTheDocument();
+    expect(screen.queryByText("本校暂无可选教师，请联系学校管理员。")).not.toBeInTheDocument();
+    // 重试成功后恢复可选名单。
+    vi.mocked(scannerService.listSchoolTeachers).mockResolvedValue([{ id: "t2", name: "王老师", subject: "语文" }]);
+    await user.click(screen.getByRole("button", { name: "重新加载教师名单" }));
+    expect(await screen.findByRole("option", { name: "王老师（语文）" })).toBeInTheDocument();
+    expect(screen.queryByText(/本校教师名单加载失败/)).not.toBeInTheDocument();
+  });
+
+  // #1804：接口成功但确实没有在职教师时，才提示“本校暂无可选教师”。
+  it("only claims no teachers when the list request succeeds with an empty result", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    useAuthStore.setState({ teacher: { id: "t1", schoolId: "school-1", name: "李老师" } as Teacher });
+    vi.mocked(scannerService.scan).mockResolvedValue([new Blob([pngBytes], { type: "image/png" })]);
+    vi.mocked(scannerService.listSchoolTeachers).mockResolvedValue([]);
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    await user.click(screen.getByRole("button", { name: "扫描第三方卡" }));
+    expect(await screen.findByText("本校暂无可选教师，请联系学校管理员。")).toBeInTheDocument();
+    expect(screen.queryByText(/本校教师名单加载失败/)).not.toBeInTheDocument();
+  });
+
+  // #1805：扫描一场的答题卡要能放大预览。
+  it("shows a thumbnail for pending cards and opens a zoomed preview", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(SCANNER_SCHOOL_KEY, "school-1");
+    useAuthStore.setState({ teacher: { id: "t1", schoolId: "school-1", name: "教师" } as Teacher });
+    vi.mocked(readAnswerSheetQr).mockResolvedValue(null);
+    mount();
+    await screen.findByRole("option", { name: /虹光640/ });
+    const input = document.querySelector("input[webkitdirectory]") as HTMLInputElement;
+    await user.upload(input, pngFile("card-a.png"));
+    await user.click(screen.getByRole("button", { name: "上传" }));
+    expect(await screen.findByText(/待处理图片（1）/)).toBeInTheDocument();
+    // 缩略图与“放大预览”入口同时存在。
+    const thumbnail = screen.getByRole("button", { name: "放大预览 card-a.png" });
+    expect(thumbnail.querySelector("img")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "放大预览" }));
+    const preview = await screen.findByAltText("放大预览 card-a.png");
+    expect(preview).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上一张" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "下一张" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByAltText("放大预览 card-a.png")).not.toBeInTheDocument());
   });
 });
