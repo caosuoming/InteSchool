@@ -227,7 +227,36 @@ describe("question pagination", () => {
       expect(page.total).toBe(1);
     }, { searchQuestionPage, searchQuestions });
 
-    expect(searchQuestionPage).toHaveBeenCalledWith(filter, 1, 20, "newest", teacher.id);
+    expect(searchQuestionPage).toHaveBeenCalledWith(filter, 1, 20, "newest", teacher.id, undefined);
+    expect(searchQuestions).not.toHaveBeenCalled();
+  });
+
+  it("returns indexed directory facets and their display names without a full-bank fallback", async () => {
+    const teacher = { id: "teacher-1", schoolId: "school-1" } as TeacherRecord;
+    const filter = { teacherId: teacher.id, chapterIds: ["a"] };
+    const backendPage = {
+      items: [question("few", { chapterIds: ["a"] })], total: 2,
+      directoryFacets: [{ id: "b", count: 1 }],
+    };
+    const searchQuestionPage = vi.fn().mockResolvedValue(backendPage);
+    const searchQuestions = vi.fn().mockRejectedValue(new Error("full bank scan is forbidden"));
+    const appState = state([]);
+    appState.teachers = [teacher];
+    appState.directoryCatalogs = [];
+    appState.chapters = [
+      { id: "a", teacherId: teacher.id, schoolId: "school-1", parentId: null, name: "章节 A", order: 0, level: 0 },
+      { id: "b", teacherId: teacher.id, schoolId: "school-1", parentId: null, name: "章节 B", order: 1, level: 0 },
+    ];
+    await runWithState(appState, async () => {
+      const page = await questionService.listQuestionPage(filter, 1, 20, "newest", teacher, {
+        directory: { kind: "chapter", requiredIds: [], preferFewer: true },
+      });
+      expect(page.directoryFacets).toEqual([{ id: "b", count: 1 }]);
+      expect(page.directoryNames.chapter).toEqual({ a: "章节 A", b: "章节 B" });
+    }, { searchQuestionPage, searchQuestions });
+    expect(searchQuestionPage).toHaveBeenCalledWith(filter, 1, 20, "newest", teacher.id, {
+      kind: "chapter", requiredIds: [], preferFewer: true,
+    });
     expect(searchQuestions).not.toHaveBeenCalled();
   });
 
@@ -261,6 +290,7 @@ describe("question pagination", () => {
       20,
       "recentUse",
       teacher.id,
+      undefined,
     );
     expect(searchQuestions).not.toHaveBeenCalled();
   });

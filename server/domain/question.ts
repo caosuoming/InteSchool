@@ -423,13 +423,19 @@ export const questionService = {
     criteria?: QuestionPageCriteria,
   ): Promise<{ items: Question[]; total: number; directoryNames: QuestionPageDirectoryNames; directoryFacets?: QuestionDirectoryFacet[] }> {
     const requiresCurrentUsageSort = sortKey === "usage" || sortKey === "weakness";
-    if (!criteria && !requiresCurrentUsageSort && (!filter.subject || filter.teacherId)) {
-      const indexed = await db.searchQuestionPage(filter, page, pageSize, sortKey, teacher.id);
+    const onlyIndexedCriteria = !criteria || (Object.keys(criteria).every((key) => key === "directory") && criteria.directory);
+    if (onlyIndexedCriteria && !requiresCurrentUsageSort && (!filter.subject || filter.teacherId)) {
+      const indexed = await db.searchQuestionPage(filter, page, pageSize, sortKey, teacher.id, criteria?.directory);
       if (indexed) {
+        const facetNames = indexed.directoryFacets?.map((facet) => ({
+          chapterIds: criteria?.directory?.kind === "chapter" ? [facet.id] : [],
+          knowledgePointIds: criteria?.directory?.kind === "knowledge" ? [facet.id] : [],
+          thoughtMethodIds: criteria?.directory?.kind === "method" ? [facet.id] : [],
+        } as Question));
         return {
           ...indexed,
           items: withCurrentUsageCounts(indexed.items),
-          directoryNames: questionDirectoryNames(teacher.id, indexed.items),
+          directoryNames: questionDirectoryNames(teacher.id, [...indexed.items, ...(facetNames || [])]),
         };
       }
     }

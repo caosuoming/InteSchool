@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Question, QuestionFilter } from "../src/types/index.js";
+import type { Question, QuestionDirectoryFacet, QuestionFilter, QuestionPageCriteria } from "../src/types/index.js";
 import type { AppState } from "./types.js";
 
 export type QuestionSortKey = "usage" | "weakness" | "recommendation" | "newest" | "recentUse";
@@ -7,6 +7,13 @@ export type QuestionSortKey = "usage" | "weakness" | "recommendation" | "newest"
 export interface QuestionPage {
   items: Question[];
   total: number;
+  directoryFacets?: QuestionDirectoryFacet[];
+}
+
+export interface SchoolQuestionStat {
+  questionId: string;
+  scoreRate: number | null;
+  studentCount: number;
 }
 
 interface DatabaseQueryBackend {
@@ -17,7 +24,13 @@ interface DatabaseQueryBackend {
     pageSize: number,
     sortKey: QuestionSortKey,
     teacherId: string,
+    directory?: QuestionPageCriteria["directory"],
   ): Promise<QuestionPage>;
+  getSchoolQuestionStats?(
+    schoolId: string,
+    questionIds: string[],
+    teacherId: string,
+  ): Promise<SchoolQuestionStat[]>;
 }
 
 interface RuntimeDatabaseContext {
@@ -84,10 +97,21 @@ export const db = {
     pageSize: number,
     sortKey: QuestionSortKey,
     teacherId: string,
+    directory?: QuestionPageCriteria["directory"],
   ): Promise<QuestionPage | null> {
     const backend = currentContext().backend;
     return backend?.searchQuestionPage
-      ? backend.searchQuestionPage(filter, page, pageSize, sortKey, teacherId)
+      ? backend.searchQuestionPage(filter, page, pageSize, sortKey, teacherId, directory)
+      : null;
+  },
+  async getSchoolQuestionStats(
+    schoolId: string,
+    questionIds: string[],
+    teacherId: string,
+  ): Promise<SchoolQuestionStat[] | null> {
+    const backend = currentContext().backend;
+    return backend?.getSchoolQuestionStats
+      ? backend.getSchoolQuestionStats(schoolId, questionIds, teacherId)
       : null;
   },
 };

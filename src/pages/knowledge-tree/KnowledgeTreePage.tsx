@@ -152,12 +152,12 @@ export default function KnowledgeTreePage() {
     setLoading(true);
     const t =
       kind === "chapter"
-        ? await knowledgeService.getChapterTree(teacher.id)
+        ? await knowledgeService.getChapterTree(teacher.id, true)
         : kind === "knowledge"
-          ? await knowledgeService.getKnowledgeTree(teacher.id)
+          ? await knowledgeService.getKnowledgeTree(teacher.id, true)
           : kind === "method"
-            ? await knowledgeService.getMethodTree(teacher.id)
-            : await knowledgeService.getErrorReasonTree(teacher.id);
+            ? await knowledgeService.getMethodTree(teacher.id, true)
+            : await knowledgeService.getErrorReasonTree(teacher.id, true);
     setTree(t);
     setSelectedNode((current) =>
       current ? findTreeNode(t, current.id) : null,

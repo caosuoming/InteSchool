@@ -50,7 +50,7 @@ describe("document list annotation actions", () => {
     expect(await screen.findByRole("checkbox", { name: "第 2 题" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "第 1 题" })).not.toBeInTheDocument();
     const node = await screen.findByText("新属性");
-    expect(loadTree).toHaveBeenCalledWith("school");
+    expect(loadTree).toHaveBeenCalledWith("school", false);
     fireEvent.click(node.parentElement!.querySelector("button")!);
     fireEvent.click(screen.getByRole("button", { name: confirm }));
     await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));

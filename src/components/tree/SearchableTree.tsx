@@ -166,17 +166,17 @@ export function SearchableTree({
     if (!activeEditableSchoolId) return null;
     const nextTree =
       displayData.type === "chapter"
-        ? await knowledgeService.getChapterTree(activeEditableSchoolId)
+        ? await knowledgeService.getChapterTree(activeEditableSchoolId, showCount)
         : displayData.type === "knowledge"
-          ? await knowledgeService.getKnowledgeTree(activeEditableSchoolId)
+          ? await knowledgeService.getKnowledgeTree(activeEditableSchoolId, showCount)
           : displayData.type === "method"
-            ? await knowledgeService.getMethodTree(activeEditableSchoolId)
-            : await knowledgeService.getErrorReasonTree(activeEditableSchoolId);
+            ? await knowledgeService.getMethodTree(activeEditableSchoolId, showCount)
+            : await knowledgeService.getErrorReasonTree(activeEditableSchoolId, showCount);
     window.dispatchEvent(new CustomEvent<DirectoryTreeUpdateDetail>(DIRECTORY_TREE_UPDATED_EVENT, {
       detail: { schoolId: activeEditableSchoolId, type: displayData.type, data: nextTree },
     }));
     return nextTree;
-  }, [displayData.type, activeEditableSchoolId]);
+  }, [displayData.type, activeEditableSchoolId, showCount]);
 
   const handleAddNode = useCallback(
     async (parent: TreeNode, entered: string) => {

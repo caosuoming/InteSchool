@@ -35,7 +35,7 @@ describe("thought method directories", () => {
       await questionService.updateQuestion("q1", { thoughtMethodIds: [child.id] });
       await questionService.updateQuestion("q2", { thoughtMethodIds: [root.id, child.id] });
 
-      const tree = await knowledgeService.getMethodTree("t1");
+      const tree = await knowledgeService.getMethodTree("t1", true);
       expect(tree.name).toBe("全部思想方法");
       expect(tree.children[0].count).toBe(2);
       expect(tree.children[0].directCount).toBe(1);
@@ -68,7 +68,7 @@ describe("thought method directories", () => {
       const matching = await questionService.listQuestions({
         teacherId: "t1", subject: "数学", thoughtMethodIds: [method.id],
       });
-      const tree = await knowledgeService.getMethodTree("t1");
+      const tree = await knowledgeService.getMethodTree("t1", true);
       expect(matching.map((question) => question.id)).toEqual(["q1"]);
       expect(tree.children[0].count).toBe(matching.length);
       expect(tree.children[0].directCount).toBe(matching.length);

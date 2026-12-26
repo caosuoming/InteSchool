@@ -18,7 +18,8 @@ import type {
   TeacherRecord,
 } from "./types.js";
 import type { ServerConfig } from "./config.js";
-import { runWithState, type QuestionSortKey } from "./runtime-db.js";
+import { runWithState, type QuestionSortKey, type SchoolQuestionStat } from "./runtime-db.js";
+import type { QuestionPageCriteria } from "../src/types/index.js";
 import { isDeepStrictEqual } from "node:util";
 import { initializeTeacherDirectories } from "./domain/knowledge.js";
 import { createStateDraft } from "./state-draft.js";
@@ -185,6 +186,7 @@ export class DuplicateAccountError extends Error {}
 export class DatabaseStore {
   private stateCache: AppState = { teachers: [], currentTeacherId: null };
   private recordJsonCache = new Map<CollectionName, Map<string, string>>();
+  private questionPageCursors = new Map<string, { page: number; createdAt: string; id: string; snapshot: unknown }>();
 
   private constructor(
     private readonly config: ServerConfig,
@@ -274,6 +276,19 @@ export class DatabaseStore {
       CREATE INDEX IF NOT EXISTS idx_questions_knowledge_ids_gin
         ON app_records USING GIN ((coalesce(data_json->'knowledgePointIds', '[]'::jsonb)))
         WHERE collection = 'questions'
+    `);
+    await this.sql.query(`
+      CREATE INDEX IF NOT EXISTS idx_questions_recommendation
+        ON app_records(
+          (coalesce((data_json->>'recommendation')::int, 0)) DESC,
+          (coalesce((data_json->>'usageCount')::int, 0)) DESC,
+          created_at DESC, id
+        ) WHERE collection = 'questions'
+    `);
+    await this.sql.query(`
+      CREATE INDEX IF NOT EXISTS idx_answer_records_question_student
+        ON app_records((data_json->>'questionId'), (data_json->>'studentId'), id DESC)
+        WHERE collection = 'answerRecords'
     `);
     await this.sql.query(`
       CREATE INDEX IF NOT EXISTS idx_teachers_email_lower
@@ -1478,7 +1493,8 @@ export class DatabaseStore {
     pageSize: number,
     sortKey: QuestionSortKey,
     teacherId: string,
-  ): Promise<{ items: Question[]; total: number }> {
+    directory?: QuestionPageCriteria["directory"],
+  ): Promise<{ items: Question[]; total: number; directoryFacets?: Array<{ id: string; count: number }> }> {
     const { clauses, params } = questionSearchWhere(filter);
     params.push(teacherId);
     const viewerParam = params.length;
@@ -1524,33 +1540,151 @@ export class DatabaseStore {
       }
     }
 
+    const directoryFields = {
+      chapter: "chapterIds", knowledge: "knowledgePointIds", method: "thoughtMethodIds",
+    } as const;
+    const directoryField = directory ? directoryFields[directory.kind] : undefined;
+    if (directory?.requiredIds.length && directoryField) {
+      params.push(JSON.stringify(directory.requiredIds));
+      clauses.push(`coalesce(data_json->'${directoryField}', '[]'::jsonb) @> $${params.length}::jsonb`);
+    }
+    const where = clauses.join(" AND ");
     const countResult = await this.sql.query<{ total: string | number }>(`
       SELECT count(*) AS total FROM app_records
-      WHERE ${clauses.join(" AND ")}
+      WHERE ${where}
     `, params);
     const total = Number(countResult.rows[0]?.total || 0);
     const safePageSize = Math.max(1, Math.min(200, Math.floor(pageSize) || 20));
     const totalPages = Math.max(1, Math.ceil(total / safePageSize));
     const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
     const offset = (safePage - 1) * safePageSize;
-    const orderBy = sortKey === "usage" || sortKey === "weakness"
+    let orderBy = sortKey === "usage" || sortKey === "weakness"
       ? "coalesce((data_json->>'usageCount')::int, 0) DESC, created_at DESC, id"
       : sortKey === "recentUse"
         ? "NULLIF(data_json->>'lastUsedAt', '')::timestamptz DESC NULLS LAST, coalesce((data_json->>'usageCount')::int, 0) DESC, created_at DESC, id"
         : sortKey === "recommendation"
           ? "coalesce((data_json->>'recommendation')::int, 0) DESC, coalesce((data_json->>'usageCount')::int, 0) DESC, created_at DESC, id"
           : "created_at DESC, id";
-    const pageParams = [...params, safePageSize, offset];
-    const result = await this.sql.query<{ data_json: unknown }>(`
-      SELECT data_json FROM app_records
-      WHERE ${clauses.join(" AND ")}
+    const queryParams = [...params];
+    const selectedDirectoryIds = directory ? [...new Set([
+      ...(directory.kind === "chapter" ? filter.chapterIds
+        : directory.kind === "knowledge" ? filter.knowledgePointIds : filter.thoughtMethodIds) || [],
+      ...directory.requiredIds,
+    ])] : [];
+    if (directory?.preferFewer && directoryField) {
+      const selectedParam = queryParams.length + 1;
+      queryParams.push(JSON.stringify(selectedDirectoryIds));
+      orderBy = `(
+        SELECT count(DISTINCT facet.value #>> '{}') FROM jsonb_array_elements(
+          coalesce(data_json->'${directoryField}', '[]'::jsonb)
+        ) AS facet(value)
+        WHERE NOT (facet.value #>> '{}' = ANY(
+          SELECT jsonb_array_elements_text($${selectedParam}::jsonb)
+        ))
+      ), created_at DESC, id`;
+    }
+    const cursorKey = JSON.stringify([clauses, params, pageSize, sortKey, teacherId, directory]);
+    const snapshot = this.stateCache?.questions;
+    const canSeek = sortKey === "newest" && !directory?.preferFewer;
+    const previousCursor = canSeek && safePage > 1 ? this.questionPageCursors?.get(cursorKey) : undefined;
+    const cursor = previousCursor?.page === safePage - 1 && previousCursor.snapshot === snapshot ? previousCursor : undefined;
+    const pageParams = [...queryParams];
+    let cursorClause = "";
+    if (cursor) {
+      pageParams.push(cursor.createdAt, cursor.id);
+      const timestamp = `$${queryParams.length + 1}::timestamptz`;
+      cursorClause = ` AND created_at <= ${timestamp} AND (created_at < ${timestamp} OR id > $${queryParams.length + 2})`;
+    }
+    pageParams.push(safePageSize);
+    const limitParam = pageParams.length;
+    if (!cursor) pageParams.push(offset);
+    const result = await this.sql.query<{ data_json: unknown; cursor_time: string; id: string }>(`
+      SELECT data_json, app_records.created_at::text AS cursor_time, id FROM app_records
+      WHERE ${where}${cursorClause}
       ORDER BY ${orderBy}
-      LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+      LIMIT $${limitParam}${cursor ? "" : ` OFFSET $${limitParam + 1}`}
     `, pageParams);
+    const last = result.rows.at(-1);
+    if (last && canSeek && this.questionPageCursors) {
+      this.questionPageCursors.set(cursorKey, { page: safePage, createdAt: last.cursor_time, id: last.id, snapshot });
+      if (this.questionPageCursors.size > 128) {
+        this.questionPageCursors.delete(this.questionPageCursors.keys().next().value!);
+      }
+    }
+
+    let directoryFacets: Array<{ id: string; count: number }> | undefined;
+    if (directory && directoryField) {
+      const facetParams = [...params, JSON.stringify(selectedDirectoryIds)];
+      const facetResult = await this.sql.query<{ id: string; count: string | number }>(`
+        SELECT facet.value #>> '{}' AS id, count(DISTINCT app_records.id) AS count
+        FROM app_records
+        CROSS JOIN LATERAL jsonb_array_elements(coalesce(data_json->'${directoryField}', '[]'::jsonb)) AS facet(value)
+        WHERE ${where} AND NOT (facet.value #>> '{}' = ANY(
+          SELECT jsonb_array_elements_text($${params.length + 1}::jsonb)
+        ))
+        GROUP BY facet.value
+        ORDER BY count(DISTINCT app_records.id) DESC, facet.value #>> '{}'
+      `, facetParams);
+      directoryFacets = facetResult.rows.map((row) => ({ id: row.id, count: Number(row.count) }));
+    }
     return {
       items: result.rows.map((row) => jsonValue<Question>(row.data_json)),
       total,
+      ...(directoryFacets ? { directoryFacets } : {}),
     };
+  }
+
+  async getSchoolQuestionStats(
+    schoolId: string,
+    questionIds: string[],
+    teacherId: string,
+  ): Promise<SchoolQuestionStat[]> {
+    if (questionIds.length === 0) return [];
+    const result = await this.sql.query<{
+      question_id: string;
+      score_rate: string | number | null;
+      student_count: string | number;
+    }>(`
+      WITH readable_questions AS (
+        SELECT id FROM app_records
+        WHERE collection = 'questions' AND id = ANY($1::text[])
+          AND (owner_id = $2 OR coalesce((data_json->>'isShared')::boolean, false))
+      ), school_students AS (
+        SELECT id FROM app_records
+        WHERE collection = 'students' AND school_id = $3
+      ), scoped_records AS (
+        SELECT answers.id, answers.data_json
+        FROM app_records answers
+        JOIN readable_questions questions ON questions.id = answers.data_json->>'questionId'
+        JOIN school_students students ON students.id = answers.data_json->>'studentId'
+        WHERE answers.collection = 'answerRecords'
+      ), latest_scored AS (
+        SELECT data_json->>'questionId' AS question_id,
+               data_json->>'studentId' AS student_id,
+               coalesce(data_json->>'score', CASE WHEN coalesce((data_json->>'isCorrect')::boolean, false)
+                 THEN 'correct' ELSE 'wrong' END) AS score,
+               row_number() OVER (
+                 PARTITION BY data_json->>'studentId', data_json->>'questionId'
+                 ORDER BY NULLIF(data_json->>'answeredAt', '')::timestamptz DESC NULLS LAST, id DESC
+               ) AS position
+        FROM scoped_records
+        WHERE coalesce(data_json->>'score', CASE WHEN coalesce((data_json->>'isCorrect')::boolean, false)
+          THEN 'correct' ELSE 'wrong' END) <> 'done'
+      )
+      SELECT questions.id AS question_id,
+        avg(CASE latest_scored.score WHEN 'correct' THEN 1.0 WHEN 'partial' THEN 0.5 ELSE 0.0 END) FILTER (WHERE latest_scored.position IS NOT NULL) AS score_rate,
+        (SELECT count(DISTINCT records.data_json->>'studentId') FROM scoped_records records
+          WHERE records.data_json->>'questionId' = questions.id) AS student_count
+      FROM readable_questions questions
+      LEFT JOIN latest_scored ON latest_scored.question_id = questions.id AND latest_scored.position = 1
+      GROUP BY questions.id
+    `, [questionIds, teacherId, schoolId]);
+    const stats = new Map(result.rows.map((row) => [row.question_id, {
+      questionId: row.question_id,
+      scoreRate: row.score_rate === null ? null : Number(row.score_rate),
+      studentCount: Number(row.student_count),
+    }]));
+    return questionIds.flatMap((id) => stats.has(id) ? [stats.get(id)!] : []);
   }
 
   async hasLegacySqlite(path: string): Promise<boolean> {

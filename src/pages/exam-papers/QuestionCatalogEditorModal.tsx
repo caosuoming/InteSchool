@@ -55,8 +55,8 @@ export function QuestionCatalogEditorModal({
   useEffect(() => {
     let active = true;
     Promise.all([
-      knowledgeService.getMethodTree(question.teacherId),
-      knowledgeService.getErrorReasonTree(question.teacherId),
+      knowledgeService.getMethodTree(question.teacherId, false),
+      knowledgeService.getErrorReasonTree(question.teacherId, false),
     ]).then(([methods, errors]) => {
       if (active) {
         setMethodTree(methods);

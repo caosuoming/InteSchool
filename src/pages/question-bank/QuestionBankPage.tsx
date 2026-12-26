@@ -555,7 +555,7 @@ export default function QuestionBankPage({
   }, [scopeKey, directoryReloadToken, refreshToken]);
 
   useEffect(() => {
-    if (!teacher || !firstPageReady || !isTreeEnabled(visibleLeftTab)) return;
+    if (!teacher || !isTreeEnabled(visibleLeftTab)) return;
     let cancelled = false;
     const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined };
     const requests = {
@@ -585,7 +585,7 @@ export default function QuestionBankPage({
       if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, label])]);
     });
     return () => { cancelled = true; };
-  }, [teacher, firstPageReady, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken, activeSubject]);
+  }, [teacher, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken, activeSubject]);
 
   useEffect(() => {
     if (!teacher || !firstPageReady) return;
@@ -1082,11 +1082,12 @@ export default function QuestionBankPage({
   const baseDisplayTree = visibleLeftTab === "chapter" ? chapterTree : visibleLeftTab === "knowledge" ? knowledgeTree : visibleLeftTab === "method" ? methodTree : errorTree;
   const countsReady = needsDirectoryCounts && annotatedDirectory?.type === visibleLeftTab;
   const displayTree = countsReady ? annotatedDirectory.tree : baseDisplayTree;
-  const [previousDirectory, setPreviousDirectory] = useState<{ scope: string; tree: TreeNode } | null>(null);
-  useEffect(() => {
-    if (firstPageReady && displayTree) setPreviousDirectory({ scope: scopeKey, tree: displayTree });
-  }, [displayTree, scopeKey, firstPageReady]);
-  const fallbackDirectory = directoryLoadErrors.length === 0 && previousDirectory?.scope === scopeKey ? previousDirectory.tree : null;
+  // 旧树只用于切换目录时占位，不参与状态更新，避免 displayTree 到达后再渲染一轮。
+  const previousDirectory = useRef<{ scope: string; tree: TreeNode } | null>(null);
+  const fallbackDirectory = !displayTree && directoryLoadErrors.length === 0 && previousDirectory.current?.scope === scopeKey
+    ? previousDirectory.current.tree
+    : null;
+  if (displayTree) previousDirectory.current = { scope: scopeKey, tree: displayTree };
   const displayCheckedIds = visibleLeftTab === "chapter" ? checkedChapters : visibleLeftTab === "knowledge" ? checkedKnowledge : visibleLeftTab === "method" ? checkedMethods : checkedErrors;
   const setDisplayCheckedIds = visibleLeftTab === "chapter" ? setCheckedChapters : visibleLeftTab === "knowledge" ? setCheckedKnowledge : visibleLeftTab === "method" ? setCheckedMethods : setCheckedErrors;
   const handleIncludeDescendantsChange = (next: boolean) => {
