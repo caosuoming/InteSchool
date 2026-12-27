@@ -1,4 +1,6 @@
-import type { Courseware, CoursewareType, ResourceFilter, ResourceSemester } from "../../src/types/index.js";
+import type { Courseware, CoursewareType, ResourceFilter, ResourcePage, ResourceSemester, ResourceSortKey } from "../../src/types/index.js";
+import { searchResourcePageInMemory } from "../resource-page.js";
+import { projectCoursewareListItem } from "../lib/resource-list-projection.js";
 import { db } from "../runtime-db.js";
 import { randomUUID } from "node:crypto";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
@@ -103,8 +105,18 @@ export const coursewareService = {
     await delay(300);
     return activeRecords<Courseware>("coursewares")
       .filter((c) => !c.migratedToMaterial && matchFilter(c, filter))
-      .map(ensureOnlineAccessToken)
+      .map((item) => projectCoursewareListItem(ensureOnlineAccessToken(item)))
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  },
+
+  async listCoursewarePage(
+    filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<Courseware>> {
+    const indexed = await db.searchResourcePage("coursewares", filter, page, pageSize, sortKey, teacher);
+    const result = indexed || searchResourcePageInMemory(
+      db.snapshot(), "coursewares", filter, page, pageSize, sortKey, teacher,
+    );
+    return { ...result, items: result.items.map((item) => ensureOnlineAccessToken(item as Courseware)) } as ResourcePage<Courseware>;
   },
 
   async getCourseware(id: string): Promise<Courseware | null> {

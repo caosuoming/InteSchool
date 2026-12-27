@@ -6,13 +6,8 @@ import {
   Users, Calendar, X, AlertTriangle, ScanLine, Presentation,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
-import { questionService } from "@/services/question";
-import { lectureService } from "@/services/lecture";
-import { classService } from "@/services/class";
-import { basketService } from "@/services/basket";
-import { aiService } from "@/services/ai";
 import { prepService, taskTypeLabels, taskStatusLabels } from "@/services/prep";
-import { shareService } from "@/services/share";
+import { dashboardService } from "@/services/dashboard";
 import { toast } from "@/stores/ui";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -25,16 +20,12 @@ import type {
   Basket,
   PlatformResourceCorrection,
   PrepTask,
-  PrepTaskType, LessonCourseware, ExamPaper, DashboardTodoInput, DashboardTodoRecord, DashboardTodoType,
+  PrepTaskType, DashboardTodoInput, DashboardTodoRecord, DashboardTodoType, DashboardPendingTodos,
 } from "@/types";
 import { cn } from "@/lib/utils";
-import { lessonCoursewareService } from "@/services/lessonCourseware";
-import { examPaperService } from "@/services/examPaper";
-import { scannerService } from "@/services/scanner";
 import { ScheduledDuplicatePanel } from "./ScheduledDuplicatePanel";
 import { DashboardQuickActions } from "./DashboardQuickActions";
 import { dashboardTodoService } from "@/services/dashboardTodo";
-import { pendingCoursewares, pendingScanPapers } from "./dashboard-todos";
 import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
 import { canManageSchoolRoster } from "@/lib/roster-permissions";
 
@@ -127,8 +118,8 @@ export default function DashboardPage() {
   const [creatingTodo, setCreatingTodo] = useState(false);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [showAllCancelled, setShowAllCancelled] = useState(false);
-  const [draftCoursewares, setDraftCoursewares] = useState<LessonCourseware[]>([]);
-  const [unscannedPapers, setUnscannedPapers] = useState<ExamPaper[]>([]);
+  const [draftCoursewares, setDraftCoursewares] = useState<DashboardPendingTodos["coursewares"]>([]);
+  const [unscannedPapers, setUnscannedPapers] = useState<DashboardPendingTodos["unscannedPapers"]>([]);
   const [extraTodosLoading, setExtraTodosLoading] = useState(false);
   const [scanTodosUnavailable, setScanTodosUnavailable] = useState(false);
   const [prepLoading, setPrepLoading] = useState(false);
@@ -142,92 +133,65 @@ export default function DashboardPage() {
   });
 
   useEffect(() => {
-    const load = async () => {
-      if (!teacher) return;
-      const weekStart = new Date();
-      weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
-      weekStart.setHours(0, 0, 0, 0);
-      const [questions, lectures, baskets, documents, schoolClasses, personalClasses, corrections] =
-        await Promise.all([
-          questionService.getDashboardQuestionCounts(weekStart.toISOString()),
-          lectureService.getDashboardLectureSummary(weekStart.toISOString()),
-          basketService.listBaskets(teacher.id),
-          aiService.getDashboardDocumentSummary(teacher.id, weekStart.toISOString()),
-          teacher.schoolId ? classService.listSchoolClasses(teacher.schoolId) : Promise.resolve([]),
-          classService.listPersonalClasses(teacher.id),
-          shareService.listCorrectionTodos(teacher.id),
-        ]);
-      setStats({
-        questions,
-        lectures,
-        baskets,
-        documents,
-        schoolClassCount: schoolClasses.length,
-        personalClassCount: personalClasses.length,
-      });
-      setCorrectionTodos(corrections);
-      setLoading(false);
-    };
-    load();
-  }, [teacher]);
-
-  useEffect(() => {
-    const loadPrepTasks = async () => {
-      if (!teacher?.schoolId) return;
-      setPrepLoading(true);
-      try {
-        const tasks = await prepService.listTasks(teacher.schoolId, teacher.id);
-        setPrepTasks(tasks);
-      } catch {
-        toast.error("获取备课任务失败");
-      } finally {
-        setPrepLoading(false);
-      }
-    };
-    loadPrepTasks();
-  }, [teacher]);
-
-  useEffect(() => {
-    if (!teacher?.schoolId) {
-      return;
-    }
-    let active = true;
-    const { id, schoolId } = teacher;
-    setExtraTodosLoading(true);
-    const load = async () => {
-      const [coursewareResult, paperResult, scanResult] = await Promise.allSettled([
-        lessonCoursewareService.listCoursewares({ teacherId: id, schoolId, lifecycleStatus: "active" }),
-        examPaperService.listPapers({ teacherId: id, schoolId }),
-        scannerService.listPages(schoolId),
-      ]);
-      if (!active) return;
-      if (coursewareResult.status === "fulfilled") {
-        setDraftCoursewares(pendingCoursewares(coursewareResult.value, id, schoolId));
-      } else {
-        toast.error("待编辑课件加载失败");
-      }
-      if (paperResult.status === "fulfilled" && scanResult.status === "fulfilled") {
-        setUnscannedPapers(pendingScanPapers(paperResult.value, scanResult.value, id, schoolId));
-        setScanTodosUnavailable(false);
-      } else {
-        setScanTodosUnavailable(true);
-      }
-      setExtraTodosLoading(false);
-    };
-    void load();
-    return () => { active = false; };
-  }, [teacher]);
-
-  useEffect(() => {
     if (!teacher) return;
     let active = true;
-    setTodoRecordsLoading(true);
-    dashboardTodoService.listTodoRecords(teacher.id)
-      .then((records) => { if (active) setTodoRecords(records); })
-      .catch(() => { if (active) toast.error("待办状态加载失败，请刷新重试"); })
-      .finally(() => { if (active) setTodoRecordsLoading(false); });
+    const weekStart = new Date();
+    weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
+    weekStart.setHours(0, 0, 0, 0);
+    setLoading(true);
+    void dashboardService.getSummary(weekStart.toISOString()).then((summary) => {
+      if (!active) return;
+      const { corrections, ...stats } = summary;
+      setStats(stats);
+      setCorrectionTodos(corrections);
+      setLoading(false);
+    }).catch(() => {
+      if (active) {
+        setLoading(false);
+        toast.error("工作台摘要加载失败，请刷新重试");
+      }
+    });
     return () => { active = false; };
   }, [teacher]);
+
+  useEffect(() => {
+    if (!teacher || loading) return;
+    let active = true;
+    const schedule = (callback: () => void) => {
+      if (typeof window.requestIdleCallback === "function") return window.requestIdleCallback(callback, { timeout: 300 });
+      return window.setTimeout(callback, 0);
+    };
+    const idle = schedule(() => {
+      setExtraTodosLoading(true);
+      setTodoRecordsLoading(true);
+      void dashboardService.getPendingTodos(teacher.schoolId || "").then((result) => {
+        if (!active) return;
+        setDraftCoursewares(result.coursewares);
+        setUnscannedPapers(result.unscannedPapers);
+        setScanTodosUnavailable(false);
+      }).catch(() => {
+        if (active) setScanTodosUnavailable(true);
+      }).finally(() => {
+        if (active) setExtraTodosLoading(false);
+      });
+      void dashboardTodoService.listTodoRecords(teacher.id).then((records) => {
+        if (active) setTodoRecords(records);
+      }).catch(() => { if (active) toast.error("待办状态加载失败，请刷新重试"); })
+        .finally(() => { if (active) setTodoRecordsLoading(false); });
+      if (teacher.schoolId) {
+        setPrepLoading(true);
+        void prepService.listTasks(teacher.schoolId, teacher.id).then((tasks) => {
+          if (active) setPrepTasks(tasks);
+        }).catch(() => { if (active) toast.error("获取备课任务失败"); })
+          .finally(() => { if (active) setPrepLoading(false); });
+      }
+    });
+    return () => {
+      active = false;
+      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+    };
+  }, [teacher, loading]);
 
   const handleTodoStatus = async (todo: DashboardTodoItem, status: DashboardTodoInput["status"]) => {
     if (!teacher || savingTodoKey) return;
@@ -411,13 +375,8 @@ export default function DashboardPage() {
         icon={<BookOpen className="w-5 h-5" />}
       />
 
-      {loading || !stats ? (
-        <div className="flex items-center justify-center py-20">
-          <Spinner size={24} />
-        </div>
-      ) : (
-        <div className="space-y-6 animate-slide-up">
-          <ScheduledDuplicatePanel teacherId={teacher.id} />
+      <div className="space-y-6 animate-slide-up">
+          {!loading && <ScheduledDuplicatePanel teacherId={teacher.id} />}
           {/* 数据卡片 */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {cards.map((c) => {
@@ -428,7 +387,7 @@ export default function DashboardPage() {
                     <div className="flex items-start justify-between">
                       <div>
                         <div className="text-xs text-ink-500 mb-1">{c.label}</div>
-                        <div className="font-serif text-3xl font-bold text-ink-900">{c.value}</div>
+                        <div className="font-serif text-3xl font-bold text-ink-900" aria-busy={loading}>{loading ? "—" : c.value}</div>
                       </div>
                       <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center", c.bg)}>
                         <Icon className={cn("w-5 h-5", c.color)} />
@@ -517,7 +476,7 @@ export default function DashboardPage() {
                   }
                 />
                 <div className="space-y-2">
-                  {stats.lectures.recent.map((lec) => (
+                  {(stats?.lectures.recent ?? []).map((lec) => (
                     <Link
                       key={lec.id}
                       to={`/lectures/${lec.id}/preview`}
@@ -539,7 +498,7 @@ export default function DashboardPage() {
                       </div>
                     </Link>
                   ))}
-                  {stats.lectures.total === 0 && (
+                  {(stats?.lectures.total ?? 0) === 0 && (
                     <div className="text-center py-8 text-sm text-ink-400">
                       <FileQuestion className="w-8 h-8 mx-auto mb-2 text-ink-200" />
                       暂无讲义，从快捷入口开始创建
@@ -668,8 +627,7 @@ export default function DashboardPage() {
               </Card>
             </div>
           </div>
-        </div>
-      )}
+      </div>
 
       {/* 创建备课任务模态框 */}
       <Modal open={manualTodoOpen} title="添加待办" size="sm"

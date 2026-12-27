@@ -104,6 +104,7 @@ const READ_METHODS = new Set([
   "generateKnowledgePoint",
 ]);
 const MUTATING_READ_PREFIX_CALLS = new Set([
+  "courseware.listCoursewarePage",
   "examPublish.checkExpiry",
   "knowledge.listChapters",
   "knowledge.listKnowledgePoints",
@@ -158,6 +159,8 @@ const PERSONAL_SETTINGS_ID_MUTATIONS = new Set([
 
 const PERSONAL_RESOURCE_SERVICES = new Set<ServiceName>([
   "courseware",
+  "ai",
+  "dashboard",
   "basket",
   "scheduledDuplicate",
   "board",
@@ -704,6 +707,16 @@ function authorize(
         ...(hasCrossSchoolResources ? { ownerSubjectSchoolId: teacher.schoolId } : {}),
       }, ...args.slice(1)];
     }
+  }
+  // 资源分页/题卡库的持久化查询在服务端绑定当前教师，不接受伪造的查询身份。
+  const RESOURCE_PAGED_CALLS = new Set([
+    "examPaper.listPaperPage", "lecture.listLecturePage", "courseware.listCoursewarePage",
+    "material.listMaterialPage", "examPaper.listAnswerSheetPapers", "lecture.listAnswerSheetLectures", "lecture.listAnswerSheetPage",
+  ]);
+  if (teacher.schoolId && RESOURCE_PAGED_CALLS.has(call)) {
+    const input = (args[0] && typeof args[0] === "object" && !Array.isArray(args[0]))
+      ? args[0] as Record<string, unknown> : {};
+    args = [{ ...input, schoolId: teacher.schoolId }, ...args.slice(1)];
   }
   const params = (serviceParameters as Record<string, Record<string, readonly string[]>>)[service]?.[method] || [];
   const normalizedArgs = [...args];

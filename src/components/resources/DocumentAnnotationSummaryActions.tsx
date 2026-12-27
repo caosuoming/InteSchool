@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { DocumentQuestionBatchActions } from "@/components/editor/DocumentQuestionBatchActions";
 import type { DirectoryBatchMode } from "@/components/editor/document-question-batch";
 import { QuestionAnnotationSummary } from "./QuestionAnnotationSummary";
@@ -60,7 +61,20 @@ export function DocumentAnnotationSummaryActions({ resource, kind, schoolId, onU
   schoolId: string;
   onUpdated: () => void;
 }) {
+  const [summary, setSummary] = useState(resource.annotationSummary);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const request = kind === "lecture" ? lectureService.getAnnotationSummary(resource.id)
+      : examPaperService.getAnnotationSummary(resource.id);
+    void request.then((result) => { if (active) setSummary(result); })
+      .catch(() => { if (active) setSummary(undefined); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [resource.id, kind]);
   return <DocumentQuestionBatchActions schoolId={schoolId} questions={[]} onUpdated={onUpdated}
     loadQuestions={(mode) => loadMissingDocumentQuestions(resource, kind, mode)}
-    renderTrigger={(open, disabled) => <QuestionAnnotationSummary summary={resource.annotationSummary} onSelect={open} disabled={disabled} />} />;
+    renderTrigger={(open, disabled) => loading ? <span className="text-xs text-ink-400">标注统计加载中…</span>
+      : <QuestionAnnotationSummary summary={summary} onSelect={open} disabled={disabled} />} />;
 }

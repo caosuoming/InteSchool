@@ -8,6 +8,7 @@ import { classroomDeviceService } from "./domain/classroomDevice.js";
 import { classroomHomeworkService } from "./domain/classroomHomework.js";
 import { classroomNoticeService } from "./domain/classroomNotice.js";
 import { scheduledDuplicateService } from "./domain/scheduledDuplicate.js";
+import { dashboardService } from "./domain/dashboard.js";
 import { dashboardTodoService } from "./domain/dashboardTodo.js";
 import { coursewareService } from "./domain/courseware.js";
 import { donationService } from "./domain/donation.js";
@@ -30,6 +31,7 @@ import { questionService } from "./domain/question.js";
 import { quotaService } from "./domain/quota.js";
 import { reflectionService } from "./domain/reflection.js";
 import { resourceFolderService } from "./domain/resourceFolder.js";
+import { resourceExportService } from "./domain/resource-export.js";
 import { scannerService } from "./domain/scanner.js";
 import { schoolService } from "./domain/school.js";
 import { schoolBackupService } from "./domain/schoolBackup.js";
@@ -49,6 +51,7 @@ export const serviceRegistry = {
   classroomHomework: classroomHomeworkService,
   classroomNotice: classroomNoticeService,
   courseware: coursewareService,
+  dashboard: dashboardService,
   dashboardTodo: dashboardTodoService,
   scheduledDuplicate: scheduledDuplicateService,
   donation: donationService,
@@ -71,6 +74,7 @@ export const serviceRegistry = {
   quota: quotaService,
   reflection: reflectionService,
   resourceFolder: resourceFolderService,
+  resourceExport: resourceExportService,
   scanner: scannerService,
   school: schoolService,
   schoolBackup: schoolBackupService,

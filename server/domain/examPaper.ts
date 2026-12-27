@@ -5,7 +5,9 @@ import type {
   ExamPaperQuestion,
   ExtractedDocumentBlock,
   ResourceFilter,
+  ResourcePage,
   ResourceSemester,
+  ResourceSortKey,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
 import type { TeacherRecord } from "../types.js";
@@ -28,7 +30,8 @@ import {
 } from "./answer-sheet-snapshot.js";
 import { moveExamPaperToLecture } from "./document-library-move.js";
 import { examPaperKnowledgePointIds } from "./document-knowledge.js";
-import { withPaperAnnotationSummary } from "./document-annotation-summary.js";
+import { getPaperAnnotationSummary } from "./document-annotation-summary.js";
+import { searchResourcePageInMemory } from "../resource-page.js";
 import { subjectAwareDefaultQuestionScore } from "../../src/lib/question-default-score.js";
 import { splitGeographyChoiceGroup } from "../../src/lib/geography-paper-layout.js";
 import {
@@ -334,10 +337,35 @@ export const examPaperService = {
 
   async listPapers(filter: ResourceFilter = {}): Promise<ExamPaper[]> {
     await delay(300);
-    return withPaperAnnotationSummary(activeRecords<ExamPaper>("examPapers")
-      .filter((p) => matchFilter(p, filter))
-      .map(withDerivedKnowledgePoints)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
+    const result: ExamPaper[] = [];
+    for (const paper of activeRecords<ExamPaper>("examPapers")) {
+      if (matchFilter(paper, filter)) result.push(withDerivedKnowledgePoints(paper));
+    }
+    return result.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  },
+
+  async listPaperPage(
+    filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<ExamPaper>> {
+    const indexed = await db.searchResourcePage("examPapers", filter, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "examPapers", filter, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<ExamPaper>;
+  },
+
+  async listAnswerSheetPapers(
+    filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<ExamPaper>> {
+    const indexed = await db.searchResourcePage("answerSheets", { ...filter, ids: [], documentCollection: "examPapers" }, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "answerSheets", { ...filter, documentCollection: "examPapers" }, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<ExamPaper>;
+  },
+
+  async getAnnotationSummary(id: string, teacher: TeacherRecord): Promise<ExamPaper["annotationSummary"]> {
+    const paper = activeRecords<ExamPaper>("examPapers").find((item) => item.id === id);
+    if (!paper || paper.teacherId !== teacher.id) return undefined;
+    return getPaperAnnotationSummary(paper);
   },
 
   async getPaper(id: string): Promise<ExamPaper | null> {

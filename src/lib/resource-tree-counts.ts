@@ -19,6 +19,8 @@ export function annotateTreeWithResourceCounts(
   tree: TreeNode,
   resources: readonly DirectoryResource[],
   type: DirectoryType,
+  serverCounts?: Readonly<Record<string, readonly string[]>>,
+  filteredIds?: readonly string[],
 ): TreeNode {
   const field = type === "chapter" ? "chapterIds" : type === "knowledge" ? "knowledgePointIds" : type === "method" ? "thoughtMethodIds" : "errorReasonIds";
   const resourceIdsByDirectoryId = new Map<string, Set<string>>();
@@ -43,17 +45,22 @@ export function annotateTreeWithResourceCounts(
     }
 
     const matchedResourceIds = new Set<string>();
-    for (const directoryId of subtreeIds) {
-      for (const resourceId of resourceIdsByDirectoryId.get(directoryId) ?? []) {
-        matchedResourceIds.add(resourceId);
+    if (serverCounts) {
+      for (const directoryId of subtreeIds) {
+        for (const resourceId of serverCounts[directoryId] ?? []) matchedResourceIds.add(resourceId);
+      }
+    } else {
+      for (const directoryId of subtreeIds) {
+        for (const resourceId of resourceIdsByDirectoryId.get(directoryId) ?? []) {
+          matchedResourceIds.add(resourceId);
+        }
       }
     }
-
     return {
       subtreeIds,
       node: {
         ...node,
-        count: matchedResourceIds.size,
+        count: filteredIds ? filteredIds.filter((id) => matchedResourceIds.has(id)).length : matchedResourceIds.size,
         children: annotatedChildren.map((child) => child.node),
       },
     };

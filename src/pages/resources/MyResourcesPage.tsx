@@ -60,7 +60,7 @@ import type {
   Reflection, Basket, AnyClass, Student, ResourceStudentChoice, AnswerRecord,
   DonationCheckResult, DonationDecision, DonationItem, PlatformDonation, ResourceSemester,
   ResourceFolder, ResourceFolderType, PersonalClass,
-  UserQuotaSnapshot,
+  UserQuotaSnapshot, ResourcePage,
 } from "@/types";
 import { timeAgo } from "@/lib/service-utils";
 import { genId } from "@/lib/service-utils";
@@ -567,6 +567,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [sortKey, setSortKey] = useState<SortKey>("updated");
   const [resourcePage, setResourcePage] = useState(1);
   const [resourcePageSize, setResourcePageSize] = useState(20);
+  const [resourceTotal, setResourceTotal] = useState(0);
+  const [resourceDirectoryCounts, setResourceDirectoryCounts] = useState<Record<string, string[]>>({});
+  const [filteredResourceIds, setFilteredResourceIds] = useState<string[] | undefined>();
   const [onlyUncategorized, setOnlyUncategorized] = useState(false);
   const [onlyPendingDocuments, setOnlyPendingDocuments] = useState(false);
   const [selectedGrade, setSelectedGrade] = useState("");
@@ -1093,7 +1096,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       return;
     }
     setLoading(true);
-    const baseFilter = {
+    const baseFilter: import("@/types").ResourceFilter = {
       keyword: debouncedKeyword,
       chapterIds: isTreeEnabled("chapter") ? checkedChapters : [],
       chapterLogic,
@@ -1106,94 +1109,65 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       grade: selectedGrade || undefined,
       schoolYear: selectedYear || undefined,
       semester: (selectedSemester || undefined) as ResourceSemester | undefined,
+      teacherId: teacher?.id,
+      typeId: activeTab === "examPaper" ? selectedExamPaperTypeId || undefined
+        : activeTab === "lecture" ? selectedLectureTypeId || undefined : undefined,
+      type: activeTab === "courseware" ? selectedCoursewareType || undefined
+        : activeTab === "material" ? selectedMaterialType || undefined : undefined,
+      onlyUncategorized: checkedChapters.length === 0 && (activeTab === "answerSheet"
+        || (checkedKnowledge.length === 0 && checkedMethods.length === 0 && checkedErrors.length === 0)) && onlyUncategorized,
+      onlyUnused: checkedChapters.length === 0
+        && checkedKnowledge.length === 0 && checkedMethods.length === 0 && checkedErrors.length === 0 && onlyPendingDocuments,
+      documentCategory: activeTab === "answerSheet" ? undefined : selectedDocumentCategory || undefined,
     };
-    const ownedFilter = { ...baseFilter, teacherId: teacher?.id };
-    const listCacheKey = teacher
-      ? resourceCacheKey(activeTab, {
-          teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined,
-        }, ownedFilter)
-      : null;
-    const cached = listCacheKey ? readResourceCache<{
-      lectures: Lecture[];
-      examPapers: ExamPaper[];
-      coursewares: Courseware[];
-      materials: Material[];
-    }>(listCacheKey) : null;
-    if (cached && Array.isArray(cached.lectures) && Array.isArray(cached.examPapers)
-      && Array.isArray(cached.coursewares) && Array.isArray(cached.materials)) {
+    const cacheQuery = { filter: baseFilter, page: resourcePage, pageSize: resourcePageSize, sortKey };
+    const listCacheKey = teacher ? resourceCacheKey(activeTab, {
+      teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined,
+    }, cacheQuery) : null;
+    const cached = listCacheKey ? readResourceCache<ResourcePage<Lecture | ExamPaper | Courseware | Material>>(listCacheKey) : null;
+    const applyPage = (result: ResourcePage<Lecture | ExamPaper | Courseware | Material>) => {
+      const items = result.items || [];
+      const related = result.relatedItems || [];
       if (activeTab === "lecture" || activeTab === "answerSheet") {
-        setLectures(cached.lectures);
-        setAllLectures(cached.lectures);
+        setLectures((activeTab === "answerSheet" ? items.filter((item): item is Lecture => "sections" in item) : [...items, ...related]) as Lecture[]);
+        setAllLectures((activeTab === "answerSheet" ? items.filter((item): item is Lecture => "sections" in item) : [...items, ...related]) as Lecture[]);
       }
       if (activeTab === "examPaper" || activeTab === "answerSheet") {
-        setExamPapers(cached.examPapers);
-        setAllExamPapers(cached.examPapers);
+        setExamPapers((activeTab === "answerSheet" ? items.filter((item): item is ExamPaper => "questions" in item) : [...items, ...related]) as ExamPaper[]);
+        setAllExamPapers((activeTab === "answerSheet" ? items.filter((item): item is ExamPaper => "questions" in item) : [...items, ...related]) as ExamPaper[]);
       }
-      if (activeTab === "courseware") setCoursewares(cached.coursewares);
-      if (activeTab === "material") setMaterials(cached.materials);
+      if (activeTab === "courseware") setCoursewares(items as Courseware[]);
+      if (activeTab === "material") setMaterials(items as Material[]);
+      setResourceTotal(result.total || 0);
+      setResourceDirectoryCounts(result.directoryCounts || {});
+      setFilteredResourceIds(result.filteredIds);
+    };
+    if (cached && Array.isArray(cached.items) && typeof cached.total === "number") {
+      applyPage(cached);
       setLoading(false);
     }
     try {
-      let primaryLectures: Lecture[] = [];
-      let primaryExamPapers: ExamPaper[] = [];
-      let primaryCoursewares: Courseware[] = [];
-      let primaryMaterials: Material[] = [];
-
-      if (activeTab === "lecture") {
-        primaryLectures = await lectureService.listLectures(ownedFilter);
-      } else if (activeTab === "examPaper") {
-        primaryExamPapers = await examPaperService.listPapers(ownedFilter);
-      } else if (activeTab === "courseware") {
-        primaryCoursewares = await coursewareService.listCoursewares(ownedFilter);
-      } else if (activeTab === "material") {
-        primaryMaterials = await materialService.listMaterials(ownedFilter);
-      } else if (activeTab === "answerSheet") {
-        [primaryLectures, primaryExamPapers] = await Promise.all([
-          lectureService.listLectures(ownedFilter),
-          examPaperService.listPapers(ownedFilter),
-        ]);
-      }
-
+      let result: ResourcePage<Lecture | ExamPaper | Courseware | Material>;
+      if (activeTab === "lecture") result = await lectureService.listLecturePage(baseFilter, resourcePage, resourcePageSize, sortKey);
+      else if (activeTab === "examPaper") result = await examPaperService.listPaperPage(baseFilter, resourcePage, resourcePageSize, sortKey);
+      else if (activeTab === "courseware") result = await coursewareService.listCoursewarePage(baseFilter, resourcePage, resourcePageSize, sortKey);
+      else if (activeTab === "material") result = await materialService.listMaterialPage(baseFilter, resourcePage, resourcePageSize, sortKey);
+      else if (activeTab === "answerSheet") {
+        result = await lectureService.listAnswerSheetPage(baseFilter, resourcePage, resourcePageSize, sortKey);
+      } else return;
       if (resourceLoadIdRef.current !== loadId) return;
-
-      if (activeTab === "lecture" || activeTab === "answerSheet") {
-        const safeLectures = primaryLectures || [];
-        setLectures(safeLectures);
-        setAllLectures(safeLectures);
-      }
-      if (activeTab === "examPaper" || activeTab === "answerSheet") {
-        const safeExamPapers = primaryExamPapers || [];
-        setExamPapers(safeExamPapers);
-        setAllExamPapers(safeExamPapers);
-      }
-      if (activeTab === "courseware") setCoursewares(primaryCoursewares || []);
-      if (activeTab === "material") setMaterials(primaryMaterials || []);
-      if (listCacheKey) writeResourceCache(listCacheKey, {
-        lectures: primaryLectures || [],
-        examPapers: primaryExamPapers || [],
-        coursewares: primaryCoursewares || [],
-        materials: primaryMaterials || [],
-      });
+      applyPage(result);
+      if (listCacheKey) writeResourceCache(listCacheKey, result);
       setLoading(false);
 
       if (activeTab !== "answerSheet" && teacher?.id) {
-        void quotaService.getQuota(teacher.id)
-          .then((snapshot) => {
-            if (resourceLoadIdRef.current === loadId) setQuota(snapshot);
-          })
-          .catch(() => undefined);
+        void quotaService.getQuota(teacher.id).then((snapshot) => {
+          if (resourceLoadIdRef.current === loadId) setQuota(snapshot);
+        }).catch(() => undefined);
       }
-
-      const primaryDocuments = activeTab === "lecture"
-        ? primaryLectures
-        : activeTab === "examPaper"
-          ? primaryExamPapers
-          : [];
+      const primaryDocuments = activeTab === "lecture" || activeTab === "examPaper" ? result.items : [];
       if (primaryDocuments.length > 0 && teacher?.id) {
-        setResourceAudienceClasses([]);
-        setUsedDocumentIds(new Set());
-        setCompletedLessonSourceKeys(new Set());
-        const documentIds = primaryDocuments.map((item) => item.id);
+        const documentIds = [...result.items, ...(result.relatedItems || [])].map((item) => item.id);
         void Promise.all([
           classService.listAllClasses(schoolId, teacher.id).catch(() => []),
           analyticsService.listUsedDocumentIds(documentIds).catch(() => []),
@@ -1202,72 +1176,46 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
           setResourceAudienceClasses(nextClasses);
           setUsedDocumentIds(new Set(nextUsedDocumentIds));
         });
-        void lessonCoursewareService.listCoursewares({
-          teacherId: teacher.id,
-          schoolId,
-          lifecycleStatus: "completed",
-        }).then((completedLessons) => {
-          if (resourceLoadIdRef.current !== loadId) return;
-          setCompletedLessonSourceKeys(new Set(
-            (completedLessons || [])
-              .filter((lesson) => lesson.sourceId && ["examPaper", "lecture"].includes(lesson.sourceType))
-              .map((lesson) => `${lesson.sourceType}:${lesson.sourceId}`),
-          ));
+        void lessonCoursewareService.listCoursewares({ teacherId: teacher.id, schoolId, lifecycleStatus: "completed" })
+          .then((completedLessons) => {
+            if (resourceLoadIdRef.current !== loadId) return;
+            setCompletedLessonSourceKeys(new Set((completedLessons || []).filter((lesson) => lesson.sourceId && ["examPaper", "lecture"].includes(lesson.sourceType))
+              .map((lesson) => `${lesson.sourceType}:${lesson.sourceId}`)));
+          }).catch(() => undefined);
+        void coursewareService.listCoursewarePage({ teacherId: teacher.id, schoolId }, 1, 200, "updated").then((nextCoursewares) => {
+          if (resourceLoadIdRef.current === loadId) setCoursewares(nextCoursewares.items as Courseware[]);
         }).catch(() => undefined);
-        void coursewareService.listCoursewares(ownedFilter).then((nextCoursewares) => {
-          if (resourceLoadIdRef.current === loadId) setCoursewares(nextCoursewares || []);
-        }).catch(() => undefined);
-      }
-
-      const reflectionTargets = activeTab === "lecture"
-        ? primaryLectures.map((item) => item.id)
-        : activeTab === "examPaper"
-          ? primaryExamPapers.map((item) => item.id)
-          : activeTab === "courseware"
-            ? primaryCoursewares.map((item) => item.id)
-            : [];
-      if (reflectionTargets.length > 0 && teacher?.id) {
-        const targetSet = new Set(reflectionTargets);
-        void Promise.resolve(reflectionService.listByTeacher(teacher.id)).then((teacherRefs) => {
+        void reflectionService.listByTeacher(teacher.id).then((teacherRefs) => {
           if (resourceLoadIdRef.current !== loadId) return;
+          const targetSet = new Set(documentIds);
           const map: Record<string, Reflection[]> = {};
-          (teacherRefs || []).forEach((reflection) => {
-            if (!targetSet.has(reflection.targetId)) return;
-            if (!map[reflection.targetId]) map[reflection.targetId] = [];
-            map[reflection.targetId].push(reflection);
-          });
+          for (const reflection of teacherRefs || []) {
+            if (!targetSet.has(reflection.targetId)) continue;
+            (map[reflection.targetId] ||= []).push(reflection);
+          }
           setReflectionsMap(map);
-        }).catch(() => {
-          if (resourceLoadIdRef.current === loadId) setReflectionsMap({});
-        });
-      } else if (activeTab !== "answerSheet") {
+        }).catch(() => { if (resourceLoadIdRef.current === loadId) setReflectionsMap({}); });
+      } else {
+        setResourceAudienceClasses([]);
+        setUsedDocumentIds(new Set());
         setReflectionsMap({});
       }
-    } catch (e) {
+    } catch (error) {
       if (resourceLoadIdRef.current !== loadId) return;
-      console.error("加载资源失败", e);
-      setResourceAudienceClasses([]);
-      setUsedDocumentIds(new Set());
+      console.error("加载资源失败", error);
+      if (!cached) {
+        setLectures([]); setAllLectures([]); setExamPapers([]); setAllExamPapers([]); setCoursewares([]); setMaterials([]);
+        setResourceTotal(0);
+      }
       setLoading(false);
+      toast.error("加载资源失败", error instanceof Error ? error.message : undefined);
     }
   }, [
-    activeTab,
-    debouncedKeyword,
-    checkedChapters,
-    checkedKnowledge,
-    checkedMethods,
-    checkedErrors,
-    chapterLogic,
-    knowledgeLogic,
-    methodLogic,
-    errorLogic,
-    schoolId,
-    selectedGrade,
-    selectedYear,
-    selectedSemester,
-    teacher,
-    activeSubject,
-    isTreeEnabled,
+    activeTab, debouncedKeyword, checkedChapters, checkedKnowledge, checkedMethods, checkedErrors,
+    chapterLogic, knowledgeLogic, methodLogic, errorLogic, selectedGrade, selectedYear,
+    selectedSemester, teacher, activeSubject, isTreeEnabled, resourcePage, resourcePageSize, sortKey,
+    selectedExamPaperTypeId, selectedLectureTypeId, selectedCoursewareType, selectedMaterialType,
+    selectedDocumentCategory, onlyPendingDocuments, onlyUncategorized, schoolId,
   ]);
 
   const directoryKind = activeTab === "question" || activeTab === "basket" ? null
@@ -2126,9 +2074,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   }, [activeTab, answerSheets, coursewares, examPapers, lectures, materials]);
 
   const displayedChapterTree = useMemo(() => {
-    if (!chapterTree || !directoryCountResources) return chapterTree;
-    return annotateTreeWithResourceCounts(chapterTree, directoryCountResources, "chapter");
-  }, [chapterTree, directoryCountResources]);
+    if (!chapterTree) return chapterTree;
+    return annotateTreeWithResourceCounts(chapterTree, [], "chapter", resourceDirectoryCounts, filteredResourceIds);
+  }, [chapterTree, resourceDirectoryCounts, filteredResourceIds]);
 
   const displayedKnowledgeTree = useMemo(() => {
     if (!knowledgeTree || !directoryCountResources) return knowledgeTree;
@@ -2264,12 +2212,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     return map;
   }, [activeTab, baseResourceListData, resourceFolders]);
 
-  const totalResourcePages = Math.max(1, Math.ceil(resourceListData.length / resourcePageSize));
+  const totalResourcePages = Math.max(1, Math.ceil(resourceTotal / resourcePageSize));
   const safeResourcePage = Math.min(resourcePage, totalResourcePages);
-  const paginatedResourceData = useMemo(() => {
-    const start = (safeResourcePage - 1) * resourcePageSize;
-    return resourceListData.slice(start, start + resourcePageSize);
-  }, [resourceListData, resourcePageSize, safeResourcePage]);
+  const paginatedResourceData = useMemo(() => resourceListData, [resourceListData]);
 
   useEffect(() => {
     setResourcePage(1);
@@ -2289,6 +2234,13 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     selectedSemester,
     selectedYear,
     sortKey,
+    selectedCoursewareType,
+    selectedMaterialType,
+    chapterLogic,
+    knowledgeLogic,
+    methodLogic,
+    errorLogic,
+    checkedErrors,
   ]);
 
   useEffect(() => {
@@ -4244,12 +4196,12 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             />
           ) : (
           <>
-          {!loading && resourceListData.length > 0 && (
+          {!loading && resourceTotal > 0 && (
             <div className="mb-3">
               <PaginationBar
                 currentPage={safeResourcePage}
                 totalPages={totalResourcePages}
-                totalItems={resourceListData.length}
+                totalItems={resourceTotal}
                 pageSize={resourcePageSize}
                 pageSizeOptions={[10, 20, 50, 100]}
                 itemLabel="项"
@@ -4275,7 +4227,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             <div className="flex items-center justify-center py-20">
               <Spinner size={24} />
             </div>
-          ) : resourceListData.length === 0 ? (
+          ) : resourceTotal === 0 ? (
             <EmptyState
               icon={<currentTab.icon className="w-10 h-10 text-ink-200" />}
               title={activeTab === "answerSheet" ? "暂无答题卡" : `暂无${currentTab.label}资源`}
@@ -4399,7 +4351,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       meta={[
                         { label: "类型", value: getLectureTypeLabel(mainLecture.typeId) },
                         { label: "年级", value: `${mainLecture.grade} · ${mainLecture.schoolYear} · ${mainLecture.semester || "上学期"}` },
-                        { label: "内容", value: `${mainLecture.sections.length} 节` },
+                        { label: "内容", value: `${mainLecture.sectionCount ?? mainLecture.sections.length} 节` },
                         { label: "状态", value: mainLecture.status === "published" ? "已发布" : "草稿" },
                       ]}
                       updatedAt={mainLecture.updatedAt}
@@ -4502,7 +4454,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                         meta={[
                           { label: "类型", value: getExamPaperTypeLabel(copy.typeId) },
                           { label: "年级", value: `${copy.grade} · ${copy.schoolYear} · ${copy.semester || "上学期"}` },
-                          { label: "题目", value: `${copy.questions.length} 题` },
+                          { label: "题目", value: `${copy.questionCount ?? copy.questions.length} 题` },
                           { label: "总分", value: `${copy.totalScore} 分` },
                           { label: "时长", value: `${copy.duration} 分钟` },
                           { label: "状态", value: copy.status === "published" ? "已发布" : "草稿" },
@@ -4589,7 +4541,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                           meta={[
                             { label: "类型", value: getExamPaperTypeLabel(item.typeId) },
                             { label: "年级", value: `${item.grade} · ${item.schoolYear} · ${item.semester || "上学期"}` },
-                            { label: "题目", value: `${item.questions.length} 题` },
+                            { label: "题目", value: `${item.questionCount ?? item.questions.length} 题` },
                             { label: "总分", value: `${item.totalScore} 分` },
                             { label: "时长", value: `${item.duration} 分钟` },
                             { label: "状态", value: item.status === "published" ? "已发布" : "草稿" },
@@ -4685,7 +4637,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   <ResourceCard
                   {...batchSelectionCardProps("courseware", item.id)}
                   cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
-                    lessonCoursewareId={item.lessonCoursewareId} content={item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
+                    lessonCoursewareId={item.lessonCoursewareId} content={item.contentPreview ?? item.content} onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   remark={item.description}
                   meta={[
@@ -4693,7 +4645,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     { label: "年级", value: `${item.grade} · ${item.schoolYear} · ${item.semester || "上学期"}` },
                     { label: "标签", value: item.tags.join("、") || "无" },
                   ]}
-                  content={item.content}
+                  content={item.contentPreview ?? item.content}
                   updatedAt={item.updatedAt}
                   fileUrl={item.fileUrl}
                   type={item.type}
@@ -4705,7 +4657,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   onClick={() => item.lessonCoursewareId
                     ? openLinkedCourseware(item)
                     : item.type === "ppt"
-                      ? void openCoursewareInWps(item)
+                      ? void coursewareService.getCourseware(item.id).then((courseware) => courseware && openCoursewareInWps(courseware))
                       : openPage(`/coursewares/${item.id}`)}
                   primaryActions={item.lessonCoursewareId ? (
                     <Button
@@ -4793,7 +4745,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   key={item.id}
                   {...batchSelectionCardProps("material", item.id)}
                   cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type={item.type} fileUrl={item.fileUrl}
-                    content={item.type === MATH_LAB_MATERIAL_TYPE ? mathLabExperimentSummary(item.content) : item.content}
+                    content={item.type === MATH_LAB_MATERIAL_TYPE ? item.contentPreview ?? mathLabExperimentSummary(item.content) : item.content}
                     onSave={(file) => saveCover(item, file)} /> : undefined}
                   title={item.title}
                   chapterNames={chapterNamesFor(item.chapterIds, chapterNameMap)}
@@ -4808,7 +4760,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       : []),
                   ]}
                   content={item.type === MATH_LAB_MATERIAL_TYPE
-                    ? mathLabExperimentSummary(item.content)
+                    ? item.contentPreview ?? mathLabExperimentSummary(item.content)
                     : item.content}
                   updatedAt={item.updatedAt}
                   fileUrl={item.fileUrl}
@@ -4839,12 +4791,12 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             </div>
           )}
 
-          {!loading && resourceListData.length > 0 && (
+          {!loading && resourceTotal > 0 && (
             <div className="mt-4">
               <PaginationBar
                 currentPage={safeResourcePage}
                 totalPages={totalResourcePages}
-                totalItems={resourceListData.length}
+                totalItems={resourceTotal}
                 pageSize={resourcePageSize}
                 pageSizeOptions={[10, 20, 50, 100]}
                 itemLabel="项"

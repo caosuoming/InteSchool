@@ -7,6 +7,8 @@ import type {
   ExamPaperQuestion,
   ExtractedDocumentBlock,
   ResourceFilter,
+  ResourcePage,
+  ResourceSortKey,
   ResourceSemester,
 } from "@/types";
 
@@ -44,6 +46,18 @@ export const examPaperService = {
 
   async listPapers(filter: ResourceFilter = {}): Promise<ExamPaper[]> {
     return rpcCall("examPaper", "listPapers", [filter]) as any;
+  },
+
+  async listPaperPage(filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<ExamPaper>> {
+    return rpcCall("examPaper", "listPaperPage", [filter, page, pageSize, sortKey, null]);
+  },
+
+  async listAnswerSheetPapers(filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<ExamPaper>> {
+    return rpcCall("examPaper", "listAnswerSheetPapers", [filter, page, pageSize, sortKey, null]);
+  },
+
+  async getAnnotationSummary(id: string): Promise<ExamPaper["annotationSummary"]> {
+    return rpcCall("examPaper", "getAnnotationSummary", [id, null]);
   },
 
   async getPaper(id: string): Promise<ExamPaper | null> {

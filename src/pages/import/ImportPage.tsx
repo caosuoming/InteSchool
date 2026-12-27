@@ -12,6 +12,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import type { DocumentRecord, RecognitionResult, Chapter, KnowledgePoint } from "@/types";
 import { formatDate } from "@/lib/service-utils";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,11 @@ const typeLabel: Record<string, string> = {
 export default function ImportPage() {
   const { teacher } = useAuthStore();
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [documentPage, setDocumentPage] = useState(1);
+  const [documentTotal, setDocumentTotal] = useState(0);
+  const documentPageSize = 20;
   const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
+  const selectedDocumentId = selectedDoc?.id;
   const [recognitions, setRecognitions] = useState<RecognitionResult[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [points, setPoints] = useState<KnowledgePoint[]>([]);
@@ -48,10 +53,12 @@ export default function ImportPage() {
 
   const loadDocuments = useCallback(async () => {
     if (!teacher) return;
-    const docs = await aiService.listDocuments(teacher.id);
-    setDocuments(docs);
-    setSelectedDoc((current) => current ?? docs[0] ?? null);
-  }, [teacher]);
+    const result = await aiService.listDocumentPage(documentPage, documentPageSize);
+    setDocuments(result.items);
+    setDocumentTotal(result.total);
+    const first = result.items[0];
+    if (first && !selectedDocumentId) setSelectedDoc(await aiService.getDocument(first.id));
+  }, [teacher, documentPage, selectedDocumentId]);
 
   useEffect(() => {
     loadDocuments();
@@ -207,7 +214,7 @@ export default function ImportPage() {
         {/* 左侧：文档列表 */}
         <div className="lg:col-span-1">
           <Card className="sticky top-6">
-            <CardHeader title="文档列表" subtitle={`共 ${documents.length} 份`} />
+            <CardHeader title="文档列表" subtitle={`共 ${documentTotal} 份`} />
             <div className="space-y-1.5">
               {documents.length === 0 ? (
                 <div className="text-center py-8 text-xs text-ink-400">
@@ -218,7 +225,7 @@ export default function ImportPage() {
                 documents.map((doc) => (
                   <button
                     key={doc.id}
-                    onClick={() => setSelectedDoc(doc)}
+                    onClick={() => void aiService.getDocument(doc.id).then((value) => { if (value) setSelectedDoc(value); })}
                     className={cn(
                       "w-full text-left p-3 rounded-md border transition-all",
                       selectedDoc?.id === doc.id
@@ -248,6 +255,10 @@ export default function ImportPage() {
                 ))
               )}
             </div>
+            {documentTotal > documentPageSize && <PaginationBar
+              currentPage={documentPage} totalPages={Math.max(1, Math.ceil(documentTotal / documentPageSize))}
+              totalItems={documentTotal} pageSize={documentPageSize} pageSizeOptions={[documentPageSize]} itemLabel="\u4efd"
+              onPageChange={setDocumentPage} onPageSizeChange={() => undefined} />}
           </Card>
         </div>
 

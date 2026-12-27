@@ -7,6 +7,9 @@ import type {
   LectureColumnTemplate,
   LectureColumnTemplateItem,
   LectureFilter,
+  ExamPaper,
+  ResourcePage,
+  ResourceSortKey,
   DashboardLectureSummary,
   LectureSection,
   ResourceSemester,
@@ -45,6 +48,22 @@ export const lectureService = {
 
   async listLectures(filter: LectureFilter = {}): Promise<Lecture[]> {
     return rpcCall("lecture", "listLectures", [filter]) as any;
+  },
+
+  async listLecturePage(filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<Lecture>> {
+    return rpcCall("lecture", "listLecturePage", [filter, page, pageSize, sortKey, null]);
+  },
+
+  async listAnswerSheetLectures(filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<Lecture>> {
+    return rpcCall("lecture", "listAnswerSheetLectures", [filter, page, pageSize, sortKey, null]);
+  },
+
+  async listAnswerSheetPage(filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<Lecture | ExamPaper>> {
+    return rpcCall("lecture", "listAnswerSheetPage", [filter, page, pageSize, sortKey, null]);
+  },
+
+  async getAnnotationSummary(id: string): Promise<Lecture["annotationSummary"]> {
+    return rpcCall("lecture", "getAnnotationSummary", [id, null]);
   },
 
   async getLecture(id: string): Promise<Lecture | null> {

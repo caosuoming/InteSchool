@@ -26,6 +26,8 @@ import { createStateDraft } from "./state-draft.js";
 import { hashPassword, verifyPassword } from "./lib/password.js";
 import { createSqlClient, type SqlClient, type SqlConnection } from "./sql-client.js";
 import { resourceSubject } from "./lib/resource-subject.js";
+import { resourceWhere, searchResourcePageSql, type ResourceCollection, type ResourcePageResult } from "./resource-page.js";
+import type { ResourceFilter, ResourceSortKey } from "../src/types/index.js";
 
 export const COLLECTIONS = [
   "schools", "teachers", "applications", "schoolClasses", "personalClasses",
@@ -1485,6 +1487,49 @@ export class DatabaseStore {
       ORDER BY created_at DESC, id
     `, params);
     return result.rows.map((row) => jsonValue<Question>(row.data_json));
+  }
+
+  async searchResourcePage(
+    collection: ResourceCollection,
+    filter: ResourceFilter,
+    page: number,
+    pageSize: number,
+    sortKey: ResourceSortKey,
+    teacher: TeacherRecord,
+  ): Promise<ResourcePageResult> {
+    return searchResourcePageSql(this.sql, this.stateCache, collection, filter, page, pageSize, sortKey, teacher);
+  }
+
+  async getDashboardQuestionCounts(teacher: TeacherRecord, weekStartIso: string): Promise<{ total: number; weekly: number }> {
+    const where = resourceWhere(this.stateCache, "questions", {}, teacher, false);
+    const result = await this.sql.query<{ total: number | string; weekly: number | string }>(`
+      SELECT count(*) AS total, count(*) FILTER (WHERE created_at >= $${where.params.length + 1}::timestamptz) AS weekly
+      FROM app_records WHERE ${where.clauses.join(" AND ")}
+    `, [...where.params, weekStartIso]);
+    return { total: Number(result.rows[0]?.total || 0), weekly: Number(result.rows[0]?.weekly || 0) };
+  }
+
+  async getDashboardLectureSummary(teacher: TeacherRecord, weekStartIso: string): Promise<import("../src/types/index.js").DashboardLectureSummary> {
+    const where = resourceWhere(this.stateCache, "lectures", {}, teacher, false);
+    const result = await this.sql.query<{ data_json: import("../src/types/index.js").Lecture; total: number | string; weekly: number | string }>(`
+      WITH scoped AS (
+        SELECT id, data_json, updated_at FROM app_records
+        WHERE ${where.clauses.join(" AND ")}
+      ), counts AS (
+        SELECT count(*) AS total, count(*) FILTER (WHERE updated_at >= $${where.params.length + 1}::timestamptz) AS weekly FROM scoped
+      )
+      SELECT data_json, (SELECT total FROM counts) AS total, (SELECT weekly FROM counts) AS weekly
+      FROM scoped ORDER BY updated_at DESC, id LIMIT 4
+    `, [...where.params, weekStartIso]);
+    return {
+      total: Number(result.rows[0]?.total || 0), weekly: Number(result.rows[0]?.weekly || 0),
+      recent: result.rows.map((row) => ({
+        id: row.data_json.id, title: row.data_json.title, grade: row.data_json.grade,
+        schoolYear: row.data_json.schoolYear, status: row.data_json.status,
+        updatedAt: row.data_json.updatedAt, sectionCount: row.data_json.sections.length,
+      })),
+      drafts: [],
+    };
   }
 
   async searchQuestionPage(
