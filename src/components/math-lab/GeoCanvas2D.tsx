@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 import {
   functionSamples,
   isCircle,
+  isConic,
+  resolveArcGeometry,
   isLinear,
   isPoint,
   isPolygon,
@@ -24,6 +26,7 @@ import {
   nonPointHit2D,
   type Tool2D,
 } from "@/lib/geometry2d-tools";
+import { conicSamples2D } from "@/lib/geometry2d-extended";
 import { formatNumber } from "@/lib/expression";
 import { objectValue } from "@/lib/geometry2d";
 import { axisLabelScreenPoint } from "@/lib/math-lab-classroom";
@@ -49,6 +52,7 @@ interface GeoCanvas2DProps {
   selectedId: string | null;
   palette: MathLabPalette;
   showGrid: boolean;
+  showAxes?: boolean;
   /** 全屏（或页面内最大化）时让画布占满可用高度。 */
   fullscreen?: boolean;
   /** 只读预览：禁用平移、缩放、拖动和选中，隐藏悬浮控制条。 */
@@ -88,11 +92,13 @@ function formatMeasurement(
   document: GeoDocument,
   object: GeoObject,
 ): string | null {
-  if (object.type !== "length" && object.type !== "angle" && object.type !== "area") return null;
+  if (object.type !== "length" && object.type !== "angle" && object.type !== "area" && object.type !== "slope" && object.type !== "arc") return null;
   const info = objectValue(document, object);
   if (info.value === null) return `${object.label} = —`;
   const value = Math.abs(info.value) < 1e-9 ? 0 : info.value;
   if (object.type === "angle") return `${object.label} = ${formatNumber(value, 1)}°`;
+  if (object.type === "slope") return `${object.label} = ${formatNumber(value, 2)}`;
+  if (object.type === "arc") return `${object.label} = ${formatNumber(value, 2)} 弧长`;
   return `${object.label} = ${formatNumber(value, 2)}${object.type === "length" ? " cm" : " cm²"}`;
 }
 
@@ -131,6 +137,8 @@ function drawGrid(
   transform: ViewTransform,
   viewport: { width: number; height: number },
   palette: MathLabPalette,
+  showGrid: boolean,
+  showAxes: boolean,
 ) {
   const left = (0 - transform.originX) / transform.scale;
   const right = (viewport.width - transform.originX) / transform.scale;
@@ -141,7 +149,7 @@ function drawGrid(
   const startX = Math.floor(left / step) * step;
   const startY = Math.floor(bottom / step) * step;
   ctx.lineWidth = 1;
-  for (let x = startX; x <= right; x += step) {
+  if (showGrid) for (let x = startX; x <= right; x += step) {
     const screenX = transform.originX + x * transform.scale;
     const isAxis = Math.abs(x) < 1e-9;
     ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
@@ -150,7 +158,7 @@ function drawGrid(
     ctx.lineTo(Math.round(screenX) + 0.5, viewport.height);
     ctx.stroke();
   }
-  for (let y = startY; y <= top; y += step) {
+  if (showGrid) for (let y = startY; y <= top; y += step) {
     const screenY = transform.originY - y * transform.scale;
     const isAxis = Math.abs(y) < 1e-9;
     ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
@@ -159,6 +167,7 @@ function drawGrid(
     ctx.lineTo(viewport.width, Math.round(screenY) + 0.5);
     ctx.stroke();
   }
+  if (!showAxes) return;
   ctx.fillStyle = palette.mutedText;
   ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
   for (let x = startX; x <= right; x += step) {
@@ -207,6 +216,8 @@ function resolveObjectStyle(
       ? palette.polygonStroke
       : isCircle(object)
         ? palette.circle
+        : isConic(object) || object.type === "arc"
+          ? palette.circle
         : isLinear(object)
           ? palette.line
           : isPoint(object)
@@ -311,6 +322,56 @@ function drawObjects(
       ctx.fill();
       strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       if (selected) drawSelectionHandles(ctx, palette, points);
+      continue;
+    }
+    if (object.type === "arc") {
+      const arc = resolveArcGeometry(document, object);
+      if (!arc) continue;
+      const center = worldToScreen(arc.center, transform);
+      const radius = arc.radius * transform.scale;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, radius, -arc.start, -arc.end, true);
+      if (style.fillOpacity !== undefined && style.fillOpacity > 0) {
+        ctx.lineTo(center.x, center.y);
+        ctx.closePath();
+        ctx.fillStyle = hexWithAlpha(style.color, style.fillOpacity);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, radius, -arc.start, -arc.end, true);
+      }
+      strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
+      if (style.showLabel) {
+        const label = formatMeasurement(document, object);
+        const anchor = measurementAnchor2D(document, object);
+        if (label && anchor) {
+          const screen = worldToScreen(anchor, transform);
+          ctx.fillStyle = style.color;
+          ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillText(label, screen.x, screen.y);
+        }
+      }
+      continue;
+    }
+    if (isConic(object)) {
+      for (const segment of conicSamples2D(document, object)) {
+        if (segment.length < 2) continue;
+        ctx.beginPath();
+        segment.forEach((point, index) => {
+          const screen = worldToScreen(point, transform);
+          if (index === 0) ctx.moveTo(screen.x, screen.y);
+          else ctx.lineTo(screen.x, screen.y);
+        });
+        strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
+      }
+      if (style.showLabel) {
+        const anchor = measurementAnchor2D(document, object);
+        if (anchor) {
+          const screen = worldToScreen(anchor, transform);
+          ctx.fillStyle = style.color;
+          ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillText(object.label, screen.x + 5, screen.y - 5);
+        }
+      }
       continue;
     }
     if (isCircle(object)) {
@@ -475,7 +536,7 @@ function drawPendingDraft(
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 4]);
 
-  if (tool === "polygon" && pendingPoints.length >= 2) {
+  if ((tool === "polygon" || tool === "regular-polygon") && pendingPoints.length >= 2) {
     ctx.beginPath();
     pendingPoints.forEach((point, index) => {
       if (index === 0) ctx.moveTo(point.x, point.y);
@@ -519,6 +580,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
   selectedId,
   palette,
   showGrid,
+  showAxes = true,
   fullscreen = false,
   readOnly = false,
   fill = false,
@@ -635,12 +697,12 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, viewport.width, viewport.height);
-    if (showGrid) drawGrid(ctx, transform, viewport, palette);
+    if (showGrid || showAxes) drawGrid(ctx, transform, viewport, palette, showGrid, showAxes);
     drawObjects(ctx, document, transform, viewport, palette, selectedId);
     if (tool !== "move") {
       drawPendingDraft(ctx, document, pendingIds, draft, tool, transform, palette);
     }
-  }, [document, draft, palette, pendingIds, selectedId, showGrid, tool, transform, viewport]);
+  }, [document, draft, palette, pendingIds, selectedId, showAxes, showGrid, tool, transform, viewport]);
 
   const finishClick = useCallback((screen: Vec2) => {
     const world = {

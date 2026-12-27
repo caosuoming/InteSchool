@@ -21,7 +21,9 @@ import { cn } from "@/lib/utils";
 import {
   addFunction,
   deleteObject,
+  isArc,
   isCircle,
+  isConic,
   isLinear,
   isPoint,
   isPolygon,
@@ -59,7 +61,8 @@ import {
 import { formatNumber } from "@/lib/expression";
 import type { AppearanceMode } from "@/stores/settings";
 import type { ReactNode } from "react";
-import { GeoCanvas2D, geometryExpressionHint, type GeoCanvas2DClickPayload } from "./GeoCanvas2D";
+import { GeoCanvas2D, geometryExpressionHint, type GeoCanvas2DClickPayload, type GeoCanvas2DHandle } from "./GeoCanvas2D";
+import type { MathLabViewAction } from "./MathLabToolCatalog";
 import { mathLabPalette } from "./palette";
 
 const TOOL_LABELS: Record<Tool2D, string> = TOOL2D_LABELS;
@@ -72,18 +75,21 @@ function formatObjectValue(document: GeoDocument, object: GeoObject): string {
   }
   if (info.value === null) return info.definition;
   if (object.type === "angle") return `${formatNumber(info.value, 1)}°`;
+  if (object.type === "slope") return `斜率 ${formatNumber(info.value ?? 0, 2)}`;
   if (numberKind(object)) return `${formatNumber(info.value, 2)} ${info.unit}`;
   return info.definition;
 }
 
 function numberKind(object: GeoObject): boolean {
-  return object.type === "length" || object.type === "area" || object.type === "circle"
+  return object.type === "length" || object.type === "area" || object.type === "slope" || object.type === "arc" || object.type === "circle"
     || object.type === "segment" || object.type === "polygon";
 }
 
 function objectStyleKind(object: GeoObject): GeoStyleKind {
   if (isPoint(object)) return "point";
   if (isLinear(object)) return "linear";
+  if (isArc(object)) return "circle";
+  if (isConic(object)) return "function";
   if (isCircle(object)) return "circle";
   if (isPolygon(object)) return "polygon";
   if (object.type === "function") return "function";
@@ -91,8 +97,10 @@ function objectStyleKind(object: GeoObject): GeoStyleKind {
 }
 
 function objectKindLabel(object: GeoObject): string {
-  if (isPoint(object)) return object.kind === "free" ? "自由点" : object.kind === "midpoint" ? "中点" : "交点";
+  if (isPoint(object)) return object.kind === "free" ? "自由点" : object.kind === "midpoint" ? "中点" : object.kind === "derived" ? "派生点" : "交点";
   if (isLinear(object)) return object.type === "segment" ? "线段" : object.type === "line" ? "直线" : "射线";
+  if (isArc(object)) return object.style?.fillOpacity !== undefined ? "扇形" : "圆弧";
+  if (isConic(object)) return object.kind === "ellipse" ? "椭圆" : object.kind === "hyperbola" ? "双曲线" : "抛物线";
   if (isCircle(object)) return "圆";
   if (isPolygon(object)) return "多边形";
   if (object.type === "function") return "函数图像";
@@ -131,10 +139,13 @@ export function MathLab2DPanel({
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGrid, setShowGrid] = useState(true);
+  const [showAxes, setShowAxes] = useState(true);
   const [hint, setHint] = useState("");
   const [expression, setExpression] = useState("");
   const [expressionError, setExpressionError] = useState("");
+  const [toolParameter, setToolParameter] = useState(6);
   const dragBaseRef = useRef<GeoDocument | null>(null);
+  const canvasRef = useRef<GeoCanvas2DHandle>(null);
 
   useEffect(() => {
     onDocumentChange?.(document);
@@ -173,6 +184,7 @@ export function MathLab2DPanel({
       pointId: payload.pointId,
       objectId: payload.objectId,
       selectedId,
+      parameter: toolParameter,
     });
     setPendingIds(result.pendingIds);
     setSelectedId(result.selectedId);
@@ -181,7 +193,7 @@ export function MathLab2DPanel({
     if (result.changed) {
       setHistory((current) => commitHistory(current, result.document));
     }
-  }, [document, pendingIds, selectedId, tool]);
+  }, [document, pendingIds, selectedId, tool, toolParameter]);
 
   const handlePointDragStart = useCallback(() => {
     dragBaseRef.current = document;
@@ -253,6 +265,29 @@ export function MathLab2DPanel({
     }
   }, [applyDocument, document, expression]);
 
+  const handleViewAction = useCallback((action: MathLabViewAction) => {
+    if (action === "pan") setTool("move");
+    if (action === "zoom-in") canvasRef.current?.zoomIn();
+    if (action === "zoom-out") canvasRef.current?.zoomOut();
+    if (action === "reset-view") canvasRef.current?.resetView();
+    if (action === "toggle-grid") setShowGrid((value) => !value);
+    if (action === "toggle-axes") setShowAxes((value) => !value);
+  }, []);
+
+  const handleDynamicAction = useCallback((action: string) => {
+    if (action === "playground") {
+      setTool("move");
+      setHint("拖动自由点，所有派生对象与度量会实时更新");
+    } else if (!selectedId) {
+      toast.info("请先选择对象", "在画布或代数区选中对象后可编辑名称、显示状态和样式");
+    } else if (action === "visibility") {
+      const target = document.objects.find((object) => object.id === selectedId);
+      if (target) setHistory((current) => commitHistory(current, setObjectVisible(current.present, selectedId, !target.visible)));
+    } else {
+      setHint("请在右侧“已选对象”属性区编辑名称、颜色、线宽或标签");
+    }
+  }, [document.objects, selectedId]);
+
   const handleToggleVisible = useCallback((objectId: string) => {
     const target = document.objects.find((object) => object.id === objectId);
     if (!target) return;
@@ -313,8 +348,17 @@ export function MathLab2DPanel({
           dimension="2d"
           activeTool={tool}
           leading={dimensionTabs}
+          toolParameter={toolParameter}
+          viewSettings={{ showGrid, showAxes }}
+          onViewAction={handleViewAction}
+          expression={expression}
+          onExpressionChange={(value) => { setExpression(value); setExpressionError(""); }}
+          onAddExpression={handleAddExpression}
+          onDynamicAction={handleDynamicAction}
+          onToolParameterChange={setToolParameter}
           onSelectTool={(item) => {
             setTool(item);
+            setToolParameter(item === "regular-polygon" ? 6 : item === "fixed-distance" ? 3 : item === "rotate" ? 90 : item === "dilate" ? 2 : toolParameter);
             setPendingIds([]);
             setHint(TOOL2D_HINTS[item]);
           }}
@@ -339,6 +383,7 @@ export function MathLab2DPanel({
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
         <GeoCanvas2D
+          ref={canvasRef}
           document={document}
           tool={tool}
           fullscreen={Boolean(fullscreen?.active)}
@@ -346,6 +391,7 @@ export function MathLab2DPanel({
           selectedId={selectedId}
           palette={palette}
           showGrid={showGrid}
+          showAxes={showAxes}
           onShowGridChange={setShowGrid}
           onToolClick={handleToolClick}
           onSelectObject={handleSelectObject}

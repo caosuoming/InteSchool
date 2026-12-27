@@ -20,12 +20,13 @@ import { Card } from "@/components/ui/Card";
 import { toast } from "@/stores/ui";
 import { cn } from "@/lib/utils";
 import {
-  addCuboid,
-  addPrism,
-  addPyramid,
+  isCircle3D,
+  isSphere3D,
+  isSurface3D,
   deleteSolidObject,
   isEdge3D,
   isFace3D,
+  addPoint3,
   isMeasure3D,
   isPoint3D,
   renameSolidObject,
@@ -43,7 +44,9 @@ import type {
 } from "./MathLabPanelHandle";
 import { MathLabPropertiesPanel } from "./MathLabPropertiesPanel";
 import { MathLabToolBar } from "./MathLabToolBar";
-import type { MathLabShapePreset } from "./MathLabToolCatalog";
+import type { MathLabShapePreset, MathLabViewAction } from "./MathLabToolCatalog";
+import { buildMathModel } from "@/lib/math-lab-models";
+import { addParametricSurface3D, extrudeFace3D } from "@/lib/geometry3d-extended";
 import {
   TOOL3D_HINTS,
   TOOL3D_LABELS,
@@ -62,7 +65,7 @@ import {
 import { formatNumber } from "@/lib/expression";
 import type { AppearanceMode } from "@/stores/settings";
 import type { ReactNode } from "react";
-import { GeoCanvas3D, type Canvas3DClickPayload } from "./GeoCanvas3D";
+import { GeoCanvas3D, type Canvas3DClickPayload, type GeoCanvas3DHandle } from "./GeoCanvas3D";
 import { mathLabPalette } from "./palette";
 
 const EMPTY_SOLID: SolidDocument = { objects: [] };
@@ -80,6 +83,9 @@ function formatSolidValue(document: SolidDocument, object: SolidObject): string 
 function solidKindLabel(object: SolidObject): string {
   if (isPoint3D(object)) return "顶点";
   if (isEdge3D(object)) return "棱";
+  if (isSphere3D(object)) return "球";
+  if (isCircle3D(object)) return object.kind === "arc" ? "圆弧" : object.kind === "sector" ? "扇形" : "圆";
+  if (isSurface3D(object)) return "曲面";
   if (isFace3D(object)) return "面";
   if (isMeasure3D(object)) {
     return object.type === "distance3d" ? "距离"
@@ -92,6 +98,8 @@ function solidKindLabel(object: SolidObject): string {
 function solidStyleKind(object: SolidObject): GeoStyleKind {
   if (isPoint3D(object)) return "point3d";
   if (isEdge3D(object)) return "edge3d";
+  if (isSphere3D(object) || isCircle3D(object)) return "circle";
+  if (isSurface3D(object)) return "function";
   if (isFace3D(object)) return "face3d";
   return "measure3d";
 }
@@ -126,8 +134,12 @@ export function MathLab3DPanel({
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGrid, setShowGrid] = useState(true);
+  const [showAxes, setShowAxes] = useState(true);
+  const [surfaceExpression, setSurfaceExpression] = useState("4-x^2-y^2");
+  const [toolParameter, setToolParameter] = useState(2);
   const [hint, setHint] = useState("");
   const dragBaseRef = useRef<SolidDocument | null>(null);
+  const canvasRef = useRef<GeoCanvas3DHandle>(null);
 
   useEffect(() => {
     onDocumentChange?.(document);
@@ -161,6 +173,9 @@ export function MathLab3DPanel({
       objectId: payload.objectId,
       selectedId,
       world: payload.world,
+      parameter: toolParameter,
+      expression: surfaceExpression,
+      pyramid: payload.pyramid,
     });
     setPendingIds(result.pendingIds);
     setSelectedId(result.selectedId);
@@ -176,7 +191,7 @@ export function MathLab3DPanel({
                     : "已添加对象");
     } else setHint(TOOL3D_HINTS[tool]);
     if (result.changed) commit(result.document);
-  }, [commit, pendingIds, selectedId, tool]);
+  }, [commit, pendingIds, selectedId, surfaceExpression, tool, toolParameter]);
 
   const handleFaceComplete = useCallback((pointIds: string[]) => {
     const result = tool === "volume"
@@ -219,16 +234,69 @@ export function MathLab3DPanel({
   }, []);
 
   const handlePreset = useCallback((preset: MathLabShapePreset) => {
-    const created = preset === "cuboid"
-      ? addCuboid(document)
-      : preset === "prism"
-        ? addPrism(document)
-        : addPyramid(document);
+    const created = buildMathModel(preset, document);
     commit(created.document);
     setPendingIds([]);
     setSelectedId(created.pointIds[0] || null);
-    setHint(preset === "cuboid" ? "已创建长方体，可拖动顶点变形" : "已创建立体图形，可拖动顶点变形");
+    setHint(`已创建${preset === "cuboid" ? "长方体" : "立体图形"}，可拖动顶点变形`);
   }, [commit, document]);
+
+  const handleViewAction = useCallback((action: MathLabViewAction) => {
+    if (action === "zoom-in") canvasRef.current?.zoomIn();
+    if (action === "zoom-out") canvasRef.current?.zoomOut();
+    if (action === "reset-view") canvasRef.current?.resetView();
+    if (action === "front-view" || action === "top-view" || action === "side-view") canvasRef.current?.setView(action === "front-view" ? "front" : action === "top-view" ? "top" : "side");
+    if (action === "toggle-grid") setShowGrid((value) => !value);
+    if (action === "toggle-axes") setShowAxes((value) => !value);
+    if (action === "focus-selection") {
+      if (!selectedId) toast.info("请先选择对象", "选中对象后可将其移到三维视图中心");
+      else canvasRef.current?.focusSelection();
+    }
+  }, [selectedId]);
+
+  const handleDynamicAction = useCallback((action: string) => {
+    if (action === "playground") {
+      setTool("move");
+      setHint("拖动自由顶点，关联棱、面、球和度量会实时更新");
+    } else if (!selectedId) {
+      toast.info("请先选择对象", "在画布或对象列表选中对象后可编辑名称、显示状态和样式");
+    } else if (action === "visibility") {
+      const target = document.objects.find((object) => object.id === selectedId);
+      if (target) commit(setSolidVisible(document, selectedId, !target.visible));
+    } else {
+      setHint("请在右侧“已选对象”属性区编辑名称、颜色、线宽或标签");
+    }
+  }, [commit, document, selectedId]);
+
+  const handleAddSurface = useCallback(() => {
+    try {
+      const created = addParametricSurface3D(document, surfaceExpression);
+      commit(created.document);
+      setSelectedId(created.id);
+      setHint("已创建参数曲面");
+    } catch (cause) {
+      toast.error("无法创建曲面", cause instanceof Error ? cause.message : "表达式无效");
+    }
+  }, [commit, document, surfaceExpression]);
+
+  const handleExtrude = useCallback((pyramid: boolean) => {
+    const selectedFace = selectedId && document.objects.find((object) => object.id === selectedId && isFace3D(object));
+    if (!selectedFace) {
+      setTool("extrude");
+      setHint("先点击一个已有面，再选择目标顶点；也可用 Shift 点击拉伸成棱锥");
+      return;
+    }
+    const base = selectedFace.parents.map((id) => document.objects.find((object) => object.id === id)).filter(isPoint3D);
+    if (base.length < 3) return;
+    const center = base.reduce((sum, point) => ({ x: sum.x + point.x / base.length, y: sum.y + point.y / base.length, z: sum.z + point.z / base.length }), { x: 0, y: 0, z: 0 });
+    const target = { x: center.x, y: center.y, z: center.z + (pyramid ? 3 : 2) };
+    const added = addPoint3(document, target);
+    const result = extrudeFace3D(added.document, selectedFace.id, added.id, pyramid);
+    if (!result) return;
+    commit(result.document);
+    setSelectedId(result.id);
+    setHint(pyramid ? "已拉伸成棱锥" : "已拉伸成棱柱");
+  }, [commit, document, selectedId]);
 
   const handleUndo = useCallback(() => {
     setHistory((current) => undoHistory(current));
@@ -316,6 +384,17 @@ export function MathLab3DPanel({
             setHint(TOOL3D_HINTS[item]);
           }}
           onSelectPreset={handlePreset}
+          toolParameter={toolParameter}
+          onToolParameterChange={setToolParameter}
+          viewSettings={{ showGrid, showAxes }}
+          onViewAction={handleViewAction}
+          expression={surfaceExpression}
+          expressionLabel="曲面表达式 z=f(x,y)"
+          expressionPlaceholder="例如 4-x^2-y^2"
+          onExpressionChange={setSurfaceExpression}
+          onAddExpression={handleAddSurface}
+          onDynamicAction={handleDynamicAction}
+          onExtrude={handleExtrude}
           trailing={canFinishFace ? (
             <Button variant="gold" size="sm" onClick={() => handleFaceComplete(pendingIds)}>
               <Waypoints className="h-3.5 w-3.5" />
@@ -339,12 +418,14 @@ export function MathLab3DPanel({
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
         <GeoCanvas3D
+          ref={canvasRef}
           document={document}
           tool={tool}
           pendingIds={pendingIds}
           selectedId={selectedId}
           palette={palette}
           showGrid={showGrid}
+          showAxes={showAxes}
           fullscreen={Boolean(fullscreen?.active)}
           onShowGridChange={setShowGrid}
           onPointPicked={handlePointPicked}

@@ -8,10 +8,13 @@ export interface Vec2 {
   y: number;
 }
 
-export type PointKind = "free" | "midpoint" | "intersection";
-export type LinearKind = "two-point" | "parallel" | "perpendicular";
+export type PointKind = "free" | "midpoint" | "intersection" | "derived";
+export type DerivedPoint2DOperation =
+  | "center" | "foot" | "fixed-distance" | "reflect-line" | "reflect-point"
+  | "rotate" | "translate" | "dilate";
+export type LinearKind = "two-point" | "parallel" | "perpendicular" | "angle-bisector" | "perpendicular-bisector";
 export type LinearType = "segment" | "line" | "ray";
-export type MeasurementType = "length" | "angle" | "area";
+export type MeasurementType = "length" | "angle" | "area" | "slope";
 
 export interface PointObject {
   id: string;
@@ -22,6 +25,9 @@ export interface PointObject {
   y: number;
   parents: string[];
   branch?: number;
+  operation?: DerivedPoint2DOperation;
+  /** 定长、旋转弧度或位似比例。 */
+  parameter?: number;
   visible: boolean;
   style?: GeoStyle;
 }
@@ -40,7 +46,8 @@ export interface CircleObject {
   id: string;
   type: "circle";
   label: string;
-  parents: [string, string];
+  kind?: "center-point" | "three-point";
+  parents: string[];
   visible: boolean;
   style?: GeoStyle;
 }
@@ -49,6 +56,29 @@ export interface PolygonObject {
   id: string;
   type: "polygon";
   label: string;
+  parents: string[];
+  kind?: "free" | "regular";
+  sides?: number;
+  visible: boolean;
+  style?: GeoStyle;
+}
+
+export interface ArcObject {
+  id: string;
+  type: "arc";
+  label: string;
+  /** 圆心、起点、终点；沿逆时针方向绘制圆弧。 */
+  parents: [string, string, string];
+  visible: boolean;
+  style?: GeoStyle;
+}
+
+export interface ConicObject {
+  id: string;
+  type: "conic";
+  label: string;
+  kind: "ellipse" | "hyperbola" | "parabola";
+  /** 椭圆/双曲线为两个焦点和曲线上一点；抛物线为焦点和顶点。 */
   parents: string[];
   visible: boolean;
   style?: GeoStyle;
@@ -77,6 +107,8 @@ export type GeoObject =
   | LinearObject
   | CircleObject
   | PolygonObject
+  | ArcObject
+  | ConicObject
   | MeasurementObject
   | FunctionObject;
 
@@ -118,6 +150,14 @@ export function isLinear(object: GeoObject | undefined | null): object is Linear
 
 export function isCircle(object: GeoObject | undefined | null): object is CircleObject {
   return Boolean(object && object.type === "circle");
+}
+
+export function isArc(object: GeoObject | undefined | null): object is ArcObject {
+  return Boolean(object && object.type === "arc");
+}
+
+export function isConic(object: GeoObject | undefined | null): object is ConicObject {
+  return Boolean(object && object.type === "conic");
 }
 
 export function isPolygon(object: GeoObject | undefined | null): object is PolygonObject {
@@ -281,6 +321,23 @@ export function resolveLinearGeometry(
     if (!first || !second) return null;
     return lineThroughPoints(first, second);
   }
+  if (object.kind === "angle-bisector") {
+    const first = pointById(document, object.parents[0]);
+    const vertex = pointById(document, object.parents[1]);
+    const second = pointById(document, object.parents[2]);
+    if (!first || !vertex || !second) return null;
+    const a = normalize(subtractVectors(first, vertex));
+    const b = normalize(subtractVectors(second, vertex));
+    const direction = a && b ? normalize(addVectors(a, b)) : null;
+    return direction ? { origin: vertex, direction } : null;
+  }
+  if (object.kind === "perpendicular-bisector") {
+    const first = pointById(document, object.parents[0]);
+    const second = pointById(document, object.parents[1]);
+    const direction = first && second ? normalize(subtractVectors(second, first)) : null;
+    if (!first || !second || !direction) return null;
+    return { origin: midpoint(first, second), direction: rotateVector(direction, Math.PI / 2) };
+  }
   const throughPoint = pointById(document, object.parents[0]);
   const base = resolveLinearGeometry(document, object.parents[1], visited);
   if (!throughPoint || !base) return null;
@@ -300,7 +357,34 @@ export function resolveCircleGeometry(
   const center = pointById(document, object.parents[0]);
   const through = pointById(document, object.parents[1]);
   if (!center || !through) return null;
+  if (object.kind === "three-point") {
+    const third = pointById(document, object.parents[2]);
+    if (!third) return null;
+    const determinant = 2 * (center.x * (through.y - third.y) + through.x * (third.y - center.y) + third.x * (center.y - through.y));
+    if (Math.abs(determinant) < 1e-9) return null;
+    const firstSquare = center.x ** 2 + center.y ** 2;
+    const secondSquare = through.x ** 2 + through.y ** 2;
+    const thirdSquare = third.x ** 2 + third.y ** 2;
+    const circumcenter = {
+      x: (firstSquare * (through.y - third.y) + secondSquare * (third.y - center.y) + thirdSquare * (center.y - through.y)) / determinant,
+      y: (firstSquare * (third.x - through.x) + secondSquare * (center.x - third.x) + thirdSquare * (through.x - center.x)) / determinant,
+    };
+    return { center: circumcenter, radius: distance(circumcenter, center) };
+  }
   return { center, radius: distance(center, through) };
+}
+
+export function resolveArcGeometry(document: GeoDocument, object: ArcObject): { center: Vec2; radius: number; start: number; end: number } | null {
+  const center = pointById(document, object.parents[0]);
+  const first = pointById(document, object.parents[1]);
+  const second = pointById(document, object.parents[2]);
+  if (!center || !first || !second) return null;
+  const radius = distance(center, first);
+  if (radius < 1e-9) return null;
+  const start = Math.atan2(first.y - center.y, first.x - center.x);
+  let end = Math.atan2(second.y - center.y, second.x - center.x);
+  while (end <= start) end += Math.PI * 2;
+  return { center, radius, start, end };
 }
 
 function intersectionCandidates(
@@ -353,6 +437,39 @@ export function resolvePointCoordinates(document: GeoDocument, objectId: string)
     if (!first || !second) return null;
     return midpoint(first, second);
   }
+  if (object.kind === "derived") {
+    if (object.operation === "center") {
+      const circle = resolveCircleGeometry(document, object.parents[0]);
+      return circle?.center ?? null;
+    }
+    const first = pointById(document, object.parents[0]);
+    if (!first) return null;
+    if (object.operation === "foot" || object.operation === "reflect-line") {
+      const line = resolveLinearGeometry(document, object.parents[1]);
+      if (!line) return null;
+      const projection = dotProduct(subtractVectors(first, line.origin), line.direction);
+      const foot = addVectors(line.origin, scaleVector(line.direction, projection));
+      return object.operation === "foot" ? foot : addVectors(foot, subtractVectors(foot, first));
+    }
+    const center = pointById(document, object.parents[1]);
+    if (!center) return null;
+    if (object.operation === "reflect-point") return addVectors(center, subtractVectors(center, first));
+    if (object.operation === "fixed-distance") {
+      const direction = normalize(subtractVectors(center, first));
+      return direction ? addVectors(first, scaleVector(direction, object.parameter ?? 1)) : null;
+    }
+    if (object.operation === "rotate") {
+      return addVectors(center, rotateVector(subtractVectors(first, center), object.parameter ?? Math.PI / 2));
+    }
+    if (object.operation === "dilate") {
+      return addVectors(center, scaleVector(subtractVectors(first, center), object.parameter ?? 2));
+    }
+    if (object.operation === "translate") {
+      const target = pointById(document, object.parents[2]);
+      return target ? addVectors(first, subtractVectors(target, center)) : null;
+    }
+    return null;
+  }
   const candidates = intersectionCandidates(document, object.parents[0], object.parents[1]);
   if (candidates.length === 0) return null;
   const branch = object.branch ?? 0;
@@ -384,6 +501,20 @@ export function pointById(document: GeoDocument, objectId: string): Vec2 | null 
 }
 
 export function polygonPoints(document: GeoDocument, polygon: PolygonObject): Vec2[] {
+  if (polygon.kind === "regular") {
+    const first = pointById(document, polygon.parents[0]);
+    const second = pointById(document, polygon.parents[1]);
+    const sides = Math.max(3, Math.min(60, Math.round(polygon.sides ?? 6)));
+    if (!first || !second) return [];
+    const edge = subtractVectors(second, first);
+    const center = addVectors(first, addVectors(scaleVector(edge, 0.5), scaleVector(rotateVector(edge, Math.PI / 2), 1 / (2 * Math.tan(Math.PI / sides)))));
+    const radius = distance(center, first);
+    const start = Math.atan2(first.y - center.y, first.x - center.x);
+    return Array.from({ length: sides }, (_, index) => {
+      const angle = start + index * Math.PI * 2 / sides;
+      return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+    });
+  }
   return polygon.parents
     .map((parentId) => pointById(document, parentId))
     .filter((point): point is Vec2 => Boolean(point));
@@ -412,7 +543,7 @@ export function objectValue(
     return {
       value: null,
       unit: "",
-      definition: `交点(${map.get(object.parents[0])?.label ?? "?"}, ${map.get(object.parents[1])?.label ?? "?"})`,
+      definition: object.kind === "derived" ? "派生点" : `交点(${map.get(object.parents[0])?.label ?? "?"}, ${map.get(object.parents[1])?.label ?? "?"})`,
     };
   }
   if (isLinear(object)) {
@@ -444,8 +575,15 @@ export function objectValue(
     return {
       value: circle ? circle.radius : null,
       unit: "半径",
-      definition: `圆(${center?.label ?? "?"}, ${through?.label ?? "?"})`,
+      definition: object.kind === "three-point" ? "三点圆" : `圆(${center?.label ?? "?"}, ${through?.label ?? "?"})`,
     };
+  }
+  if (isArc(object)) {
+    const arc = resolveArcGeometry(document, object);
+    return { value: arc ? arc.radius * (arc.end - arc.start) : null, unit: "弧长", definition: "圆弧" };
+  }
+  if (isConic(object)) {
+    return { value: null, unit: "", definition: object.kind === "ellipse" ? "椭圆" : object.kind === "hyperbola" ? "双曲线" : "抛物线" };
   }
   if (isPolygon(object)) {
     const points = polygonPoints(document, object);
@@ -483,6 +621,10 @@ export function objectValue(
       definition: "角度",
     };
   }
+  if (object.type === "slope") {
+    const line = resolveLinearGeometry(document, object.parents[0]);
+    return { value: line && Math.abs(line.direction.x) > 1e-9 ? line.direction.y / line.direction.x : null, unit: "斜率", definition: "直线斜率" };
+  }
   const polygon = objectMap(document).get(object.parents[0]);
   return {
     value: polygon && isPolygon(polygon) ? polygonArea(polygonPoints(document, polygon)) : null,
@@ -503,7 +645,7 @@ export function nextLabel(document: GeoDocument, type: GeoObject["type"]): strin
     }
     return `P${document.objects.length + 1}`;
   }
-  const prefix = type === "circle" ? "c" : type === "polygon" ? "poly" : type === "segment" ? "s"
+  const prefix = type === "circle" ? "c" : type === "arc" ? "a" : type === "conic" ? "q" : type === "polygon" ? "poly" : type === "segment" ? "s"
     : type === "line" ? "l" : type === "ray" ? "r" : type === "function" ? "f" : "m";
   for (let index = 1; index < 400; index += 1) {
     const candidate = `${prefix}${index}`;
@@ -800,9 +942,6 @@ export function linearBounds(
   viewport: { width: number; height: number },
   transform: { scale: number; originX: number; originY: number },
 ): { x1: number; y1: number; x2: number; y2: number } | null {
-  if (object.kind !== "two-point" && object.kind !== "parallel" && object.kind !== "perpendicular") {
-    return null;
-  }
   const geometry = resolveLinearGeometry(document, object.id);
   if (!geometry) return null;
   if (object.kind === "two-point") {
