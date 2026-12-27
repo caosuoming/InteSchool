@@ -178,6 +178,21 @@ describe("ExtractReviewModal", () => {
     ]);
   });
 
+  it("shows a prominent MathType failure count and Word conversion advice", async () => {
+    mocks.extractStoredFile.mockResolvedValue({
+      text: "mock document", warnings: ["有 4 个 MathType 公式保留为原始对象"],
+      mathTypeDetectedCount: 140, mathTypeFailedCount: 4,
+    });
+    render(<ExtractReviewModal
+      open onClose={vi.fn()} resourceId="paper-1" resourceType="examPaper"
+      resourceTitle="大型数学试卷" chapterIds={[]} knowledgePointIds={[]}
+      grade="高三" schoolYear="2026-2027" semester="上学期"
+    />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("140 个 MathType 公式");
+    expect(screen.getByRole("alert")).toHaveTextContent("4 个未能识别，已保留为图片");
+    expect(screen.getByRole("alert")).toHaveTextContent("转换为 Office 数学公式后重新上传");
+  });
+
   it.each(["物理", "数学", "英语", "地理", "化学"])("inserts and deletes ordered regions for %s", async (subject) => {
     const user = userEvent.setup();
     mocks.authState.teacher.subject = subject;

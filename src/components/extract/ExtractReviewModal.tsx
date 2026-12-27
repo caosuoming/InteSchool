@@ -97,6 +97,9 @@ interface ExtractReviewModalProps {
   questionSourceType?: string;
   questionCategory?: string;
   initialBlocks?: DocBlock[];
+  extractionWarnings?: string[];
+  mathTypeDetectedCount?: number;
+  mathTypeFailedCount?: number;
   onConfirmed?: () => void;
 }
 
@@ -364,6 +367,9 @@ export function ExtractReviewModal({
   questionSourceType,
   questionCategory,
   initialBlocks,
+  extractionWarnings,
+  mathTypeDetectedCount,
+  mathTypeFailedCount,
   onConfirmed,
 }: ExtractReviewModalProps) {
   const previewRootRef = useRef<HTMLDivElement>(null);
@@ -442,6 +448,7 @@ export function ExtractReviewModal({
   const [acceptedMathGapSignature, setAcceptedMathGapSignature] = useState("");
   const [mathRepairError, setMathRepairError] = useState<string | null>(null);
   const [mathRepairing, setMathRepairing] = useState(false);
+  const [mathTypeWarning, setMathTypeWarning] = useState<{ detected: number; failed: number } | null>(null);
   const mathGaps = subject?.trim() === "数学" && resourceType === "examPaper"
     ? findMathQuestionNumberSequenceGaps(blocks, mathConfirmedNumbers)
     : [];
@@ -477,6 +484,7 @@ export function ExtractReviewModal({
     setMathConfirmedNumbers([]);
     setAcceptedMathGapSignature("");
     setMathRepairError(null);
+    setMathTypeWarning(null);
     setBlocks([]);
     setAudioAssignments({});
     setPreservedScoreLabelBlockIds(new Set());
@@ -516,6 +524,12 @@ export function ExtractReviewModal({
       }
 
       const extracted = await extractStoredFile(resource.originalFileUrl, { textOnly: true });
+      if (extracted.mathTypeFailedCount) {
+        setMathTypeWarning({
+          detected: extracted.mathTypeDetectedCount || extracted.mathTypeFailedCount,
+          failed: extracted.mathTypeFailedCount,
+        });
+      }
       sourceTextRef.current = extracted.text;
       setProgress(60);
       setProgressMsg("正在分析文档结构...");
@@ -2314,6 +2328,18 @@ export function ExtractReviewModal({
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          {(mathTypeWarning || (extractionWarnings && mathTypeFailedCount)) && (
+            <div role="alert" className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="space-y-1">
+                <strong>
+                  检测到 {mathTypeWarning?.detected || mathTypeDetectedCount || mathTypeFailedCount} 个 MathType 公式（非 Word 原生公式），其中
+                  {mathTypeWarning?.failed || mathTypeFailedCount} 个未能识别，已保留为图片。
+                </strong>
+                <p>请逐个复查保留图片的公式。建议在 Word 中选中公式，使用「公式工具」转换为 Office 数学公式后重新上传。</p>
+              </div>
+            </div>
+          )}
           {subject?.trim() === "英语" && blocks.some((block) => block.type === "question"
             && block.questionType?.startsWith("englishListening")) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-sm">

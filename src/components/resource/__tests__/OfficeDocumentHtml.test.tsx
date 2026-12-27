@@ -20,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("OfficeDocumentHtml", () => {
@@ -79,6 +80,20 @@ describe("OfficeDocumentHtml", () => {
       { maxWidth: 192, maxHeight: 64, dpiScale: 2 },
     );
     expect(converterMocks.convertEmfToDataUrl).not.toHaveBeenCalled();
+  });
+
+  it("uses server-rendered PNG previews without running the browser converter again", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:server-png");
+    fetchMock.mockResolvedValue(new Response(Uint8Array.from([1, 2, 3]), {
+      status: 200,
+      headers: { "content-type": "image/png", "x-office-metafile": "converted" },
+    }));
+    const { container } = render(<OfficeDocumentHtml
+      html={'<img src="/api/files/file-1/assets/rIdPreview?officeMetafile=wmf" alt="文档公式" data-office-metafile="wmf">'} />);
+    await waitFor(() => expect(container.querySelector("img")).toHaveAttribute("src", "blob:server-png"));
+    expect(container.querySelector("img")).not.toHaveAttribute("data-office-metafile");
+    expect(converterMocks.convertWmfToDataUrl).not.toHaveBeenCalled();
+    expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
   it("replaces an unrenderable metafile with an explicit fallback message", async () => {

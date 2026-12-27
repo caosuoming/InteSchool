@@ -269,6 +269,9 @@ function unicodeVerticalDelimiter(delimiter: string): string {
 }
 
 describe("ommlToLatex", () => {
+  it("replaces private-use glyphs with a visible square instead of leaking tofu code points", () => {
+    expect(ommlToLatex(mathRun("xyz"))).toBe("x\\square y\\square z");
+  });
   it("keeps ordinary Latin set-name letters as ordinary variables", () => {
     expect(ommlToLatex(mathRun("C+Q+N+R+Z"))).toBe("C+Q+N+R+Z");
   });

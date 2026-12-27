@@ -15,7 +15,8 @@ const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const OFFICE_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const MAX_EQUATION_COUNT = 2_048;
-const MAX_CONVERTER_BATCH_SIZE = 128;
+// 小批次避免单个超时或损坏公式拖垮文档末尾的整大段公式。
+const MAX_CONVERTER_BATCH_SIZE = 24;
 const MAX_EQUATION_BYTES = 10 * 1024 * 1024;
 const MAX_TOTAL_EQUATION_BYTES = 50 * 1024 * 1024;
 const MIN_CONVERSION_TIMEOUT_MS = 30_000;
@@ -369,8 +370,35 @@ compatibility_transform = Nokogiri::XSLT(<<~XSL)
     <xsl:template match="mtef[mtef_version='3' and not(equation_options)]" priority="20">
       <math><xsl:apply-templates select="pile | slot"/></math>
     </xsl:template>
-    <xsl:template match="char[mt_code_value='0x007C']" priority="20">
-      <mo><xsl:call-template name="charhex"><xsl:with-param name="mt_code_value" select="mt_code_value/text()"/></xsl:call-template></mo>
+    <!-- Symbol/MTCode 私用区字形不能直接当作 Unicode 输出。 -->
+    <xsl:template match="char[mt_code_value='0x007C' or mt_code_value='0xF07C']" priority="20">
+      <mo>|</mo>
+    </xsl:template>
+    <xsl:template match="char[mt_code_value='0xF02B' or mt_code_value='0x002B']" priority="21"><mo>+</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF02D' or mt_code_value='0x002D']" priority="21"><mo>−</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0B4' or mt_code_value='0x00B4']" priority="21"><mo>×</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0B8' or mt_code_value='0x00B8']" priority="21"><mo>÷</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0A3' or mt_code_value='0x00A3']" priority="21"><mo>≤</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0B3' or mt_code_value='0x00B3']" priority="21"><mo>≥</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0B9' or mt_code_value='0x00B9']" priority="21"><mo>≠</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0BB' or mt_code_value='0x00BB']" priority="21"><mo>≈</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0CE' or mt_code_value='0x00CE']" priority="21"><mo>∈</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0CF' or mt_code_value='0x00CF']" priority="21"><mo>∉</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0CC' or mt_code_value='0x00CC']" priority="21"><mo>⊂</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0CD' or mt_code_value='0x00CD']" priority="21"><mo>⊆</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0C9' or mt_code_value='0x00C9']" priority="21"><mo>⊃</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0CA' or mt_code_value='0x00CA']" priority="21"><mo>⊇</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0C7' or mt_code_value='0x00C7']" priority="21"><mo>∩</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0C8' or mt_code_value='0x00C8']" priority="21"><mo>∪</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0A5' or mt_code_value='0x00A5']" priority="21"><mo>∞</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0D0' or mt_code_value='0x00D0']" priority="21"><mo>←</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0D1' or mt_code_value='0x00D1']" priority="21"><mo>↑</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0D2' or mt_code_value='0x00D2']" priority="21"><mo>→</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0D3' or mt_code_value='0x00D3']" priority="21"><mo>↓</mo></xsl:template>
+    <xsl:template match="char[mt_code_value='0xF0D4' or mt_code_value='0x00D4']" priority="21"><mo>↔</mo></xsl:template>
+    <!-- 仅处理明确的 Symbol/MTCode 0xF0xx 私用字形，不误伤 Unicode 扩展区字符。 -->
+    <xsl:template match="char[starts-with(mt_code_value, '0xF0') or starts-with(mt_code_value, '0xf0')]" priority="10">
+      <mo>□</mo>
     </xsl:template>
     <xsl:template match="matrix" priority="20">
       <xsl:variable name="cols" select="number(cols)"/>
@@ -634,19 +662,27 @@ export const decodeMathTypeEquations: MathTypeDecoder = async (equations) => {
       }
     }
     const remaining = paths.filter((path) => !mathml.has(path.relationshipId));
-    for (let offset = 0; offset < remaining.length; offset += MAX_CONVERTER_BATCH_SIZE) {
-      const batch = remaining.slice(offset, offset + MAX_CONVERTER_BATCH_SIZE);
+    const decodeRubyBatch = async (
+      batch: Array<{ relationshipId: string; path: string }>,
+    ): Promise<void> => {
       try {
         const result = await runRubyConverter(batch);
         for (const [id, value] of result.mathml) mathml.set(id, value);
         for (const [id, value] of result.errors) errors.set(id, value);
       } catch (error) {
         if (mathml.size === 0) throw error;
-        // An unavailable or broken Ruby converter must not discard equations
-        // successfully recovered from legacy MTEF streams.
         const message = error instanceof Error ? error.message : "MathType 转换失败";
-        for (const item of batch) errors.set(item.relationshipId, message);
+        if (batch.length === 1) {
+          errors.set(batch[0].relationshipId, message);
+          return;
+        }
+        // 超时、输出过大或 Ruby stdout 损坏只代表本批次失败。
+        // 每个公式只再单独重试一次，避免整批作废，也避免无限递归。
+        for (const item of batch) await decodeRubyBatch([item]);
       }
+    };
+    for (let offset = 0; offset < remaining.length; offset += MAX_CONVERTER_BATCH_SIZE) {
+      await decodeRubyBatch(remaining.slice(offset, offset + MAX_CONVERTER_BATCH_SIZE));
     }
     return { mathml, errors };
   } finally {

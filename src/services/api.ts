@@ -135,6 +135,9 @@ export interface ExtractedFileContent {
   html: string;
   format: "docx" | "pdf" | "text";
   warnings: string[];
+  /** DOCX 中检测到及未转换为 Word 原生公式的 MathType 数量。 */
+  mathTypeDetectedCount?: number;
+  mathTypeFailedCount?: number;
 }
 
 interface PendingFileExtraction {

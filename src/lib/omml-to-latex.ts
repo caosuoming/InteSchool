@@ -1403,7 +1403,12 @@ function escapeLatex(text: string): string {
   // decomposed sequence ("=" + U+0338). Normalize before symbol mapping so
   // the preview consistently emits the corresponding LaTeX command.
   for (const char of text.normalize("NFC")) {
-    if (symbolMap[char]) {
+    const codePoint = char.codePointAt(0) || 0;
+    if (codePoint >= 0xe000 && codePoint <= 0xf8ff) {
+      // 未识别的 Symbol/MathType 私用区字形不应原样交给 KaTeX，
+      // 否则 Chrome 只会显示无法区分的缺字形方块。
+      result += "\\square ";
+    } else if (symbolMap[char]) {
       result += symbolMap[char];
     } else if ("#$%&~_^\\{}".includes(char)) {
       result += "\\" + char;

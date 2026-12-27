@@ -137,6 +137,19 @@ describe("extract task store", () => {
     );
   });
 
+  it("retains MathType warning counts for background review", async () => {
+    mocks.extractStoredFile.mockResolvedValue({
+      text: "题目：示例", warnings: ["有 2 个 MathType 公式保留为原始对象"],
+      mathTypeDetectedCount: 132, mathTypeFailedCount: 2,
+    });
+    useExtractTasksStore.getState().startTask(taskInput(1));
+    await waitFor(() => expect(useExtractTasksStore.getState().tasks[0]?.status).toBe("ready"));
+    expect(useExtractTasksStore.getState().tasks[0]).toMatchObject({
+      mathTypeDetectedCount: 132, mathTypeFailedCount: 2,
+      extractionWarnings: ["有 2 个 MathType 公式保留为原始对象"],
+    });
+  });
+
   it("queues completed reviews and presents the next document after closing", async () => {
     useExtractTasksStore.getState().startTask(taskInput(1));
     useExtractTasksStore.getState().startTask(taskInput(2));
