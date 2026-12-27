@@ -85,7 +85,7 @@ describe("scanner device resource list", () => {
     const state = {
       teachers: [owner, foreign], currentTeacherId: null, schools: [{ id: "school-1" }, { id: "school-2" }],
       examPapers: [{
-        id: "paper-1", teacherId: "owner", schoolId: "school-1", answerSheetRevisionId: "current", answerSheetPublishedAt: "2026-01-01T00:00:00Z",
+        id: "paper-1", title: "当前卷", teacherId: "owner", schoolId: "school-1", answerSheetRevisionId: "current", answerSheetPublishedAt: "2026-01-01T00:00:00Z",
         answerSheetSettings: { studentNumberMode: "yantiSchool", yantiSchoolCode: "02", studentNumberDigits: 8 },
       }],
       answerSheetSnapshots: [{
@@ -99,6 +99,7 @@ describe("scanner device resource list", () => {
     await runWithState(state, () => {
       const history = scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "old", owner);
       expect(history?.identity).toMatchObject({ mode: "yantiJoint", digits: 8, prefix: "YT" });
+      expect(history?.title).toBe("历史卷");
       expect(JSON.stringify(history)).not.toContain("秘密答案");
       expect(scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "current", owner)?.identity.mode).toBe("yantiSchool");
       expect(() => scannerService.getAnswerSheetScanStructure("school-1", "paper", "paper-1", "unknown", owner)).toThrow("找不到");

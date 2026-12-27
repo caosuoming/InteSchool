@@ -1,8 +1,8 @@
 export type AnswerSheetIdentityMode = "studentNo" | "yantiSchool" | "yantiJoint";
-export type AnswerSheetRegionType = "studentNumber" | "choice" | "fill" | "essay";
+export type AnswerSheetRegionType = "name" | "studentNumber" | "choice" | "fill" | "essay";
 export type AnswerSheetRegionDirection = "horizontal" | "vertical";
 
-export type CardRegionType = "name" | AnswerSheetRegionType | "barcode" | "qrCode";
+export type CardRegionType = AnswerSheetRegionType | "barcode" | "qrCode";
 
 export interface CardRegion {
   id: string;
@@ -20,6 +20,8 @@ export interface AnswerSheetScanRegion extends CardRegion {
   questionId?: string;
   optionCount?: number;
   direction?: AnswerSheetRegionDirection;
+  /** 题干内选项的独立位置；集中填涂的旧快照没有此字段，仍按整行分析。 */
+  option?: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
 }
 
 export interface AnswerSheetScanIdentity {
@@ -35,7 +37,11 @@ export interface AnswerSheetScanStructure {
   documentId: string;
   documentType: "paper" | "lecture";
   revisionId: string | null;
+  /** 按扫描件自己的历史版本展示标题，而非改用文档当前标题。 */
+  title?: string;
   identity: AnswerSheetScanIdentity;
+  /** 姓名签名框；旧快照没有坐标时明确提示人工查看原卷。 */
+  nameRegion?: AnswerSheetScanRegion;
   regions: AnswerSheetScanRegion[];
 }
 

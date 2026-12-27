@@ -57,6 +57,7 @@ export function sanitizeAnswerSheetRecognition(
     const registered = (db.read("schools") || []).find((school: { id: string }) => school.id === document.schoolId);
     if (!registered?.yantiSchoolCode || layout.prefix !== `YT${registered.yantiSchoolCode}`) return undefined;
   }
+  if (value.nameRegion && (value.nameRegion.type !== "name" || !validRecognitionRegion(value.nameRegion))) return undefined;
   const questionIds = new Set(documentType === "paper"
     ? (document as ExamPaper).questions.map((question) => question.id)
     : lectureAnswerSheetQuestions((document as Lecture).sections || [], lectureQuestionsById(document as Lecture)).map((question) => question.id));
@@ -64,21 +65,36 @@ export function sanitizeAnswerSheetRecognition(
   const regions = value.regions.filter((region) => validRecognitionRegion(region)
     && ["choice", "fill", "essay"].includes(region.type)
     && (!region.questionId || questionIds.has(region.questionId))
-    && (region.type !== "choice" || (Number.isInteger(region.optionCount) && (region.optionCount || 0) >= 2 && (region.optionCount || 0) <= 8))
+    && (region.type !== "choice" || (Number.isInteger(region.optionCount) && (region.optionCount || 0) >= 2 && (region.optionCount || 0) <= 8
+      && (region.option === undefined || (region.option.length === 1 && region.option >= "A" && region.option <= "H"
+        && region.option.charCodeAt(0) - 65 < region.optionCount!))))
     && !regionIds.has(region.id) && Boolean(regionIds.add(region.id)));
   if (regions.length !== value.regions.length || !value.identity.region || value.identity.region.type !== "studentNumber") return undefined;
-  return structuredClone({ ...value, regions });
+  const optionSets = new Map<string, Set<string>>();
+  for (const region of regions.filter((entry) => entry.type === "choice" && entry.option)) {
+    const options = optionSets.get(region.questionId!) || new Set<string>();
+    if (options.has(region.option!)) return undefined;
+    options.add(region.option!);
+    optionSets.set(region.questionId!, options);
+  }
+  for (const [questionId, options] of optionSets) {
+    const count = regions.find((region) => region.questionId === questionId && region.option)?.optionCount || 0;
+    if (options.size !== count || regions.some((region) => region.questionId === questionId && region.type === "choice" && !region.option)
+      || Array.from({ length: count }, (_, index) => String.fromCharCode(65 + index)).some((option) => !options.has(option))) return undefined;
+  }
+  // 快照名称以服务端文档为准，不接受客户端伪造的历史信息。
+  return structuredClone({ ...value, title: document.title, regions });
 }
 
 /** 旧快照和首次扫描只返回固定身份规则，不猜测位置或当前题目坐标。 */
 export function snapshotRecognition(snapshot: AnswerSheetSnapshot | AnswerSheetScanStructure): AnswerSheetScanStructure | null {
   if ("identity" in snapshot) return structuredClone(snapshot);
-  if (snapshot.recognition) return snapshot.recognition;
+  if (snapshot.recognition) return { ...structuredClone(snapshot.recognition), title: snapshot.title };
   const settings = snapshot.settings;
   const layout = yantiNumberLayout(settings?.studentNumberMode, settings?.yantiSchoolCode, settings?.studentNumberDigits || 8);
   return {
     documentId: snapshot.documentId, documentType: snapshot.documentType,
-    revisionId: snapshot.revisionId || null,
+    revisionId: snapshot.revisionId || null, title: snapshot.title,
     identity: { mode: layout.mode, digits: layout.digits, prefix: layout.prefix }, regions: [],
   };
 }

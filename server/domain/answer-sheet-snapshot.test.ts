@@ -5,7 +5,7 @@ import { examPaperService } from "./examPaper.js";
 import { lectureService } from "./lecture.js";
 import { buildAnswerSheetQrPayload, parseAnswerSheetQrPayload } from "../../src/lib/answer-sheet-qr.js";
 import type { AnswerSheetSnapshot, ExamPaper, Lecture, LectureSection } from "../../src/types/index.js";
-import { snapshotRecognition } from "./answer-sheet-snapshot.js";
+import { sanitizeAnswerSheetRecognition, snapshotRecognition } from "./answer-sheet-snapshot.js";
 
 function state(): AppState {
   return {
@@ -132,9 +132,14 @@ describe("答题卡版面快照：扫描即固化", () => {
       };
       await examPaperService.markAnswerSheetExported(created.id, current.answerSheetSettings, recognition);
       const saved = await examPaperService.getAnswerSheetSnapshot(created.id, current.answerSheetRevisionId);
-      expect(saved?.recognition).toEqual(recognition);
+      expect(saved?.recognition).toEqual({ ...recognition, title: "函数单元卷" });
+      expect(snapshotRecognition(saved!).title).toBe("函数单元卷");
       await examPaperService.markAnswerSheetExported(created.id, current.answerSheetSettings, { ...recognition, regions: [] });
-      expect((await examPaperService.getAnswerSheetSnapshot(created.id, current.answerSheetRevisionId))?.recognition).toEqual(recognition);
+      expect((await examPaperService.getAnswerSheetSnapshot(created.id, current.answerSheetRevisionId))?.recognition).toEqual({ ...recognition, title: "函数单元卷" });
+      expect(sanitizeAnswerSheetRecognition({ ...recognition, title: "伪造标题" }, current, "paper")).toMatchObject({ title: "函数单元卷" });
+      expect(sanitizeAnswerSheetRecognition({ ...recognition, regions: [{
+        id: "only-a", type: "choice", questionId: "item-1", page: 0, option: "A", optionCount: 4, x: 0.1, y: 0.3, width: 0.1, height: 0.05,
+      }] }, current, "paper")).toBeUndefined();
       const history = saved ? snapshotRecognition({ ...saved, recognition: undefined }) : null;
       expect(history).toMatchObject({ identity: { mode: "studentNo", digits: 8 }, regions: [] });
     });

@@ -155,7 +155,7 @@ function snapshotRecognitionFor(document: ExamPaper | Lecture, revisionId: strin
   const layout = yantiNumberLayout(settings?.studentNumberMode, settings?.yantiSchoolCode, settings?.studentNumberDigits || 8);
   return {
     documentId: document.id, documentType: ("questions" in document ? "paper" : "lecture") as "paper" | "lecture",
-    revisionId: document.answerSheetRevisionId || null,
+    revisionId: document.answerSheetRevisionId || null, title: document.title,
     identity: { mode: layout.mode, digits: layout.digits, prefix: layout.prefix }, regions: [],
   };
 }

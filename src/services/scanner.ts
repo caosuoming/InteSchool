@@ -29,6 +29,8 @@ export interface ScannerPageRecord {
   teacherId: string;
   sheetType: "paper" | "lecture";
   sheetId: string;
+  /** 历史快照中的试卷/讲义名称；老记录可通过快照结构补齐。 */
+  sheetTitle?: string;
   fileId: string;
   contentHash?: string;
   qrPayload: string | null;

@@ -37,16 +37,48 @@ export function captureAnswerSheetRecognition(
   if (!identityPage) return null;
   const regions: AnswerSheetScanRegion[] = [];
   let validCoordinates = true;
+  let nameRegion: AnswerSheetScanRegion | undefined;
+  const measure = (element: Element, page: HTMLElement, pageIndex: number) => {
+    const pageRect = page.getBoundingClientRect();
+    const bounds = rect(element, pageRect);
+    if ([bounds.x, bounds.y, bounds.width, bounds.height].some((value) => !Number.isFinite(value))
+      || bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
+      || bounds.x + bounds.width > 1.000001 || bounds.y + bounds.height > 1.000001) {
+      validCoordinates = false;
+      return undefined;
+    }
+    return { page: pageIndex, ...bounds };
+  };
   for (const [pageIndex, page] of pages.entries()) {
     const pageRect = page.getBoundingClientRect();
     if (!(pageRect.width > 0) || !(pageRect.height > 0)) { validCoordinates = false; continue; }
+    const nameElement = page.querySelector<HTMLElement>("[data-answer-sheet-name-region]");
+    if (nameElement) {
+      if (nameRegion) { validCoordinates = false; continue; }
+      const bounds = measure(nameElement, page, pageIndex);
+      if (bounds) nameRegion = { id: "student-name", type: "name", ...bounds };
+    }
+    // 新快照逐选项保存题干内位置；旧快照的整条填涂区域仍由原函数兼容。
+    for (const element of page.querySelectorAll<HTMLElement>("[data-answer-sheet-choice-option]")) {
+      const bounds = measure(element, page, pageIndex);
+      const index = Number(element.dataset.optionIndex);
+      const optionCount = Number(element.dataset.optionCount);
+      const questionId = element.closest<HTMLElement>("[data-question-id]")?.dataset.questionId;
+      if (!bounds || !questionId || !Number.isInteger(index) || index < 0 || index >= 8
+        || !Number.isInteger(optionCount) || index >= optionCount || optionCount < 2 || optionCount > 8) {
+        validCoordinates = false;
+        continue;
+      }
+      regions.push({
+        id: `choice-option-${pageIndex}-${regions.length}`, type: "choice", questionId,
+        option: String.fromCharCode(65 + index) as AnswerSheetScanRegion["option"], optionCount, ...bounds,
+      });
+    }
     for (const element of page.querySelectorAll<HTMLElement>("[data-answer-sheet-region], [data-testid='inline-fill-question'] .answer-sheet-inline-blank")) {
       const type = element.dataset.answerSheetRegion || "fill";
       if (!(["choice", "fill", "essay"] as const).includes(type as "choice" | "fill" | "essay")) continue;
-      const bounds = rect(element, pageRect);
-      if (Object.values(bounds).some((value) => !Number.isFinite(value))
-        || bounds.x < 0 || bounds.y < 0 || bounds.width <= 0 || bounds.height <= 0
-        || bounds.x + bounds.width > 1.000001 || bounds.y + bounds.height > 1.000001) { validCoordinates = false; continue; }
+      const bounds = measure(element, page, pageIndex);
+      if (!bounds) continue;
       const questionId = element.closest<HTMLElement>("[data-question-id]")?.dataset.questionId;
       const region: AnswerSheetScanRegion = {
         id: `${type}-${pageIndex}-${regions.length}`,
@@ -64,19 +96,17 @@ export function captureAnswerSheetRecognition(
     }
   }
   if (!validCoordinates) return null;
-  const identityBounds = rect(identityElement, identityPage.getBoundingClientRect());
-  if ([identityBounds.x, identityBounds.y].some((value) => value < 0)
-    || identityBounds.width <= 0 || identityBounds.height <= 0
-    || identityBounds.x + identityBounds.width > 1.000001 || identityBounds.y + identityBounds.height > 1.000001) return null;
+  const identityBounds = measure(identityElement, identityPage, Number(identityPage.dataset.paperPage || 1) - 1);
+  if (!identityBounds) return null;
   return {
     documentId, documentType, revisionId: revisionId || null,
+    ...(nameRegion ? { nameRegion } : {}),
     identity: {
       mode: numberLayout.mode,
       digits: numberLayout.digits,
       prefix: numberLayout.prefix,
       region: {
-        id: "student-number", type: "studentNumber", page: Number(identityPage.dataset.paperPage || 1) - 1,
-        ...identityBounds,
+        id: "student-number", type: "studentNumber", ...identityBounds,
       },
     },
     regions,

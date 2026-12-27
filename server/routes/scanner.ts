@@ -39,6 +39,8 @@ interface ScannerPageRecord {
   teacherId: string;
   sheetType: "paper" | "lecture";
   sheetId: string;
+  /** 读取时按历史快照补充，不写入扫描记录覆盖历史。 */
+  sheetTitle?: string;
   fileId: string;
   contentHash?: string;
   qrPayload: string | null;
@@ -108,7 +110,7 @@ const RECORD_MIME = new Map([["image/png", ".png"], ["image/jpeg", ".jpg"]]);
 
 function sheetFor(state: Record<string, unknown>, type: "paper" | "lecture", id: string) {
   const key = type === "paper" ? "examPapers" : "lectures";
-  return (state[key] as Array<{ id: string; schoolId: string; deletedAt?: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
+  return (state[key] as Array<{ id: string; schoolId: string; title: string; deletedAt?: string; hasAnswerSheet?: boolean; answerSheetPublishedAt?: string; answerSheetRevisionId?: string }> || [])
     .find((item) => item.id === id && !isTrashed(item) && ((item.hasAnswerSheet && item.answerSheetPublishedAt)
       || (state.answerRecords as Array<{ lectureId: string }> || []).some((record) => record.lectureId === id)));
 }
@@ -143,7 +145,7 @@ function scanStructure(
   scannedRevisionId: string | undefined,
 ): { revisionId: string | null; questions: ReturnType<typeof snapshotGradingQuestions>; recognition: AnswerSheetScanStructure | null } | null {
   const key = type === "paper" ? "examPapers" : "lectures";
-  const sheet = (state[key] as Array<{ id: string; answerSheetRevisionId?: string; answerSheetSettings?: { studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint"; studentNumberDigits?: number; yantiSchoolCode?: string } }> || [])
+  const sheet = (state[key] as Array<{ id: string; title: string; answerSheetRevisionId?: string; answerSheetSettings?: { studentNumberMode?: "studentNo" | "yantiSchool" | "yantiJoint"; studentNumberDigits?: number; yantiSchoolCode?: string } }> || [])
     .find((item) => item.id === sheetId);
   if (!sheet) return null;
   const snapshot = resolveAnswerSheetSnapshot(sheetId, scannedRevisionId, state as AppState);
@@ -153,7 +155,7 @@ function scanStructure(
   if ((scannedRevisionId || undefined) !== (sheet.answerSheetRevisionId || undefined)) return null;
   const numberLayout = yantiNumberLayout(sheet.answerSheetSettings?.studentNumberMode, sheet.answerSheetSettings?.yantiSchoolCode, sheet.answerSheetSettings?.studentNumberDigits || 8);
   const currentRecognition: AnswerSheetScanStructure = {
-    documentId: sheetId, documentType: type, revisionId: sheet.answerSheetRevisionId || null,
+    documentId: sheetId, documentType: type, revisionId: sheet.answerSheetRevisionId || null, title: sheet.title,
     identity: { mode: numberLayout.mode, digits: numberLayout.digits, prefix: numberLayout.prefix }, regions: [],
   };
   if (type !== "paper") return { revisionId: sheet.answerSheetRevisionId || null, questions: [], recognition: currentRecognition };
@@ -245,8 +247,12 @@ function withStudentClass(record: ScannerPageRecord, state: Record<string, unkno
     && ((record.verified && record.qrPayload === qrFor(record.sheetType, record.sheetId, sheet.answerSheetRevisionId))
       || (record.manualVerifiedAt
         && (record.manualVerifiedRevisionId || null) === (sheet.answerSheetRevisionId || null))));
+  const structure = scanStructure(
+    state, record.sheetType, record.sheetId, boundRevisionFor(record, sheet?.answerSheetRevisionId),
+  );
   return {
     ...record,
+    sheetTitle: structure?.recognition?.title || sheet?.title,
     qrCurrent,
     structureResolved: Boolean(scanStructure(
       state, record.sheetType, record.sheetId, boundRevisionFor(record, sheet?.answerSheetRevisionId),

@@ -18,7 +18,11 @@ describe("ScannerReviewPanel", () => {
     vi.clearAllMocks();
     vi.mocked(scannerService.listPages).mockResolvedValue([scanned]);
     vi.mocked(scannerService.assignPage).mockResolvedValue({ ...scanned, studentId: "student-1", status: "assigned" });
-    vi.mocked(scannerService.getAnswerSheetScanStructure).mockResolvedValue(null);
+    vi.mocked(scannerService.getAnswerSheetScanStructure).mockResolvedValue({
+      documentId: "p-1", documentType: "paper", revisionId: "r-1", title: "函数阶段测验",
+      identity: { mode: "studentNo", digits: 3, prefix: "", region: { id: "number", type: "studentNumber", page: 0, x: 0.5, y: 0.1, width: 0.2, height: 0.08 } },
+      nameRegion: { id: "name", type: "name", page: 0, x: 0.1, y: 0.2, width: 0.2, height: 0.1 }, regions: [],
+    });
     vi.mocked(scannerService.updatePage).mockImplementation((_id, patch) => Promise.resolve({ ...scanned, studentId: patch.studentId ?? null, status: patch.studentId ? "assigned" : "pending", reviewedAt: patch.reviewed ? "2026-10-21T00:00:00Z" : null }));
   });
 
@@ -28,16 +32,33 @@ describe("ScannerReviewPanel", () => {
     const panel = await screen.findByRole("region", { name: "扫描件处理" });
     expect(within(panel).getByText("二维码缺失，待核对")).toBeInTheDocument();
     expect(within(panel).getByText("尚未匹配学生（异常卷）")).toBeInTheDocument();
+    expect(await within(panel).findByAltText("“姓名”区截图")).toBeInTheDocument();
+    expect(within(panel).getByTestId("sheet-title-scan-1")).toHaveTextContent("试卷：函数阶段测验");
+    expect(within(panel).getByAltText("“姓名”区截图")).toHaveAttribute("src", "/api/files/file-1");
+    expect(within(panel).getByAltText("“学号或研题号”区截图")).toHaveStyle({ width: "500%", height: "1250%" });
+    expect(within(panel).getByRole("combobox", { name: "匹配学生 scan-1" })).toHaveAttribute("list", "student-options-scan-1");
+    expect(document.querySelector("#student-options-scan-1 option")).toHaveAttribute("value", "王同学");
     const fileImage = within(panel).getByAltText("扫描卷原图");
     expect(fileImage).toHaveAttribute("src", "/api/files/file-1");
-    await user.selectOptions(within(panel).getByLabelText("匹配学生 scan-1"), "student-1");
+    await user.type(within(panel).getByLabelText("匹配学生 scan-1"), "王同学");
     await user.click(within(panel).getByRole("button", { name: "保存匹配" }));
     await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: "student-1" }));
     expect(await within(panel).findByText("已关联：王同学")).toBeInTheDocument();
-    await user.selectOptions(within(panel).getByLabelText("匹配学生 scan-1"), "student-1");
+    await user.clear(within(panel).getByLabelText("匹配学生 scan-1"));
+    await user.type(within(panel).getByLabelText("匹配学生 scan-1"), "王同学");
     await user.click(within(panel).getByRole("button", { name: "确认复查" }));
     await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: "student-1", reviewed: true }));
     expect(within(panel).getByRole("button", { name: "撤销复查" })).toBeInTheDocument();
+  });
+
+  it("允许自由输入但不会把未知或重名学生误匹配", async () => {
+    const user = userEvent.setup();
+    render(<ScannerReviewPanel schoolId="sch-1" students={students} />);
+    const input = await screen.findByRole("combobox", { name: "匹配学生 scan-1" });
+    await user.type(input, "名册中不存在的学生");
+    expect(screen.getByRole("status")).toHaveTextContent("未唯一匹配到学生");
+    await user.click(screen.getByRole("button", { name: "保存匹配" }));
+    await waitFor(() => expect(scannerService.updatePage).toHaveBeenCalledWith("scan-1", { studentId: null }));
   });
 
   it("显示学号类型并按快照展示选择、填空和解答题位置", async () => {
@@ -59,7 +80,7 @@ describe("ScannerReviewPanel", () => {
     expect(screen.getByTestId("recognized-essay-region")).toBeInTheDocument();
     await user.type(screen.getByLabelText("学号或研题号 scan-1"), "101");
     await user.click(screen.getByRole("button", { name: "按学号/研题号匹配" }));
-    expect(screen.getByLabelText("匹配学生 scan-1")).toHaveValue("student-1");
+    expect(screen.getByLabelText("匹配学生 scan-1")).toHaveValue("王同学");
   });
 
   it("groups scans into 作业和答题卡·答题原图 and 试卷和答题卡·手阅原图/订正图象", async () => {
