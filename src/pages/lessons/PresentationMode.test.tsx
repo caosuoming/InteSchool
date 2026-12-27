@@ -1912,23 +1912,23 @@ describe("PresentationMode", () => {
     expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-models-state", "collapsed");
 
     await user.click(screen.getByTestId("math-lab-embed"));
-    await user.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
+    await user.click(screen.getByRole("button", { name: "2D" }));
     expect(screen.getByTestId("math-lab-embed-dock")).toHaveAttribute("data-dock-state", "expanded");
     const tools = screen.getAllByTestId("math-lab-embed-dock-tool");
-    expect(tools.length).toBeGreaterThan(8);
+    expect(tools.length).toBeGreaterThan(0);
     // 按钮尺寸固定，画布缩放不会放大或缩小工具
     for (const node of tools) expect(node.className).toContain("h-9");
 
-    expect(screen.queryByRole("button", { name: "插入正方体" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "数学实验立体几何小组件" }));
+    expect(screen.queryByRole("checkbox", { name: "正方体" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "3D" }));
+    await user.click(screen.getByRole("button", { name: "组件" }));
     await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
     expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
     expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(3);
-    expect(screen.getByText("立体展示区 B", { selector: "strong" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
-    expect(screen.getByRole("button", { name: "插入正方体" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "插入圆柱" }));
+    expect(screen.getByRole("button", { name: "立体展示区 B" })).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "圆柱" }));
+    await user.click(screen.getByRole("button", { name: "圆柱" }));
     expect(screen.getAllByTestId("math-lab-embed").at(-1)).toHaveAttribute("data-math-lab-tab", "3d");
   });
 
@@ -1943,8 +1943,35 @@ describe("PresentationMode", () => {
         onExit={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "数学实验立体几何小组件" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "数学实验编辑工具" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3D" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2D" })).toBeInTheDocument();
+  });
+
+  it("adds independent blank 2D and 3D math experiment windows from auxiliary tools", async () => {
+    const user = userEvent.setup();
+    render(
+      <PresentationMode
+        slides={slides}
+        initialIndex={0}
+        students={[]}
+        relatedQuestionsById={{}}
+        coursewareSubject="数学"
+        onExit={vi.fn()}
+      />,
+    );
+    for (const dimension of ["2D", "3D"]) {
+      await user.click(screen.getByRole("button", { name: dimension }));
+      await user.click(screen.getByRole("button", { name: "辅助" }));
+      await user.click(screen.getByRole("button", { name: "添加新实验" }));
+    }
+    const experiments = screen.getAllByTestId("math-lab-embed");
+    expect(experiments).toHaveLength(2);
+    expect(experiments[0]).toHaveAttribute("data-math-lab-tab", "2d");
+    expect(experiments[1]).toHaveAttribute("data-math-lab-tab", "3d");
+    expect(experiments[0]).toHaveAttribute("data-active-session", "false");
+    expect(experiments[1]).toHaveAttribute("data-active-session", "true");
+    await user.click(experiments[0]);
+    expect(experiments[0]).toHaveAttribute("data-active-session", "true");
   });
 
   it("shows question options by default and keeps only answer and analysis as display toggles", async () => {

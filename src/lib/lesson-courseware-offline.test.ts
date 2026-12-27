@@ -159,8 +159,9 @@ describe("offline lesson courseware export", () => {
     expect(html).toContain("parseMathLabSnapshot");
     expect(html).toContain("data-toolbar-state");
     // 脱机课件中的数学实验同样可操作：左侧折叠工具栏、可选中与缩放
-    expect(html).toContain("数学实验立体几何小组件");
-    expect(html).toContain("数学实验编辑工具");
+    expect(html).toContain('button("△ 3D","3D"');
+    expect(html).toContain('button("╱ 2D","2D"');
+    expect(html).toContain("添加新实验");
     expect(html).toContain("重置视图");
     expect(html).toContain("data-selected-id");
     expect(html).toContain("addEventListener(\"wheel\"");
@@ -226,30 +227,130 @@ describe("offline lesson courseware export", () => {
       // 数学课件在工具栏下方折叠常见数学模型
       expect(dock?.getAttribute("data-models-state")).toBe("collapsed");
 
-      const widgetToggle = dock?.querySelector('button[aria-label="数学实验立体几何小组件"]');
-      expect(widgetToggle).not.toBeNull();
-      widgetToggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("数学实验立体几何小组件");
+      const launcher3d = dock?.querySelector('button[aria-label="3D"]');
+      expect(launcher3d).not.toBeNull();
+      expect(dock?.querySelector('button[aria-label="2D"]')).not.toBeNull();
+      launcher3d?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("3D工具");
       for (const expected of ["A", "B"]) {
+        const componentGroup = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "组件");
+        if (componentGroup?.getAttribute("aria-expanded") !== "true") componentGroup?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         document.querySelector('button[aria-label="添加立体几何展示区"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         const displays = document.querySelectorAll(".mathlab-embed");
         expect(displays).toHaveLength(expected === "A" ? 2 : 3);
         expect(displays[displays.length - 1].getAttribute("data-math-lab-tab")).toBe("3d");
-        document.querySelector('button[aria-label="数学实验立体几何小组件"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        expect(document.querySelector(`button[aria-label="选择立体展示区 ${expected}"]`)).not.toBeNull();
+        dock?.querySelector('button[aria-label="3D"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        const nextGroup = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "组件");
+        if (nextGroup?.getAttribute("aria-expanded") !== "true") nextGroup?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(document.querySelector(`button[aria-label="立体展示区 ${expected}"]`)).not.toBeNull();
       }
-      document.querySelector('button[aria-label="数学实验编辑工具"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("数学实验简易编辑");
-      expect(document.querySelectorAll("[data-tool-dimension='3d']").length).toBeGreaterThan(5);
-      for (const axis of ["x", "y", "z"]) expect(document.querySelector(`button[aria-label="建立 ${axis} 轴"]`)).not.toBeNull();
-      document.querySelector('button[aria-label="建立 z 轴"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      expect(document.querySelector("canvas[data-hidden-edges='true']")).not.toBeNull();
+
+      const auxiliary = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "辅助");
+      if (auxiliary?.getAttribute("aria-expanded") !== "true") auxiliary?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      for (const axis of ["x", "y", "z"]) expect(document.querySelector(`input[aria-label="${axis}轴"]`)).not.toBeNull();
+      const zAxis = document.querySelector<HTMLInputElement>('input[aria-label="z轴"]');
+      expect(zAxis?.checked).toBe(true);
+      zAxis?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector<HTMLInputElement>('input[aria-label="z轴"]')?.checked).toBe(false);
+      expect(Array.from(document.querySelectorAll('[role="toolbar"] button')).some((button) => button.getAttribute("aria-label") === "z轴")).toBe(false);
+      document.querySelector('input[aria-label="z轴"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector<HTMLInputElement>('input[aria-label="z轴"]')?.checked).toBe(true);
+      expect(Array.from(document.querySelectorAll('[role="toolbar"] button')).some((button) => button.getAttribute("aria-label") === "z轴")).toBe(true);
+
+      for (const dimension of ["2D", "3D"]) {
+        dock?.querySelector(`button[aria-label="${dimension}"]`)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        const group = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "辅助");
+        if (group?.getAttribute("aria-expanded") !== "true") group?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        document.querySelector('button[aria-label="添加新实验"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      }
+      const addedExperiments = document.querySelectorAll(".mathlab-embed");
+      expect(addedExperiments).toHaveLength(5);
+      expect(addedExperiments[3].getAttribute("data-math-lab-tab")).toBe("2d");
+      expect(addedExperiments[4].getAttribute("data-math-lab-tab")).toBe("3d");
       // 画布支持滚轮缩放与指针操作
       expect(getContext).toHaveBeenCalled();
       expect(raf).toHaveBeenCalled();
     } finally {
       getContext.mockRestore();
       raf.mockRestore();
+    }
+  });
+
+  it("creates 2D and 3D axes from two actual canvas point selections", async () => {
+    const fillText = vi.fn();
+    const context = new Proxy({ measureText: () => ({ width: 10 }), fillText } as Record<string, unknown>, {
+      get: (target, property) => (property in target ? target[property as string] : vi.fn()),
+      set: (target, property, value) => {
+        target[property as string] = value;
+        return true;
+      },
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    const rect = vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 320, height: 180, left: 0, top: 0, right: 320, bottom: 180, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+    const clickPoint = (canvas: Element, clientX: number, clientY: number) => {
+      for (const type of ["pointerdown", "pointerup"]) {
+        const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        canvas.dispatchEvent(event);
+      }
+    };
+    try {
+      for (const dimension of ["2d", "3d"] as const) {
+        const is3d = dimension === "3d";
+        const content = JSON.stringify({
+          version: 1,
+          kind: "mathLab",
+          tab: dimension,
+          geometry2d: { objects: is3d ? [] : [
+            { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+            { id: "p2", type: "point", label: "B", kind: "free", x: 2, y: 0, parents: [], visible: true },
+          ] },
+          geometry3d: { objects: is3d ? [
+            { id: "a", type: "point3d", label: "A", kind: "free", x: 0, y: 0, z: 0, parents: [], visible: true },
+            { id: "b", type: "point3d", label: "B", kind: "free", x: 2, y: 0, z: 0, parents: [], visible: true },
+          ] : [] },
+        });
+        const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+          subject: "数学",
+          slides: [{
+            id: `slide-axis-${dimension}`,
+            type: "knowledge",
+            title: "坐标轴实验",
+            elements: [{ id: `lab-${dimension}`, kind: "mathLab", content, title: "坐标轴实验", x: 10, y: 10, width: 70, height: 70 }],
+          }],
+        }));
+        document.body.innerHTML = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+        new Function(html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "")();
+        document.querySelector(`#mathLabDock button[aria-label="${dimension.toUpperCase()}"]`)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        const axis = is3d ? "z" : "x";
+        if (!is3d) {
+          Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "辅助")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          document.querySelector('input[aria-label="x轴"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        }
+        Array.from(document.querySelectorAll('[role="toolbar"] button')).find((button) => button.getAttribute("aria-label") === `${axis}轴`)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        const canvas = document.querySelector(".mathlab-embed canvas");
+        expect(canvas).not.toBeNull();
+        if (is3d) {
+          const yaw = -0.62;
+          const pitch = 0.48;
+          const scale = 44 * 22 / (22 + 2 * Math.sin(yaw) * Math.cos(pitch));
+          clickPoint(canvas!, 160, 90);
+          clickPoint(canvas!, 160 + 2 * Math.cos(yaw) * scale, 90 - 2 * Math.sin(yaw) * Math.sin(pitch) * scale);
+          expect(canvas?.getAttribute("data-axis-objects")).toBe("z:a,b");
+        } else {
+          clickPoint(canvas!, 160, 90);
+          clickPoint(canvas!, 205, 90);
+          expect(canvas?.getAttribute("data-axis-objects")).toBe("x:p1,p2");
+        }
+        expect(fillText.mock.calls.some((call) => call[0] === axis)).toBe(true);
+      }
+    } finally {
+      getContext.mockRestore();
+      raf.mockRestore();
+      rect.mockRestore();
     }
   });
 

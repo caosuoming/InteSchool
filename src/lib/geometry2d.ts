@@ -811,7 +811,12 @@ export function linearBounds(
     if (!first || !second) return null;
     const start = worldToScreen(first, transform);
     const end = worldToScreen(second, transform);
-    if (object.type === "segment") return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+    if (object.type === "segment") {
+      if (!object.style?.axis) return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+      const direction = normalize(pointVector(start, end));
+      if (!direction) return null;
+      return { x1: start.x, y1: start.y, x2: end.x + direction.x * 14, y2: end.y + direction.y * 14 };
+    }
     if (object.type === "ray") {
       const factor = viewport.width + viewport.height;
       const direction = normalize(pointVector(start, end));

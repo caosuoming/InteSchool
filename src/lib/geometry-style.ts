@@ -15,9 +15,10 @@ export interface GeoStyle {
   pointSize?: number;
   /** 填充透明度 0~1，用于多边形、圆与三维面。 */
   fillOpacity?: number;
-  /** 三维坐标轴的箭头与轴线标识；历史素材缺省时保持普通棱。 */
+  /** 课堂坐标轴的箭头、轴线与字母标识；历史素材缺省时保持普通线或棱。 */
   arrow?: boolean;
   axis?: boolean;
+  axisName?: "x" | "y" | "z";
   axisOrigin?: boolean;
   axisLabel?: boolean;
   /** 是否绘制标签文字。 */
@@ -121,6 +122,7 @@ export function sanitizeGeoStyle(input: unknown): GeoStyle {
   for (const key of ["arrow", "axis", "axisOrigin", "axisLabel"] as const) {
     if (typeof raw[key] === "boolean") style[key] = raw[key];
   }
+  if (raw.axisName === "x" || raw.axisName === "y" || raw.axisName === "z") style.axisName = raw.axisName;
   return style;
 }
 

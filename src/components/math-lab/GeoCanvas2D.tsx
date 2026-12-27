@@ -26,6 +26,7 @@ import {
 } from "@/lib/geometry2d-tools";
 import { formatNumber } from "@/lib/expression";
 import { objectValue } from "@/lib/geometry2d";
+import { axisLabelScreenPoint } from "@/lib/math-lab-classroom";
 import type { MathLabPalette } from "./palette";
 import { hexWithAlpha } from "./palette";
 
@@ -343,16 +344,25 @@ function drawObjects(
       ctx.lineTo(bounds.x2, bounds.y2);
       strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       ctx.setLineDash([]);
-      if (object.type === "ray") {
+      if (object.type === "ray" || object.style?.arrow) {
         drawArrowHead(
           ctx,
           { x: bounds.x1, y: bounds.y1 },
-          {
+          object.type === "ray" ? {
             x: bounds.x1 + (bounds.x2 - bounds.x1) * 0.001,
             y: bounds.y1 + (bounds.y2 - bounds.y1) * 0.001,
-          },
+          } : { x: bounds.x2, y: bounds.y2 },
           selected ? palette.selection : style.color,
         );
+      }
+      if (object.style?.axisName) {
+        const label = axisLabelScreenPoint(
+          { x: bounds.x1, y: bounds.y1 },
+          { x: bounds.x2, y: bounds.y2 },
+        );
+        ctx.fillStyle = selected ? palette.selection : palette.text;
+        ctx.font = "italic 14px ui-serif, Georgia, serif";
+        ctx.fillText(object.style.axisName, label.x, label.y);
       }
       if (selected && object.type === "segment") {
         drawSelectionHandles(ctx, palette, [

@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MathLabEmbedView } from "@/components/math-lab/MathLabEmbedView";
 import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
 import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
-import { createMathLabSnapshot, serializeMathLabExperiment } from "@/lib/math-lab-material";
+import { createMathLabSnapshot, parseMathLabExperiment, serializeMathLabExperiment } from "@/lib/math-lab-material";
 import type { GeoDocument } from "@/lib/geometry2d";
-import type { SolidDocument } from "@/lib/geometry3d";
+import { DEFAULT_CAMERA, projectPoint3, type SolidDocument } from "@/lib/geometry3d";
 
 function fakeContext() {
   const noop = vi.fn();
@@ -66,6 +66,7 @@ function renderWithDock(content: string, showModels = false) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeContext() as never);
   Object.defineProperty(window, "PointerEvent", {
     configurable: true,
@@ -108,34 +109,36 @@ describe("MathLabEmbedView", () => {
     expect(dock.className).toContain("left-1");
     expect(dock.className).toContain("absolute");
 
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
     expect(dock).toHaveAttribute("data-dock-state", "expanded");
 
     const tools = screen.getAllByTestId("math-lab-embed-dock-tool");
     // 只展示选中平面素材的工具，不把另一维度混进来
-    expect(tools.filter((node) => node.getAttribute("data-tool-dimension") === "2d").length).toBeGreaterThan(8);
+    expect(tools.filter((node) => node.getAttribute("data-tool-dimension") === "2d")).toHaveLength(4);
     expect(tools.filter((node) => node.getAttribute("data-tool-dimension") === "3d")).toHaveLength(0);
     // 工具按钮尺寸固定，不随画布缩放变化
     for (const node of tools) expect(node.className).toContain("h-9");
-    for (const node of tools) expect(node.className).toContain("w-9");
+    for (const node of tools) expect(node.className).toContain("min-w-9");
   });
 
   it("opens separate cone and segment dialogs", () => {
     renderWithDock(content2d);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "数学实验立体几何小组件" }));
-    expect(screen.getByText("每添加一个模型都会新开独立展示区；顶点按 A₁、A₂……自动编号，遮挡的棱显示为虚线。")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "数学实验立体几何小组件" }));
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
-    expect(screen.getByRole("dialog", { name: "数学实验简易编辑" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    expect(screen.getByRole("dialog", { name: "3D工具" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "组件" }));
+    expect(screen.getByRole("button", { name: "添加立体几何展示区" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    expect(screen.getByRole("dialog", { name: "2D工具" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "添加立体几何展示区" })).not.toBeInTheDocument();
   });
 
   it("draws with the 2D tools selected from the dock", () => {
     renderWithDock(content2d);
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "平面几何点" }));
+    fireEvent.click(screen.getByRole("button", { name: "点" }));
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-active-tool", "point");
 
     const canvas = screen.getByTestId("geo-canvas-2d");
@@ -146,7 +149,8 @@ describe("MathLabEmbedView", () => {
 
   it("keeps the canvas zoomable without changing the dock tool size", () => {
     renderWithDock(content2d);
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多编辑与视图" }));
 
     const before = screen.getAllByTestId("math-lab-embed-dock-tool").map((node) => node.className);
     fireEvent.click(screen.getByRole("button", { name: "放大画布" }));
@@ -165,15 +169,15 @@ describe("MathLabEmbedView", () => {
 
     const content3d = serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: document3d }));
     renderWithDock(content3d, true);
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
-    const models = screen.getByTestId("math-lab-embed-dock-models");
-    expect(within(models).getByRole("button", { name: "插入正方体" })).toBeInTheDocument();
-
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    fireEvent.click(screen.getByRole("button", { name: "组件" }));
+    const models = screen.getByRole("group", { name: "组件工具" });
     for (const label of ["正方体", "平行六面体", "棱柱", "棱锥", "圆柱", "圆锥"]) {
-      expect(screen.getByRole("button", { name: `插入${label}` })).toBeInTheDocument();
+      expect(within(models).getByRole("checkbox", { name: label })).toBeInTheDocument();
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "插入正方体" }));
+    fireEvent.click(within(models).getByRole("checkbox", { name: "正方体" }));
+    fireEvent.click(screen.getByRole("button", { name: "正方体" }));
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-math-lab-tab", "3d");
     expect(useMathLabEmbedStore.getState().session?.objectCount).toBeGreaterThan(0);
   });
@@ -203,23 +207,25 @@ describe("MathLabEmbedView", () => {
     fireEvent.pointerUp(canvas, { clientX: 480, clientY: 290, pointerId: 1 });
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-id", "p1");
 
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多编辑与视图" }));
     fireEvent.click(screen.getByRole("button", { name: "重置实验" }));
     expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-id", "");
   });
 
   it("customizes xyz classroom quick tools independently of the full tool palette", () => {
+    localStorage.clear();
     const content = serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: document3d }));
     renderWithDock(content);
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
-    for (const axis of ["x", "y", "z"]) expect(screen.getByRole("button", { name: `${axis} 轴` })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "设置快捷工具" }));
-    const checkbox = screen.getByRole("checkbox", { name: "快捷工具x 轴" });
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    const quick = screen.getByRole("toolbar", { name: "快捷工具" });
+    for (const axis of ["x", "y", "z"]) expect(within(quick).getByRole("button", { name: `${axis}轴` })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "辅助" }));
+    const checkbox = screen.getByRole("checkbox", { name: "x轴" });
     fireEvent.click(checkbox);
     expect(checkbox).not.toBeChecked();
-    expect(screen.queryByRole("button", { name: "x 轴" })).not.toBeInTheDocument();
+    expect(within(quick).queryByRole("button", { name: "x轴" })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("inteschool:classroom-math-lab-quick-actions:v1")).toContain("axis:y");
-    expect(screen.getByRole("button", { name: "建立 x 轴" })).toBeInTheDocument();
   });
 
   it("renders 3D experiments interactively and allows switching dimensions from the dock", () => {
@@ -235,14 +241,70 @@ describe("MathLabEmbedView", () => {
     expect(screen.getByTestId("geo-canvas-3d")).toBeInTheDocument();
     expect(screen.queryByText("中位线实验")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "数学实验编辑工具" }));
-    expect(screen.queryByRole("button", { name: "平面几何线段" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "建立 x 轴" }));
-    expect(useMathLabEmbedStore.getState().session?.objectCount).toBeGreaterThan(2);
-
-    fireEvent.click(screen.getByRole("button", { name: "立体几何棱" }));
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    const quick = screen.getByRole("toolbar", { name: "快捷工具" });
+    expect(within(quick).queryByRole("button", { name: "线段" })).not.toBeInTheDocument();
+    fireEvent.click(within(quick).getByRole("button", { name: "棱" }));
     expect(embed).toHaveAttribute("data-math-lab-tab", "3d");
     expect(embed).toHaveAttribute("data-active-tool", "edge");
+  });
+
+  it("selects two existing 2D points for each named axis and persists the arrow and label", () => {
+    const onElementChange = vi.fn();
+    render(<>
+      <MathLabEmbedView content={content2d} title="平面轴实验" dockMode onElementChange={onElementChange} />
+      <MathLabEmbedDock />
+    </>);
+    const fillText = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)?.value.fillText as ReturnType<typeof vi.fn>;
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    const quick = screen.getByRole("toolbar", { name: "快捷工具" });
+
+    for (const [axis, firstX, firstY, secondX, secondY] of [["x", 480, 290, 624, 290], ["y", 480, 290, 624, 290]] as const) {
+      const auxiliary = screen.getByRole("button", { name: "辅助" });
+      if (auxiliary.getAttribute("aria-expanded") !== "true") fireEvent.click(auxiliary);
+      const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: `${axis}轴` });
+      if (!checkbox.checked) fireEvent.click(checkbox);
+      expect(useMathLabEmbedStore.getState().session?.objectCount).toBe(axis === "x" ? 3 : 4);
+      fireEvent.click(within(quick).getByRole("button", { name: `${axis}轴` }));
+      expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-active-tool", `axis-${axis}`);
+      const canvas = screen.getByTestId("geo-canvas-2d");
+      for (const [clientX, clientY] of [[firstX, firstY], [secondX, secondY]]) {
+        fireEvent.pointerDown(canvas, { clientX, clientY, button: 0, pointerId: 1 });
+        fireEvent.pointerUp(canvas, { clientX, clientY, pointerId: 1 });
+      }
+      expect(useMathLabEmbedStore.getState().session?.objectCount).toBe(axis === "x" ? 4 : 5);
+      expect(useMathLabEmbedStore.getState().session?.pendingCount).toBe(0);
+      const updated = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0]);
+      const namedAxis = updated?.geometry2d.objects.find((object) => object.style?.axisName === axis);
+      if (!namedAxis || namedAxis.type === "function") throw new Error(`${axis} 轴未写入课堂状态`);
+      expect(namedAxis.parents).toEqual(["p1", "p2"]);
+      expect(namedAxis?.style).toMatchObject({ arrow: true, axis: true });
+      expect(fillText.mock.calls.some((call) => call[0] === axis)).toBe(true);
+    }
+  });
+
+  it("selects two projected 3D points to construct a labeled spatial axis", () => {
+    const onElementChange = vi.fn();
+    const content = serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: document3d }));
+    render(<>
+      <MathLabEmbedView content={content} title="空间轴实验" dockMode onElementChange={onElementChange} />
+      <MathLabEmbedDock />
+    </>);
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "快捷工具" })).getByRole("button", { name: "z轴" }));
+    const first = projectPoint3({ x: 0, y: 0, z: 0 }, DEFAULT_CAMERA, { x: 480, y: 280 });
+    const second = projectPoint3({ x: 2, y: 0, z: 0 }, DEFAULT_CAMERA, { x: 480, y: 280 });
+    const canvas = screen.getByTestId("geo-canvas-3d");
+    for (const point of [first, second]) {
+      fireEvent.pointerDown(canvas, { clientX: point.screenX, clientY: point.screenY, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { clientX: point.screenX, clientY: point.screenY, pointerId: 1 });
+    }
+    const updated = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0]);
+    const axis = updated?.geometry3d.objects.find((object) => object.style?.axisName === "z");
+    expect(axis?.parents).toEqual(["a", "b"]);
+    expect(axis?.style).toMatchObject({ arrow: true, axis: true });
+    const fillText = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)?.value.fillText as ReturnType<typeof vi.fn>;
+    expect(fillText.mock.calls.some((call) => call[0] === "z")).toBe(true);
   });
 
   it("switches back to 3D and resets local state when the experiment content changes", () => {

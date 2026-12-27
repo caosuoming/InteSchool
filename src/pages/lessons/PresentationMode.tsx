@@ -43,7 +43,7 @@ import {
   hasLessonElementAnimation,
 } from "@/lib/lesson-animation";
 import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
-import { createMathLabSolidDisplay, mathLabGroupLabel } from "@/lib/math-lab-classroom";
+import { createMathLabSolidDisplay, mathLabGroupLabel, type MathLabDimension } from "@/lib/math-lab-classroom";
 import { createMathLabSnapshot, serializeMathLabExperiment } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
 import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
@@ -1546,6 +1546,28 @@ export function PresentationMode({
     });
   };
 
+  const addMathLabExperiment = (dimension: MathLabDimension) => {
+    if (!currentSlide) return;
+    const experimentCount = currentElements.filter((element) => element.kind === "mathLab").length;
+    const id = genId("math-lab-experiment");
+    const element: LessonSlideMathLabElement = {
+      id,
+      kind: "mathLab",
+      title: `${dimension.toUpperCase()} 数学实验 ${experimentCount + 1}`,
+      content: serializeMathLabExperiment(createMathLabSnapshot({ tab: dimension })),
+      x: 8 + (experimentCount % 2) * 46,
+      y: 8 + (Math.floor(experimentCount / 2) % 2) * 46,
+      width: 44,
+      height: 44,
+    };
+    setElementOverrides((current) => {
+      const source = current[currentSlide.id] ?? currentElements;
+      return { ...current, [currentSlide.id]: [...source, element] };
+    });
+    setMathLabToolsAvailable(true);
+    setSelectedElementId(id);
+  };
+
   const addSolidDisplay = () => {
     if (!currentSlide) return;
     const groupIndex = currentElements.filter((element) => element.kind === "mathLab" && element.title.startsWith("立体展示区 ")).length;
@@ -2941,11 +2963,13 @@ export function PresentationMode({
 
         {!hasMathLabElement && <div className="pointer-events-auto absolute left-1 top-1/2 z-[95] -translate-y-1/2">
           <MathLabEmbedDock showModels={mathCourseware} solidDisplays={[]} activeDisplayId={null}
+            onAddExperiment={addMathLabExperiment}
             onAddSolidDisplay={addSolidDisplay} onSelectSolidDisplay={() => undefined} />
         </div>}
         {hasMathLabElement && (
           <MathLabEmbedDock showModels={mathCourseware} solidDisplays={solidDisplays}
             activeDisplayId={solidDisplays.some((item) => item.id === selectedElementId) ? selectedElementId : null}
+            onAddExperiment={addMathLabExperiment}
             onAddSolidDisplay={addSolidDisplay}
             onSelectSolidDisplay={(id) => { setSelectedElementId(id); useMathLabEmbedStore.getState().selectSession(id); }} />
         )}
