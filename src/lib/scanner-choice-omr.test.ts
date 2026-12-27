@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeChoiceStrip } from "./scanner-choice-omr";
+import { analyzeChoiceCells, analyzeChoiceStrip } from "./scanner-choice-omr";
 
 function strip(marked: number[], count = 4, vertical = false) {
   const width = vertical ? 28 : count * 28;
@@ -35,6 +35,30 @@ describe("scanner candidate OMR", () => {
   it("leaves blank or uniformly printed choices unresolved", () => {
     const result = analyzeChoiceStrip(strip([]), full, 4, "horizontal");
     expect(result.candidate).toBeNull();
+  });
+  it("读取题干内非等间距选项，识别单选 B 与多选 CD", () => {
+    const cells = (marked: string[]) => {
+      const image = strip([]);
+      const positions = [{ x: 10, y: 3 }, { x: 70, y: 3 }, { x: 8, y: 16 }, { x: 68, y: 16 }];
+      return analyzeChoiceCells(image, positions.map((position, index) => ({
+        option: String.fromCharCode(65 + index),
+        rect: { x: position.x / image.width, y: position.y / image.height, width: 24 / image.width, height: 12 / image.height },
+        ...(marked.includes(String.fromCharCode(65 + index)) ? { mark: true } : {}),
+      })).map((cell) => {
+        if ("mark" in cell) {
+          const x = Math.round(cell.rect.x * image.width);
+          const y = Math.round(cell.rect.y * image.height);
+          for (let dy = 2; dy < 10; dy++) for (let dx = 6; dx < 18; dx++) {
+            const offset = ((y + dy) * image.width + x + dx) * 4;
+            image.data[offset] = image.data[offset + 1] = image.data[offset + 2] = 0;
+          }
+        }
+        return { rect: cell.rect, option: cell.option };
+      }));
+    };
+    expect(cells(["B"]).candidate).toBe("B");
+    expect(cells(["C", "D"]).candidate).toBe("CD");
+    expect(cells([]).candidate).toBeNull();
   });
   it("rejects invalid and tiny crop regions", () => {
     expect(analyzeChoiceStrip(strip([1]), { x: -0.1, y: 0, width: 1, height: 1 }, 4, "horizontal").candidate).toBeNull();

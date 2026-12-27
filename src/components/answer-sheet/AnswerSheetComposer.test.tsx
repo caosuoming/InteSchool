@@ -41,6 +41,19 @@ describe("AnswerSheetComposer", () => {
     expect(onInvalidate).toHaveBeenCalledOnce();
   });
 
+  it.each(["inline", "concentrated"] as const)("%s 布局固化姓名区与题干内逐选项位置", (choiceLayout) => {
+    const { container } = renderComposer({ initialSettings: { mode: "with-questions", choiceLayout } });
+    expect(screen.getByLabelText("姓名签名填写区")).toHaveAttribute("data-answer-sheet-name-region");
+    for (const question of questions.slice(0, 2)) {
+      const options = container.querySelectorAll(`[data-question-id="${question.id}"] [data-answer-sheet-choice-option]`);
+      expect(options).toHaveLength(4);
+      expect(Array.from(options).map((option) => option.textContent?.trim())).toEqual(
+        choiceLayout === "inline" ? ["[A]", "[B]", "[C]", "[D]"] : ["A.", "B.", "C.", "D."],
+      );
+      expect(Array.from(options).map((option) => option.getAttribute("data-option-count"))).toEqual(["4", "4", "4", "4"]);
+    }
+  });
+
   it("keeps the source order and question numbers even when concentrated answer areas move to the front", () => {
     const { container } = renderComposer({
       questions: [

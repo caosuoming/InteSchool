@@ -699,7 +699,10 @@ function ChoiceOptions({
                   className="answer-sheet-choice-option inline-flex min-w-0 items-start gap-1.5 text-xs text-ink-800"
                   data-testid="choice-option"
                 >
-                  <span className="shrink-0 font-mono font-semibold">
+                  <span className="shrink-0 font-mono font-semibold"
+                    data-answer-sheet-choice-option={label}
+                    data-option-index={index}
+                    data-option-count={options.length}>
                     {labelStyle === "brackets" ? `[${label}]` : `${label}.`}
                   </span>
                   {options[index] && (
@@ -1416,6 +1419,7 @@ export function AnswerSheetComposer({
             <span
               className="block h-[13mm] w-[32mm] shrink-0 border border-dashed border-ink-700"
               aria-label="姓名签名填写区"
+              data-answer-sheet-name-region
               data-answer-sheet-field="signature"
               data-signature-history-limit="10"
             />

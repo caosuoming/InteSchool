@@ -5,12 +5,17 @@ import { ScannerAnswerRegions } from "./ScannerAnswerRegions";
 import { parseAnswerSheetQrPayload } from "@/lib/answer-sheet-qr";
 import type { AnswerSheetScanStructure } from "@/types/scanner";
 import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
 import { SCAN_KINDS, SCAN_KIND_META, scanKindOf, type ScanKind } from "@/types/scanner";
 import type { Student } from "@/types";
 import { ScannerGradeDraftEditor } from "./ScannerGradeDraftEditor";
+import { ScannerIdentityCrops } from "./ScannerIdentityCrops";
+
+function scannerRecordTitle(record: ScannerPageRecord): string {
+  return record.sheetTitle || `${record.sheetType === "paper" ? "未命名试卷" : "未命名讲义"}（ID：${record.sheetId}）`;
+}
 
 interface ScannerReviewPanelProps {
   schoolId: string;
@@ -28,6 +33,8 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
   const [records, setRecords] = useState<ScannerPageRecord[]>([]);
   const [matchedIdentities, setMatchedIdentities] = useState<Record<string, { mode: "studentNo" | "yantiSchool" | "yantiJoint"; digits: string }>>({});
   const [selections, setSelections] = useState<Record<string, string>>({});
+  const [studentQueries, setStudentQueries] = useState<Record<string, string>>({});
+  const loadedStructures = useRef(new Set<string>());
   const [exceptionsOnly, setExceptionsOnly] = useState(false);
   const [gradingId, setGradingId] = useState<string | null>(null);
   const [structures, setStructures] = useState<Record<string, AnswerSheetScanStructure | null>>({});
@@ -42,6 +49,18 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
     setStructures((current) => ({ ...current, [record.id]: structure }));
     return structure;
   }, [schoolId]);
+  // 历史记录按扫描件自己的 revision 读取，不读当前试卷版面。
+  useEffect(() => {
+    const pending = records.filter((record) => !loadedStructures.current.has(record.id)
+      && (record.structureResolved !== false || record.recognizedRegions?.length || record.recognitionIdentity));
+    for (const record of pending) {
+      loadedStructures.current.add(record.id);
+      void loadStructure(record).catch(() => {
+        setStructures((current) => ({ ...current, [record.id]: null }));
+      });
+    }
+  }, [records, loadStructure]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -59,6 +78,11 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
       setSelections((current) => ({ ...current, [updated.id]: updated.studentId || "" }));
       setNumberInputs((current) => ({ ...current, [updated.id]: updated.recognizedIdentity?.value || "" }));
     }
+    setStudentQueries((current) => {
+      const next = { ...current };
+      delete next[updated.id];
+      return next;
+    });
     const next = records.map((item) => item.id === updated.id ? updated : item);
     setRecords(next);
     onRecordsChange?.(next);
@@ -155,11 +179,14 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
       {!loading && !error && visibleRecords.length === 0 && <p className="py-4 text-sm text-ink-500">{exceptionsOnly ? "没有异常扫描记录" : sheetId ? "这份试卷暂无答题卡扫描记录" : "暂无扫描记录"}</p>}
       {groupedRecords.map((group) => <div key={group.kind} className="mb-4 space-y-3">
         <h3 className="text-sm font-semibold text-ink-800">{group.meta.library} · {group.meta.category}（{group.records.length} 张）</h3>
-        <div className="max-h-[32rem] space-y-3 overflow-y-auto">{group.records.map((record) => (
-        <div key={record.id} className="flex flex-wrap items-center gap-4 rounded-lg border border-ink-100 p-3">
+        <div className="max-h-[42rem] space-y-3 overflow-y-auto">{group.records.map((record) => {
+        const structure = structures[record.id];
+        const selectedStudentId = selections[record.id] ?? record.studentId ?? "";
+        const studentQuery = studentQueries[record.id] ?? (selectedStudentId ? students.find((student) => student.id === selectedStudentId)?.name || "" : "");
+        return <div key={record.id} className="grid grid-cols-1 gap-4 rounded-lg border border-ink-100 p-3 lg:grid-cols-[6rem_minmax(15rem,1fr)_minmax(15rem,auto)]">
           <a href={`/api/files/${encodeURIComponent(record.fileId)}`} target="_blank" rel="noreferrer" className="shrink-0"><img src={`/api/files/${encodeURIComponent(record.fileId)}`} alt="扫描卷原图" loading="lazy" className="h-28 w-24 object-contain bg-mist" /></a>
           <div className="min-w-0 flex-1 space-y-1 text-xs text-ink-600">
-            <p className="font-medium text-ink-900">{record.sheetType === "paper" ? "试卷" : "讲义"} · {record.sheetId}</p>
+            <p className="text-sm font-semibold text-ink-900" data-testid={`sheet-title-${record.id}`}>{record.sheetType === "paper" ? "试卷：" : "讲义："}{structure?.title || scannerRecordTitle(record)}</p>
             <p>归类：{SCAN_KIND_META[scanKindOf(record.scanKind)].library} · {SCAN_KIND_META[scanKindOf(record.scanKind)].category}</p>
             <p>{record.qrCurrent ?? record.verified ? (record.manualVerifiedAt ? "已人工确认答题卡版本" : "二维码已核对") : record.qrPayload ? "二维码版本已变化（异常）" : "二维码缺失，待核对"}</p>
             <p>{new Date(record.createdAt).toLocaleString("zh-CN")}</p>
@@ -167,7 +194,8 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
             <p>{record.reviewedAt ? `扫描已复查 · ${new Date(record.reviewedAt).toLocaleString("zh-CN")}` : "已扫描未复查"}</p>
             {record.recognizedIdentity && <p data-testid={`recognized-identity-${record.id}`}>识别{record.recognizedIdentity.mode === "studentNo" ? "学号" : "研题号"}：{record.recognizedIdentity.value} · 请在原图核对位置</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <ScannerIdentityCrops fileId={record.fileId} nameRegion={structure?.nameRegion} numberRegion={structure?.identity.region} />
+          <div className="flex flex-wrap items-center gap-2 lg:col-span-full">
             <input className="w-36 rounded-lg border border-ink-200 px-2 py-2 text-sm"
               aria-label={`学号或研题号 ${record.id}`} placeholder="输入学号或研题号" value={numberInputs[record.id] || ""}
               onChange={(event) => setNumberInputs((current) => ({ ...current, [record.id]: event.target.value }))} />
@@ -179,24 +207,35 @@ export function ScannerReviewPanel({ schoolId, students, sheetId, kinds, onRecor
               {assistedId === record.id ? "收起识别" : "图像识别学号/研题号"}
             </Button>
             {record.recognizedRegions?.length ? <Button size="sm" variant="outline" onClick={() => { setRegionsId((id) => id === record.id ? null : record.id); void loadStructure(record).catch((cause) => setError(cause instanceof Error ? cause.message : "答题区域加载失败")); }}>{regionsId === record.id ? "收起答题区域" : "查看答题区域"}</Button> : null}
-            <select aria-label={`匹配学生 ${record.id}`} className="rounded-lg border border-ink-200 px-2 py-2 text-sm" value={selections[record.id] ?? record.studentId ?? ""} onChange={(event) => { setSelections((current) => ({ ...current, [record.id]: event.target.value })); setMatchedIdentities((current) => { const next = { ...current }; delete next[record.id]; return next; }); }}>
-              <option value="">保留为异常卷</option>{students.map((student) => <option key={student.id} value={student.id}>{student.name}（{student.yantiNumber || student.studentNo || "无学号"}）</option>)}
-            </select>
+            <div className="w-full max-w-md sm:w-80">
+              <label className="sr-only" htmlFor={`student-combobox-${record.id}`}>匹配学生 {record.id}</label>
+              <input id={`student-combobox-${record.id}`} aria-label={`匹配学生 ${record.id}`} list={`student-options-${record.id}`}
+                className="w-full rounded-lg border border-ink-200 px-2 py-2 text-sm" placeholder="保留为异常卷：输入或选择学生姓名"
+                autoComplete="off" value={studentQuery} onChange={(event) => {
+                  const value = event.target.value;
+                  const matches = students.filter((student) => student.name.trim() === value.trim());
+                  setStudentQueries((current) => ({ ...current, [record.id]: value }));
+                  setSelections((current) => ({ ...current, [record.id]: matches.length === 1 ? matches[0].id : "" }));
+                  setMatchedIdentities((current) => { const next = { ...current }; delete next[record.id]; return next; });
+                }} />
+              <datalist id={`student-options-${record.id}`}>{students.map((student) => <option key={student.id} value={student.name}>{student.yantiNumber || student.studentNo || "无学号"}</option>)}</datalist>
+              {studentQuery && !selectedStudentId && <p role="status" className="mt-1 text-xs text-amber-700">未唯一匹配到学生，保存后仍为异常卷；请核对原卷后选择正确学生。</p>}
+            </div>
             <Button size="sm" onClick={() => void assign(record)} disabled={savingId !== null} loading={savingId === record.id}>保存匹配</Button>
             {(record.manualVerifiedAt || !(record.qrCurrent ?? record.verified)) && <Button size="sm" variant="outline" disabled={savingId !== null} onClick={() => void verify(record)}>{record.manualVerifiedAt ? "撤销人工核对" : "人工核对答题卡"}</Button>}
             <Button size="sm" variant="outline" disabled={savingId !== null || !(selections[record.id] ?? record.studentId)} onClick={() => void review(record)}>{record.reviewedAt ? "撤销复查" : "确认复查"}</Button>
             {record.sheetType === "paper" && <Button size="sm" variant="outline" onClick={() => setGradingId((id) => id === record.id ? null : record.id)}>{gradingId === record.id ? "收起评分草稿" : `评分复核草稿${record.gradingEntries?.length ? `（${record.gradingEntries.length}题）` : ""}`}</Button>}
           </div>
-          {assistedId === record.id && <ScannerYantiImageAssistant fileId={record.fileId} schoolCode={yantiSchoolCode}
+          {assistedId === record.id && <div className="lg:col-span-full"><ScannerYantiImageAssistant fileId={record.fileId} schoolCode={yantiSchoolCode}
             structure={structures[record.id]}
             onAdopt={(number) => {
               setNumberInputs((current) => ({ ...current, [record.id]: number }));
               setAssistedId(null);
-            }} />}
-          {gradingId === record.id && <ScannerGradeDraftEditor record={record} onUpdated={apply} />}
-          {regionsId === record.id && structures[record.id] && <ScannerAnswerRegions fileId={record.fileId} structure={structures[record.id]!} />}
-        </div>
-        ))}</div>
+            }} /></div>}
+          {gradingId === record.id && <div className="lg:col-span-full"><ScannerGradeDraftEditor record={record} onUpdated={apply} /></div>}
+          {regionsId === record.id && structures[record.id] && <div className="lg:col-span-full"><ScannerAnswerRegions fileId={record.fileId} structure={structures[record.id]!} /></div>}
+        </div>;
+        })}</div>
       </div>)}
     </section>
   );

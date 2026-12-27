@@ -65,6 +65,7 @@ describe("scanned page persistence and permissions", () => {
     const verified = await upload(qr);
     expect(verified.statusCode).toBe(200);
     expect(verified.json().verified).toBe(true);
+    expect(verified.json().sheetTitle).toBe("测试答题卡");
     expect(verified.json().contentHash).toMatch(/^[a-f0-9]{64}$/);
     const exceptional = await upload();
     expect(exceptional.statusCode).toBe(200);

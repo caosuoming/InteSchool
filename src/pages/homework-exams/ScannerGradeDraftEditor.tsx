@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
 import type { ScannerGradingInput, ScannerGradingQuestion } from "@/lib/scanner-grading";
 import { ScannerChoiceImageAssistant } from "./ScannerChoiceImageAssistant";
+import { ScannerChoiceSnapshotDrafts } from "./ScannerChoiceSnapshotDrafts";
 
 interface Props {
   record: ScannerPageRecord;
@@ -58,7 +59,10 @@ export function ScannerGradeDraftEditor({ record, onUpdated }: Props) {
   return (
     <section className="w-full space-y-3 rounded-lg border border-ink-200 bg-mist p-3" aria-label="扫描评分复核草稿">
       <h4 className="text-sm font-semibold">逐题评分复核草稿</h4>
-      <p className="text-xs text-ink-600">逐题查看原扫描图，选择题可框选填涂区域生成待核对候选；红笔批注仍需人工转录。图像候选需教师确认，人工核定分数也不会写入正式成绩。</p>
+      <p className="text-xs text-ink-600">逐题查看原扫描图，有快照坐标的选择题自动产生待核对候选；无坐标时仍可框选。红笔批注仍需人工转录，图像候选需教师确认，人工核定分数也不会写入正式成绩。</p>
+      {record.recognizedRegions?.some((region) => region.type === "choice") && <ScannerChoiceSnapshotDrafts
+        fileId={record.fileId} questions={questions} regions={record.recognizedRegions}
+        onAdopt={(questionId, candidate) => setField(questionId, { observedMark: candidate, confirmedScore: null })} />}
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       {loading ? <p className="text-xs">加载题目…</p> : questions.length === 0 ? <p className="text-xs">当前试卷暂无可评分题目</p> : (
         <div className="max-h-80 space-y-2 overflow-y-auto">
