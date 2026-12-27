@@ -19,6 +19,10 @@ class TestPointerEvent extends MouseEvent {
 
 beforeAll(() => {
   vi.stubGlobal("PointerEvent", TestPointerEvent);
+  // jsdom 不实现 Pointer Capture；允许按真实指针完整结束一次擦写。
+  Element.prototype.setPointerCapture = () => undefined;
+  Element.prototype.releasePointerCapture = () => undefined;
+  Element.prototype.hasPointerCapture = () => false;
 });
 
 afterAll(() => {
@@ -172,14 +176,14 @@ describe("作业试卷批注工具栏", () => {
 
   it("offers each tool exactly once", () => {
     const toolbar = openViewer();
-    for (const name of ["浏览试卷", "批注试卷", "橡皮擦", "笔画粗细", "批注笔颜色", "撤销批注", "清空试卷批注", "关闭试卷批注"]) {
+    for (const name of ["浏览试卷", "批注试卷", "橡皮擦", "调整批注笔颜色和粗细", "调整橡皮大小", "撤销批注", "清空试卷批注", "关闭试卷批注", "全屏"]) {
       expect(within(toolbar).getAllByLabelText(name)).toHaveLength(1);
     }
     // 旧版重复的“画笔 / 橡皮 / 颜色”控件不再出现。
     expect(within(toolbar).queryByLabelText("画笔")).not.toBeInTheDocument();
     expect(within(toolbar).queryByLabelText("批注画笔")).not.toBeInTheDocument();
     expect(within(toolbar).queryByLabelText("清空试卷批注")).toBeInTheDocument();
-    expect(toolbar.querySelectorAll("input[type='color']")).toHaveLength(1);
+    expect(toolbar.querySelectorAll("input[type='color']")).toHaveLength(0);
   });
 
   it("switches between browse, annotate and eraser without duplicating pens", () => {
@@ -219,6 +223,42 @@ describe("作业试卷批注工具栏", () => {
 });
 
 describe("HomeworkInkLayer eraser", () => {
+  it("allows later pen strokes to remain visible after erasing, across repeated operations", () => {
+    function Harness() {
+      const [strokes, setStrokes] = useState<Stroke[]>([]);
+      const [eraser, setEraser] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setEraser((value) => !value)}>toggle-eraser</button>
+          <HomeworkInkLayer drawing color="#ef4444" width={eraser ? 28 : 3} kind={eraser ? "eraser" : "pen"}
+            strokes={strokes} setStrokes={setStrokes} label="测试批注画布" />
+        </>
+      );
+    }
+    render(<Harness />);
+    const canvas = screen.getByLabelText("测试批注画布");
+    const stroke = (pointerId: number) => {
+      fireEvent.pointerDown(canvas, { button: 0, pointerId, clientX: 30, clientY: 40 });
+      fireEvent.pointerUp(canvas, { button: 0, pointerId });
+    };
+    stroke(1);
+    fireEvent.click(screen.getByRole("button", { name: "toggle-eraser" }));
+    stroke(2);
+    expect(canvas.querySelector("[data-pen-segment='0']")?.getAttribute("mask")).toMatch(/^url\(#homework-ink-mask-.+-0\)$/);
+    fireEvent.click(screen.getByRole("button", { name: "toggle-eraser" }));
+    stroke(3);
+    expect(canvas.querySelector("[data-pen-segment='2']")).not.toHaveAttribute("mask");
+    expect(canvas.querySelector("[data-pen-segment='2'] [data-stroke-index='2']")).toHaveAttribute("fill", "#ef4444");
+    expect(canvas.querySelector("[data-eraser='true']")).toHaveAttribute("r", "14");
+    fireEvent.click(screen.getByRole("button", { name: "toggle-eraser" }));
+    stroke(4);
+    fireEvent.click(screen.getByRole("button", { name: "toggle-eraser" }));
+    stroke(5);
+    expect(canvas.querySelector("[data-pen-segment='2']")?.getAttribute("mask")).toMatch(/^url\(#.+\)$/);
+    expect(canvas.querySelector("[data-pen-segment='4']")).not.toHaveAttribute("mask");
+    expect(canvas.querySelector("[data-pen-segment='4'] [data-stroke-index='4']")).toHaveAttribute("fill", "#ef4444");
+  });
+
   it("draws removable eraser strokes without removing the path from the history", () => {
     function Harness() {
       const [strokes, setStrokes] = useState<Stroke[]>([]);

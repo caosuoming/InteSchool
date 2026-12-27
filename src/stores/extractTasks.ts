@@ -33,6 +33,9 @@ export interface ExtractTask extends ExtractTaskInput {
   progressMessage: string;
   blocks: DocumentBlock[];
   error?: string;
+  extractionWarnings?: string[];
+  mathTypeDetectedCount?: number;
+  mathTypeFailedCount?: number;
   createdAt: number;
   presented: boolean;
 }
@@ -90,6 +93,9 @@ export const useExtractTasksStore = create<ExtractTaskState>((set, get) => {
         progressMessage: "正在获取文档信息...",
         blocks: [],
         error: undefined,
+        extractionWarnings: undefined,
+        mathTypeDetectedCount: undefined,
+        mathTypeFailedCount: undefined,
         presented: false,
       });
 
@@ -136,6 +142,9 @@ export const useExtractTasksStore = create<ExtractTaskState>((set, get) => {
                 progressMessage: "拆解完成，等待审阅",
                 blocks,
                 error: undefined,
+                extractionWarnings: extracted.warnings,
+                mathTypeDetectedCount: extracted.mathTypeDetectedCount,
+                mathTypeFailedCount: extracted.mathTypeFailedCount,
                 presented: shouldPresent,
               }
             : item),

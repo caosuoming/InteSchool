@@ -82,6 +82,7 @@ async function convertMetafileImage(
   image: HTMLImageElement,
   format: OfficeMetafileFormat,
   signal: AbortSignal,
+  objectUrls: Set<string>,
 ): Promise<void> {
   const displaySize = readDisplaySize(image);
   applyDisplaySize(image, displaySize);
@@ -96,6 +97,21 @@ async function convertMetafileImage(
       signal,
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const serverState = response.headers.get("x-office-metafile");
+    if (response.headers.get("content-type")?.startsWith("image/png") && serverState) {
+      if (signal.aborted || !image.isConnected) return;
+      const objectUrl = URL.createObjectURL(await response.blob());
+      objectUrls.add(objectUrl);
+      image.src = objectUrl;
+      image.alt = serverState === "placeholder"
+        ? "该公式为 MathType 格式且无法转换，请在 Word 中转换为 Office 数学公式后重新上传"
+        : image.alt;
+      image.hidden = false;
+      image.removeAttribute("aria-busy");
+      image.removeAttribute("data-office-metafile");
+      image.removeAttribute("data-office-metafile-state");
+      return;
+    }
 
     const [{ convertEmfToDataUrl, convertWmfToDataUrl }, data] =
       await Promise.all([import("emf-converter"), response.arrayBuffer()]);
@@ -123,15 +139,23 @@ async function convertMetafileImage(
   }
 }
 
-function convertMetafilesIn(root: ParentNode, signal: AbortSignal): void {
+function convertMetafilesIn(
+  root: ParentNode,
+  signal: AbortSignal,
+  objectUrls: Set<string>,
+): void {
   const images = root.querySelectorAll<HTMLImageElement>(
     "img[data-office-metafile]",
   );
   for (const image of images) {
     if (image.dataset.officeMetafileState) continue;
+    if (image.src.startsWith("blob:")) {
+      image.removeAttribute("data-office-metafile");
+      continue;
+    }
     const format = image.dataset.officeMetafile;
     if (format === "wmf" || format === "emf") {
-      void convertMetafileImage(image, format, signal);
+      void convertMetafileImage(image, format, signal, objectUrls);
     }
   }
 }
@@ -144,15 +168,17 @@ export function useOfficeMetafileImages(
     if (!root) return;
 
     const controller = new AbortController();
-    convertMetafilesIn(root, controller.signal);
+    const objectUrls = new Set<string>();
+    convertMetafilesIn(root, controller.signal, objectUrls);
     const observer = new MutationObserver(() =>
-      convertMetafilesIn(root, controller.signal),
+      convertMetafilesIn(root, controller.signal, objectUrls),
     );
     observer.observe(root, { childList: true, subtree: true });
 
     return () => {
       observer.disconnect();
       controller.abort();
+      for (const url of objectUrls) URL.revokeObjectURL(url);
     };
   }, [rootRef]);
 }

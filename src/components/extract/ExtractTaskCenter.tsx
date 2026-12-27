@@ -192,6 +192,9 @@ export function ExtractTaskCenter() {
           questionSourceType={activeTask.questionSourceType}
           questionCategory={activeTask.questionCategory}
           initialBlocks={activeTask.blocks}
+          extractionWarnings={activeTask.extractionWarnings}
+          mathTypeDetectedCount={activeTask.mathTypeDetectedCount}
+          mathTypeFailedCount={activeTask.mathTypeFailedCount}
           onConfirmed={handleConfirmed}
           />
         </Suspense>

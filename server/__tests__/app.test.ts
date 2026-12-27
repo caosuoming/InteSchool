@@ -2840,6 +2840,32 @@ describe("production backend", () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  it("serves MathType WMF/EMF fallbacks as explicit PNG images", async () => {
+    const session = await login(built.app);
+    for (const extension of ["wmf", "emf"]) {
+      const fileId = randomUUID();
+      const storageName = `${fileId}.docx`;
+      const documentData = await docxWithImage(Buffer.from("unreadable MathType preview"));
+      const zip = await JSZip.loadAsync(documentData);
+      zip.file("word/_rels/document.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/formula.${extension}"/></Relationships>`);
+      zip.remove("word/media/diagram.png");
+      zip.file(`word/media/formula.${extension}`, Buffer.from("invalid preview"));
+      const data = await zip.generateAsync({ type: "nodebuffer" });
+      await writeFile(join(built.config.uploadsDir, storageName), data);
+      await built.store.saveFile({
+        id: fileId, ownerId: "tch-1", schoolId: "sch-1", originalName: `formula-${extension}.docx`,
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size: data.length, storageName, createdAt: new Date().toISOString(),
+      });
+      const image = await built.app.inject({ method: "GET", url: `/api/files/${fileId}/assets/rId5`, headers: { cookie: session.cookie } });
+      expect(image.statusCode).toBe(200);
+      expect(image.headers["content-type"]).toContain("image/png");
+      expect(image.headers["x-office-metafile"]).toBe("placeholder");
+      expect(image.headers["content-disposition"]).toContain(".png");
+      expect(image.rawPayload.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+  });
+
   it("serves embedded PPTX images through authenticated asset URLs", async () => {
     const session = await login(built.app);
     const fileId = randomUUID();

@@ -17,6 +17,7 @@ import { extractDocument } from "../lib/document-extractor.js";
 import { extractDocxImage } from "../lib/docx-structured-text.js";
 import { extractPptxImage } from "../lib/pptx-assets.js";
 import { convertMathTypeDocxToOmml, probeMathTypeRuntime } from "../lib/mathtype-docx.js";
+import { renderOfficeMetafilePreview } from "../lib/office-metafile-preview.js";
 import { createAsyncLimiter } from "../lib/async-limiter.js";
 import { withReadOnlyState, withSerializedState } from "../rpc.js";
 import { buildDynamicWebpageCoverDocument } from "../../src/lib/webpage-cover.js";
@@ -458,12 +459,18 @@ export async function registerFileRoutes(
       : await extractDocxImage(data, relationshipId);
     if (!image) return reply.code(404).send({ error: "图片不存在" });
 
-    reply.type(image.contentType);
-    reply.header("Content-Length", image.data.length);
-    reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(image.fileName)}`);
-    reply.header("Cache-Control", "private, max-age=31536000, immutable");
+    const metafileFormat = /^image\/(wmf|emf)$/.exec(image.contentType)?.[1] as "wmf" | "emf" | undefined;
+    const preview = metafileFormat
+      ? await renderOfficeMetafilePreview(image.data, metafileFormat, image.fileName)
+      : { data: image.data, converted: false, fileName: image.fileName };
+    reply.type(metafileFormat ? "image/png" : image.contentType);
+    reply.header("Content-Length", preview.data.length);
+    reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(preview.fileName)}`);
+    // 历史图元 URL 也通过新转码器获得可见图片，不再长期缓存破图响应。
+    reply.header("Cache-Control", metafileFormat ? "private, max-age=86400" : "private, max-age=31536000, immutable");
+    if (metafileFormat) reply.header("X-Office-Metafile", preview.converted ? "converted" : "placeholder");
     reply.header("X-Content-Type-Options", "nosniff");
-    return reply.send(image.data);
+    return reply.send(preview.data);
   });
 
   // This is a separate sandboxed document rather than srcdoc, which inherits

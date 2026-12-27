@@ -26,6 +26,8 @@ export interface ExtractedDocument {
   html: string;
   format: "docx" | "pdf" | "text";
   warnings: string[];
+  mathTypeDetectedCount?: number;
+  mathTypeFailedCount?: number;
 }
 
 export interface ExtractDocumentOptions {
@@ -218,6 +220,10 @@ export async function extractDocument(
             ...mathType.warnings,
           ]),
         ],
+        ...(mathType.detectedCount > 0 ? {
+          mathTypeDetectedCount: mathType.detectedCount,
+          mathTypeFailedCount: mathType.failedCount,
+        } : {}),
       };
     }
     const [raw, rendered, structuredText] = await Promise.all([
@@ -251,6 +257,10 @@ export async function extractDocument(
           }),
       format: "docx",
       warnings: [...new Set([...mammothWarnings, ...mathType.warnings])],
+      ...(mathType.detectedCount > 0 ? {
+        mathTypeDetectedCount: mathType.detectedCount,
+        mathTypeFailedCount: mathType.failedCount,
+      } : {}),
     };
   }
 

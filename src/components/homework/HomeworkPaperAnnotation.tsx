@@ -11,6 +11,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "./HomeworkAnnotationToolbar";
+import { HomeworkFullscreenButton } from "./HomeworkFullscreenButton";
+import { useFullscreen } from "@/hooks/useFullscreen";
 import { clampPanPoint } from "@/lib/pan-offset";
 import { cn } from "@/lib/utils";
 
@@ -24,12 +26,47 @@ const PAPER_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
   annotate: "批注试卷",
   eraser: "橡皮擦",
   penWidth: "笔画粗细",
+  eraserWidth: "橡皮大小",
   color: "批注笔颜色",
+  penSettings: "调整批注笔颜色和粗细",
+  eraserSettings: "调整橡皮大小",
   undo: "撤销批注",
   clear: "清空试卷批注",
   close: "关闭试卷批注",
   drag: "按住拖动工具栏",
 };
+
+function homeworkStrokeSegments(strokes: readonly Stroke[]): Array<{
+  from: number;
+  to: number;
+  pens: Array<{ stroke: Stroke; index: number }>;
+  erasers: Array<{ stroke: Stroke; index: number }>;
+}> {
+  const result: Array<{
+    from: number;
+    to: number;
+    pens: Array<{ stroke: Stroke; index: number }>;
+    erasers: Array<{ stroke: Stroke; index: number }>;
+  }> = [];
+  let from = 0;
+  for (let index = 0; index <= strokes.length; index += 1) {
+    if (index !== strokes.length && strokes[index].kind !== "eraser") continue;
+    if (index > from) {
+      const pens = strokes.slice(from, index).flatMap((stroke, offset) =>
+        stroke.kind === "eraser" ? [] : [{ stroke, index: from + offset }]);
+      if (pens.length) result.push({
+        from,
+        to: index,
+        pens,
+        // 只应用本段之后的橡皮：之前的擦除不能掩盖后来新写的笔迹。
+        erasers: strokes.slice(index).flatMap((stroke, laterIndex) =>
+          stroke.kind === "eraser" ? [{ stroke, index: index + laterIndex }] : []),
+      });
+    }
+    from = index + 1;
+  }
+  return result;
+}
 
 function pathFromPoints(points: Point[]): string {
   if (points.length === 0) return "";
@@ -57,21 +94,26 @@ interface PanDrag {
 }
 
 /** A temporary classroom ink layer. The embedded paper can be dragged around in browse mode. */
-export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
+export function HomeworkPaperAnnotation({ title, url, children, onClose, toolbarExtras, zoom = 100, onZoomChange }: {
   title: string;
   url: string;
   children?: ReactNode;
   onClose: () => void;
+  toolbarExtras?: ReactNode;
+  zoom?: number;
+  onZoomChange?: (zoom: number) => void;
 }) {
   const [drawing, setDrawing] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [color, setColor] = useState("#ef4444");
   const [penWidth, setPenWidth] = useState(3);
   const [eraser, setEraser] = useState(false);
+  const [eraserWidth, setEraserWidth] = useState(ERASER_WIDTH);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const drag = useRef<PanDrag | null>(null);
+  const fullscreen = useFullscreen();
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -99,14 +141,14 @@ export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
       className="fixed inset-0 z-[110] flex flex-col bg-neutral-950 p-2 text-white sm:p-4">
       <div className="relative min-h-0 flex-1">
         <div ref={viewportRef} data-testid="homework-paper-viewport"
-          className="h-full w-full overflow-hidden rounded-lg bg-white">
+          className={cn("h-full w-full rounded-lg bg-white", onZoomChange ? "overflow-auto" : "overflow-hidden")}>
           <div ref={contentRef} data-testid="homework-paper-content"
             className={cn(
               "relative w-full min-h-full touch-none",
-              children ? "" : "h-full",
+              children ? "h-max" : "h-full",
               drawing ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
             )}
-            style={{ translate: `${offset.x}px ${offset.y}px` }}
+            style={{ translate: `${offset.x}px ${offset.y}px`, ...(onZoomChange ? { zoom: zoom / 100 } : {}) }}
             onPointerDown={(event) => {
               if (drawing || drag.current || (event.button !== undefined && event.button !== 0)) return;
               drag.current = {
@@ -135,7 +177,7 @@ export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
               <iframe src={url} title={`试卷：${title}`}
                 className="pointer-events-none absolute inset-0 h-full w-full border-0" />
             )}
-            <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? ERASER_WIDTH : penWidth}
+            <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? eraserWidth : penWidth}
               kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="试卷批注画布" />
           </div>
         </div>
@@ -151,17 +193,23 @@ export function HomeworkPaperAnnotation({ title, url, children, onClose }: {
           eraser={eraser}
           color={color}
           penWidth={penWidth}
+          eraserWidth={eraserWidth}
           canUndo={strokes.length > 0}
           onBrowse={() => setDrawing(false)}
           onAnnotate={() => { setEraser(false); setDrawing(true); }}
           onEraser={() => { setEraser(true); setDrawing(true); }}
           onColorChange={setColor}
           onPenWidthChange={setPenWidth}
+          onEraserWidthChange={setEraserWidth}
           onUndo={() => setStrokes((current) => current.slice(0, -1))}
           onClear={() => setStrokes([])}
           onClose={onClose}
           className="absolute right-2 top-2 sm:right-4 sm:top-4"
-        />
+        >
+          {toolbarExtras}
+          <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
+          <HomeworkFullscreenButton fullscreen={fullscreen} />
+        </HomeworkAnnotationToolbar>
       </div>
       <p className="mt-2 text-center text-[11px] text-neutral-400">
         浏览模式下按住试卷可上下左右拖动，直到快移出屏幕；切换批注模式即可书写。批注仅在本次预览中保留。
@@ -212,39 +260,48 @@ export function HomeworkInkLayer({ drawing, color, width = 3, kind = "pen", stro
             }
           }} onPointerCancel={() => { activePointer.current = null; }} onLostPointerCapture={() => { activePointer.current = null; }}>
           <defs>
-            <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000">
-              <rect x="0" y="0" width="1000" height="1000" fill="white" />
-              {strokes.filter((stroke) => stroke.kind === "eraser").map((stroke, index) => (
-                stroke.points.length === 1 ? (
-                  <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y} r={stroke.width || width}
-                    fill="black" />
-                ) : (
-                  <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke="black"
-                    strokeWidth={stroke.width || width} strokeLinecap="round" strokeLinejoin="round" />
-                )
-              ))}
-            </mask>
+            {homeworkStrokeSegments(strokes).map((segment) => {
+              if (!segment.erasers.length) return null;
+              const id = `${maskId}-${segment.from}`;
+              return (
+                <mask key={id} id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000">
+                  <rect x="0" y="0" width="1000" height="1000" fill="white" />
+                  {segment.erasers.map(({ stroke, index }) => stroke.points.length === 1 ? (
+                    <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y}
+                      r={(stroke.width || ERASER_WIDTH) / 2} fill="black" />
+                  ) : (
+                    <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke="black"
+                      strokeWidth={stroke.width || ERASER_WIDTH} strokeLinecap="round" strokeLinejoin="round" />
+                  ))}
+                </mask>
+              );
+            })}
           </defs>
-          <g mask={`url(#${maskId})`}>
-          {strokes.map((stroke, index) => {
-            const strokeKind = stroke.kind || "pen";
-            const strokeWidth = stroke.width || width * 2;
-            if (strokeKind === "eraser") {
-              if (stroke.points.length === 1) {
-                return <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y} r={strokeWidth}
-                  fill="none" stroke="none" data-eraser="true" />;
-              }
-              return <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke="none"
-                data-eraser="true" strokeWidth={strokeWidth} />;
-            }
-            if (stroke.points.length === 1) {
-              return <circle key={index} cx={stroke.points[0].x} cy={stroke.points[0].y} r={strokeWidth / 2}
-                fill={stroke.color} />;
-            }
-            return <path key={index} d={pathFromPoints(stroke.points)} fill="none" stroke={stroke.color}
-              strokeWidth={strokeWidth} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />;
+          {homeworkStrokeSegments(strokes).map((segment) => {
+            const id = `${maskId}-${segment.from}`;
+            return (
+              <g key={id} mask={segment.erasers.length ? `url(#${id})` : null} data-pen-segment={segment.from}>
+                {segment.pens.map(({ stroke, index }) => {
+                  const strokeWidth = stroke.width || 3;
+                  if (stroke.points.length === 1) {
+                    return <circle key={index} data-stroke-index={index} cx={stroke.points[0].x} cy={stroke.points[0].y}
+                      r={strokeWidth / 2} fill={stroke.color} />;
+                  }
+                  return <path key={index} data-stroke-index={index} d={pathFromPoints(stroke.points)}
+                    fill="none" stroke={stroke.color} strokeWidth={strokeWidth} vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round" strokeLinejoin="round" />;
+                })}
+              </g>
+            );
           })}
-          </g>
+          {/* 不可见的橡皮路径仅用于操作历史与测试，实际擦除由各时间段遮罩执行。 */}
+          {strokes.flatMap((stroke, index) => stroke.kind === "eraser" ? [stroke.points.length === 1 ? (
+            <circle key={`eraser-${index}`} data-eraser="true" cx={stroke.points[0].x} cy={stroke.points[0].y}
+              r={(stroke.width || ERASER_WIDTH) / 2} fill="none" stroke="none" />
+          ) : (
+            <path key={`eraser-${index}`} data-eraser="true" d={pathFromPoints(stroke.points)}
+              fill="none" stroke="none" strokeWidth={stroke.width || ERASER_WIDTH} />
+          )] : [])}
         </svg>
   );
 }
