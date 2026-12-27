@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getQuestionIndexBuildCountForTest, getLectureAnnotationSummary, getPaperAnnotationSummary } from "./document-annotation-summary.js";
 import type { ExamPaper, Lecture, LectureSection, Question } from "../../src/types/index.js";
 import type { AppState } from "../types.js";
 import { db, runWithState } from "../runtime-db.js";
@@ -47,9 +48,12 @@ describe("document list annotation summary", () => {
     };
     await runWithState(state, async () => {
       const [result] = await examPaperService.listPapers();
+      expect(result.annotationSummary).toBeUndefined();
+      result.annotationSummary = await examPaperService.getAnnotationSummary(result.id, { id: "t" } as never);
       expect(result.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 3, missingKnowledgePointCount: 3, missingThoughtMethodCount: 3 });
       db.update("questions", (all: Question[]) => all.map((q) => ({ ...q, chapterIds: ["ch"], knowledgePointIds: ["kp"], thoughtMethodIds: ["method"] })));
       const [updated] = await examPaperService.listPapers();
+      updated.annotationSummary = await examPaperService.getAnnotationSummary(updated.id, { id: "t" } as never);
       expect(updated.annotationSummary).toEqual({ totalQuestions: 4, missingChapterCount: 2, missingKnowledgePointCount: 2, missingThoughtMethodCount: 2 });
     });
   });
@@ -70,6 +74,8 @@ describe("document list annotation summary", () => {
       lectures: [nested, blocks],
     }, async () => {
       const results = await lectureService.listLectures();
+      expect(results.every((item) => item.annotationSummary === undefined)).toBe(true);
+      for (const item of results) item.annotationSummary = await lectureService.getAnnotationSummary(item.id, { id: "t" } as never);
       expect(results.find((item) => item.id === "nested")?.annotationSummary).toEqual({
         totalQuestions: 3, missingChapterCount: 2, missingKnowledgePointCount: 2, missingThoughtMethodCount: 2,
       });
@@ -91,13 +97,28 @@ describe("document list annotation summary", () => {
       examPapers: [newPaper, originalPaper, oldPaper], lectures: [extractedLecture, originalLecture],
     }, async () => {
       const papers = await examPaperService.listPapers();
-      expect(papers.find((item) => item.id === originalPaper.id)?.annotationSummary).toEqual({
+      expect(papers.every((item) => item.annotationSummary === undefined)).toBe(true);
+      expect(getPaperAnnotationSummary(originalPaper)).toEqual({
         totalQuestions: 1, missingChapterCount: 0, missingKnowledgePointCount: 1, missingThoughtMethodCount: 0,
       });
       const lectures = await lectureService.listLectures();
-      expect(lectures.find((item) => item.id === originalLecture.id)?.annotationSummary).toEqual({
+      expect(getLectureAnnotationSummary(originalLecture)).toEqual({
         totalQuestions: 1, missingChapterCount: 1, missingKnowledgePointCount: 0, missingThoughtMethodCount: 1,
       });
+    });
+  });
+});
+
+
+describe("question index snapshots", () => {
+  it("reuses one index for a frozen question snapshot", () => {
+    const questions = Object.freeze([question("q1", [], [], [])]);
+    const state = { teachers: [], currentTeacherId: null, questions, lectures: [lecture("lecture", [])] };
+    runWithState(state, () => {
+      const before = getQuestionIndexBuildCountForTest();
+      getLectureAnnotationSummary(lecture("lecture", []));
+      getLectureAnnotationSummary(lecture("lecture", []));
+      expect(getQuestionIndexBuildCountForTest() - before).toBe(1);
     });
   });
 });

@@ -2,6 +2,7 @@ import { rpcCall } from "./api";
 
 import type {
   DocumentRecord, DashboardDocumentSummary, RecognitionResult, WebAnnotationStats, Question,
+  ResourceFilter, ResourcePage, ResourceSortKey,
 } from "@/types";
 import { importStoredFile, uploadFile } from "./api";
 
@@ -30,6 +31,10 @@ export const aiService = {
 
   async listDocuments(teacherId: string): Promise<DocumentRecord[]> {
     return rpcCall("ai", "listDocuments", [teacherId]) as any;
+  },
+
+  async listDocumentPage(page = 1, pageSize = 20, filter: ResourceFilter = {}, sortKey: ResourceSortKey = "created"): Promise<ResourcePage<DocumentRecord>> {
+    return rpcCall("ai", "listDocumentPage", [null, page, pageSize, filter, sortKey]);
   },
 
   async recognize(docId: string): Promise<RecognitionResult[]> {

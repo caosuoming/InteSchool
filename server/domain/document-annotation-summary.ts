@@ -35,8 +35,58 @@ function countMissing(
   return { totalQuestions: questionIds.length, missingChapterCount, missingKnowledgePointCount, missingThoughtMethodCount };
 }
 
+const questionIndexes = new WeakMap<readonly Question[], Map<string, Question>>();
+let questionIndexBuildCount = 0;
+
+export function getQuestionIndexBuildCountForTest(): number {
+  return questionIndexBuildCount;
+}
+
 function questionIndex(): Map<string, Question> {
-  return new Map(((db.read("questions") || []) as Question[]).map((question) => [question.id, question]));
+  const questions = (db.read("questions") || []) as Question[];
+  if (!Object.isFrozen(questions)) {
+    questionIndexBuildCount++;
+    return new Map(questions.map((question) => [question.id, question]));
+  }
+  let index = questionIndexes.get(questions);
+  if (!index) {
+    questionIndexBuildCount++;
+    index = new Map(questions.map((question) => [question.id, question]));
+    questionIndexes.set(questions, index);
+  }
+  return index;
+}
+
+function paperExtracts(): Map<string, ExamPaper> {
+  const extracts = new Map<string, ExamPaper>();
+  for (const paper of activeRecords<ExamPaper>("examPapers")) {
+    if (paper.isExtractCopy && paper.sourceResourceId) {
+      const previous = extracts.get(paper.sourceResourceId);
+      if (!previous || previous.updatedAt < paper.updatedAt) extracts.set(paper.sourceResourceId, paper);
+    }
+  }
+  return extracts;
+}
+
+function lectureExtracts(): Map<string, Lecture> {
+  const extracts = new Map<string, Lecture>();
+  for (const lecture of activeRecords<Lecture>("lectures")) {
+    if (lecture.isExtractCopy && lecture.sourceResourceId) {
+      const previous = extracts.get(lecture.sourceResourceId);
+      if (!previous || previous.updatedAt < lecture.updatedAt) extracts.set(lecture.sourceResourceId, lecture);
+    }
+  }
+  return extracts;
+}
+
+export function getPaperAnnotationSummary(paper: ExamPaper): QuestionAnnotationSummary {
+  const content = !paper.isExtractCopy ? paperExtracts().get(paper.id) || paper : paper;
+  return countMissing(paperQuestionIds(content), questionIndex());
+}
+
+export function getLectureAnnotationSummary(lecture: Lecture): QuestionAnnotationSummary {
+  const content = !lecture.isExtractCopy ? lectureExtracts().get(lecture.id) || lecture : lecture;
+  return countMissing(getLectureQuestionIds(content), questionIndex());
 }
 
 export function withPaperAnnotationSummary(papers: ExamPaper[]): ExamPaper[] {

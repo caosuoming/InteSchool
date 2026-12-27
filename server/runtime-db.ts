@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Question, QuestionDirectoryFacet, QuestionFilter, QuestionPageCriteria } from "../src/types/index.js";
+import type { Question, QuestionDirectoryFacet, QuestionFilter, QuestionPageCriteria, ResourceFilter, ResourceSortKey } from "../src/types/index.js";
+import type { ResourceCollection, ResourcePageResult } from "./resource-page.js";
+import type { TeacherRecord } from "./types.js";
 import type { AppState } from "./types.js";
 
 export type QuestionSortKey = "usage" | "weakness" | "recommendation" | "newest" | "recentUse";
@@ -26,6 +28,16 @@ interface DatabaseQueryBackend {
     teacherId: string,
     directory?: QuestionPageCriteria["directory"],
   ): Promise<QuestionPage>;
+  searchResourcePage?(
+    collection: ResourceCollection,
+    filter: ResourceFilter,
+    page: number,
+    pageSize: number,
+    sortKey: ResourceSortKey,
+    teacher: TeacherRecord,
+  ): Promise<ResourcePageResult>;
+  getDashboardQuestionCounts?(teacher: TeacherRecord, weekStartIso: string): Promise<{ total: number; weekly: number }>;
+  getDashboardLectureSummary?(teacher: TeacherRecord, weekStartIso: string): Promise<import("../src/types/index.js").DashboardLectureSummary>;
   getSchoolQuestionStats?(
     schoolId: string,
     questionIds: string[],
@@ -103,6 +115,25 @@ export const db = {
     return backend?.searchQuestionPage
       ? backend.searchQuestionPage(filter, page, pageSize, sortKey, teacherId, directory)
       : null;
+  },
+  async searchResourcePage(
+    collection: ResourceCollection,
+    filter: ResourceFilter,
+    page: number,
+    pageSize: number,
+    sortKey: ResourceSortKey,
+    teacher: TeacherRecord,
+  ): Promise<ResourcePageResult | null> {
+    const backend = currentContext().backend;
+    return backend?.searchResourcePage
+      ? backend.searchResourcePage(collection, filter, page, pageSize, sortKey, teacher)
+      : null;
+  },
+  async getDashboardQuestionCounts(teacher: TeacherRecord, weekStartIso: string): Promise<{ total: number; weekly: number } | null> {
+    return currentContext().backend?.getDashboardQuestionCounts?.(teacher, weekStartIso) || null;
+  },
+  async getDashboardLectureSummary(teacher: TeacherRecord, weekStartIso: string): Promise<import("../src/types/index.js").DashboardLectureSummary | null> {
+    return currentContext().backend?.getDashboardLectureSummary?.(teacher, weekStartIso) || null;
   },
   async getSchoolQuestionStats(
     schoolId: string,

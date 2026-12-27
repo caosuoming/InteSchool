@@ -62,7 +62,11 @@ describe("resource cache", () => {
       expect(writeResourceCache(resourceCacheKey("lecture", scope, i), "x".repeat(400_000))).toBe(true);
     }
     expect(readResourceCache(tree)).toBe("t".repeat(500_000));
-    expect(writeResourceCache(resourceCacheKey("lecture", scope, "huge"), "x".repeat(1_100_000))).toBe(false);
+    expect(writeResourceCache(resourceCacheKey("lecture", scope, "huge"), "x".repeat(3_100_000))).toBe(false);
+    const fallback = resourceCacheKey("lecture", scope, { page: 2, huge: true });
+    expect(writeResourceCache(fallback, { items: Array.from({ length: 300 }, (_, id) => ({ id, content: "x".repeat(10000) })), total: 300 })).toBe(true);
+    expect(readResourceCache<{ items: unknown[]; total: number }>(fallback)?.items).toHaveLength(20);
+    expect(readResourceCache<{ total: number }>(fallback)?.total).toBe(300);
   });
 
   it("invalidates only the specified resource and supports clearing on logout", () => {

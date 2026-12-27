@@ -3,11 +3,14 @@ import type {
   MaterialType,
   QuestionVideoReference,
   ResourceFilter,
+  ResourcePage,
   ResourceSemester,
+  ResourceSortKey,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { assertResourceCapacity } from "./quota.js";
+import { searchResourcePageInMemory } from "../resource-page.js";
 import type { TeacherRecord } from "../types.js";
 import {
   activeRecords,
@@ -126,6 +129,15 @@ export const materialService = {
     return activeRecords<Material>("materials")
       .filter((m) => matchFilter(m, filter))
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  },
+
+  async listMaterialPage(
+    filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<Material>> {
+    const indexed = await db.searchResourcePage("materials", filter, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "materials", filter, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<Material>;
   },
 
   async getMaterial(id: string): Promise<Material | null> {

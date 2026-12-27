@@ -1,8 +1,5 @@
 import { basketService } from "./basket";
-import { coursewareService } from "./courseware";
-import { examPaperService } from "./examPaper";
-import { lectureService } from "./lecture";
-import { materialService } from "./material";
+import { resourceExportService } from "./resourceExport";
 import { questionService } from "./question";
 
 import type {
@@ -368,14 +365,12 @@ async function loadBackupResources(context: LocalBackupContext): Promise<BackupR
     teacherId: context.teacherId,
     schoolId: context.schoolId || undefined,
   };
-  const [questions, examPapers, lectures, coursewares, materials, baskets] = await Promise.all([
+  const [questions, completeResources, baskets] = await Promise.all([
     questionService.listQuestions(filter),
-    examPaperService.listPapers(filter),
-    lectureService.listLectures(filter),
-    coursewareService.listCoursewares(filter),
-    materialService.listMaterials(filter),
+    resourceExportService.getCompleteResources(context.schoolId || ""),
     basketService.listBaskets(context.teacherId),
   ]);
+  const { examPapers, lectures, coursewares, materials } = completeResources;
 
   return [
     ...(questions || []).map((resource): BackupResource => ({

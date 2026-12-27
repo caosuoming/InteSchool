@@ -14,6 +14,7 @@ import { lectureService } from "@/services/lecture";
 import { materialService } from "@/services/material";
 import { questionService } from "@/services/question";
 import { reflectionService } from "@/services/reflection";
+import { mockResourcePage } from "@/test/resource-page-mock";
 import type {
   AnswerRecord,
   Basket,
@@ -64,19 +65,19 @@ vi.mock("@/services/question", () => ({
 }));
 vi.mock("@/services/examPaper", () => ({
   examPaperService: {
-    listPapers: vi.fn().mockResolvedValue([]),
+    listPaperPage: vi.fn(), listAnswerSheetPapers: vi.fn(), getAnnotationSummary: vi.fn(), listPapers: vi.fn().mockResolvedValue([]),
     createPaper: vi.fn(),
   },
 }));
 vi.mock("@/services/courseware", () => ({
-  coursewareService: { listCoursewares: vi.fn().mockResolvedValue([]) },
+  coursewareService: { listCoursewarePage: vi.fn(), listCoursewares: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock("@/services/material", () => ({
-  materialService: { listMaterials: vi.fn(), updateMaterial: vi.fn() },
+  materialService: { listMaterialPage: vi.fn(), listMaterials: vi.fn(), updateMaterial: vi.fn() },
 }));
 vi.mock("@/services/lecture", () => ({
   lectureService: {
-    listLectures: vi.fn().mockResolvedValue([]),
+    listLecturePage: vi.fn(), listAnswerSheetPage: vi.fn(), listAnswerSheetLectures: vi.fn(), getAnnotationSummary: vi.fn(), listLectures: vi.fn().mockResolvedValue([]),
     createLecture: vi.fn(),
   },
 }));
@@ -259,6 +260,15 @@ const answerRecord: AnswerRecord = {
 describe("MyResourcesPage resource basket", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listAnswerSheetPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage([...await examPaperService.listPapers(filter), ...await lectureService.listLectures(filter)].filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listLecturePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await lectureService.listLectures(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(lectureService.listAnswerSheetLectures).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await lectureService.listLectures(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(coursewareService.listCoursewarePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await coursewareService.listCoursewares(filter), filter, page, size, sort));
+    vi.mocked(materialService.listMaterialPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await materialService.listMaterials(filter), filter, page, size, sort));
+    vi.mocked(examPaperService.getAnnotationSummary).mockResolvedValue(undefined);
+    vi.mocked(lectureService.getAnnotationSummary).mockResolvedValue(undefined);
     useAuthStore.setState({
       teacher: {
         id: "teacher-1",

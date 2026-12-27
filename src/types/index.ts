@@ -1825,8 +1825,11 @@ export interface QuestionAnnotationSummary {
 }
 
 export interface ExamPaper {
-  /** 仅资源列表接口提供的题目属性缺失统计。 */
+  /** 批量标注专用接口提供的题目属性缺失统计。 */
   annotationSummary?: QuestionAnnotationSummary;
+  /** 摘要列表中的数量；完整正文只在详情接口返回。 */
+  questionCount?: number;
+  sectionCount?: number;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -1937,6 +1940,8 @@ export type CoursewareType = "ppt" | "ggb" | "pdf" | "video" | "image" | "other"
 
 /** 课件 */
 export interface Courseware {
+  /** 列表卡片使用的受限长度摘要，不替代详情正文。 */
+  contentPreview?: string;
   /** 用户上传的资源卡片封面。 */
   coverUrl?: string;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
@@ -1990,6 +1995,8 @@ export type MaterialType = "text" | "image" | "audio" | "video" | "webpage" | "p
 
 /** 素材 */
 export interface Material {
+  /** 列表卡片使用的受限长度摘要，不替代详情正文。 */
+  contentPreview?: string;
   /** 用户上传的资源卡片封面。 */
   coverUrl?: string;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
@@ -2049,6 +2056,27 @@ export interface ResourceFilter {
   typeId?: string;
   /** 按ID列表筛选 */
   ids?: string[];
+  /** 资源库服务端分页使用的附加条件。 */
+  type?: string;
+  onlyUncategorized?: boolean;
+  onlyUnused?: boolean;
+  documentCategory?: "uploaded" | "extracted" | "authored";
+  publishedAnswerSheetOnly?: boolean;
+  /** 仅服务端内部：统一题卡查询时限定文档集合。 */
+  documentCollection?: "examPapers" | "lectures";
+}
+
+export type ResourceSortKey = "updated" | "created" | "title";
+
+export interface ResourcePage<T> {
+  items: T[];
+  total: number;
+  /** 当前页原稿关联的拆解副本，不额外计入分页总数。 */
+  relatedItems?: T[];
+  /** 当前筛选下各章节的资源数，用于目录徽标。 */
+  directoryCounts?: Record<string, string[]>;
+  /** \u5f53\u524d\u7b5b\u9009\u4e0b\u7684\u5b8c\u6574 ID \u96c6\u5408\uff08\u4ec5\u76ee\u5f55\u7edf\u8ba1\u65f6\u8fd4\u56de\uff09\u3002 */
+  filteredIds?: string[];
 }
 
 // ============ 资源分享 ============
@@ -2532,8 +2560,10 @@ export interface LectureColumnTemplate {
 export type LectureStatus = "draft" | "published";
 
 export interface Lecture {
-  /** 仅资源列表接口提供的题目属性缺失统计。 */
+  /** 批量标注专用接口提供的题目属性缺失统计。 */
   annotationSummary?: QuestionAnnotationSummary;
+  /** 摘要列表中的顶层章节数；完整章节只在详情接口返回。 */
+  sectionCount?: number;
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -2702,6 +2732,21 @@ export interface DashboardDocumentSummary {
   recognized: Array<Pick<DocumentRecord, "id" | "fileName">>;
 }
 
+export interface DashboardSummary {
+  questions: { total: number; weekly: number };
+  lectures: DashboardLectureSummary;
+  baskets: Basket[];
+  documents: DashboardDocumentSummary;
+  schoolClassCount: number;
+  personalClassCount: number;
+  corrections: PlatformResourceCorrection[];
+}
+
+export interface DashboardPendingTodos {
+  coursewares: Array<Pick<LessonCourseware, "id" | "title" | "updatedAt" | "status">>;
+  unscannedPapers: Array<Pick<ExamPaper, "id" | "title" | "updatedAt"> & { hasAnswerSheet: boolean }>;
+}
+
 export interface DocumentRecord {
   id: string;
   teacherId: string;
@@ -2712,6 +2757,7 @@ export interface DocumentRecord {
   fileType: DocumentFileType;
   fileSize: number;
   sections: DocumentSection[];
+  sectionCount?: number;
   status: DocumentStatus;
   createdAt: string;
 }

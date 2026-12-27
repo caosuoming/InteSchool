@@ -2,6 +2,8 @@ import { rpcCall } from "./api";
 
 import type {
   Material,
+  ResourcePage,
+  ResourceSortKey,
   MaterialType,
   QuestionVideoReference,
   ResourceFilter,
@@ -28,6 +30,10 @@ export interface MaterialInput {
 export const materialService = {
   async listMaterials(filter: ResourceFilter = {}): Promise<Material[]> {
     return rpcCall("material", "listMaterials", [filter]) as any;
+  },
+
+  async listMaterialPage(filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<Material>> {
+    return rpcCall("material", "listMaterialPage", [filter, page, pageSize, sortKey, null]);
   },
 
   async getMaterial(id: string): Promise<Material | null> {

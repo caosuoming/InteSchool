@@ -18,6 +18,7 @@ import { questionService } from "@/services/question";
 import { reflectionService } from "@/services/reflection";
 import { resourceFolderService } from "@/services/resourceFolder";
 import { uploadFile } from "@/services/api";
+import { mockResourcePage } from "@/test/resource-page-mock";
 import type { Material, Teacher, TreeNode } from "@/types";
 
 vi.mock("@/hooks/useSchoolResourceOptions", () => ({
@@ -48,13 +49,13 @@ vi.mock("@/services/question", () => ({
 }));
 vi.mock("@/services/examPaper", () => ({
   examPaperService: {
-    listPapers: vi.fn(), getPaper: vi.fn(), updatePaper: vi.fn(), deletePaper: vi.fn(),
+    listPaperPage: vi.fn(), listAnswerSheetPapers: vi.fn(), listPapers: vi.fn(), getAnnotationSummary: vi.fn(), getPaper: vi.fn(), updatePaper: vi.fn(), deletePaper: vi.fn(),
     listPaperRecycleBin: vi.fn(), restorePaper: vi.fn(), purgePaper: vi.fn(),
   },
 }));
 vi.mock("@/services/lecture", () => ({
   lectureService: {
-    listLectures: vi.fn(), getLecture: vi.fn(), updateLecture: vi.fn(), deleteLecture: vi.fn(),
+    listLecturePage: vi.fn(), listAnswerSheetPage: vi.fn(), listAnswerSheetLectures: vi.fn(), listLectures: vi.fn(), getAnnotationSummary: vi.fn(), getLecture: vi.fn(), updateLecture: vi.fn(), deleteLecture: vi.fn(),
     listLectureRecycleBin: vi.fn(), restoreLecture: vi.fn(), purgeLecture: vi.fn(),
   },
 }));
@@ -63,13 +64,13 @@ vi.mock("@/services/lessonCourseware", () => ({
 }));
 vi.mock("@/services/courseware", () => ({
   coursewareService: {
-    listCoursewares: vi.fn(), getCourseware: vi.fn(), updateCourseware: vi.fn(), deleteCourseware: vi.fn(),
+    listCoursewarePage: vi.fn(), listCoursewares: vi.fn(), getCourseware: vi.fn(), updateCourseware: vi.fn(), deleteCourseware: vi.fn(),
     listCoursewareRecycleBin: vi.fn(), restoreCourseware: vi.fn(), purgeCourseware: vi.fn(),
   },
 }));
 vi.mock("@/services/material", () => ({
   materialService: {
-    listMaterials: vi.fn(), getMaterial: vi.fn(), updateMaterial: vi.fn(), deleteMaterial: vi.fn(),
+    listMaterialPage: vi.fn(), listMaterials: vi.fn(), getMaterial: vi.fn(), updateMaterial: vi.fn(), deleteMaterial: vi.fn(),
     listMaterialRecycleBin: vi.fn(), restoreMaterial: vi.fn(), purgeMaterial: vi.fn(),
   },
 }));
@@ -177,6 +178,15 @@ function renderPage(initialTab: "material" | "courseware" = "material") {
 describe("我的资源按当前学科展示", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listAnswerSheetPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage([...await examPaperService.listPapers(filter), ...await lectureService.listLectures(filter)].filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listLecturePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await lectureService.listLectures(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(lectureService.listAnswerSheetLectures).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await lectureService.listLectures(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(coursewareService.listCoursewarePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await coursewareService.listCoursewares(filter), filter, page, size, sort));
+    vi.mocked(materialService.listMaterialPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await materialService.listMaterials(filter), filter, page, size, sort));
+    vi.mocked(examPaperService.getAnnotationSummary).mockResolvedValue(undefined);
+    vi.mocked(lectureService.getAnnotationSummary).mockResolvedValue(undefined);
     localStorage.clear();
     vi.mocked(questionService.listQuestions).mockResolvedValue([]);
     vi.mocked(examPaperService.listPapers).mockResolvedValue([]);
@@ -217,7 +227,7 @@ describe("我的资源按当前学科展示", () => {
 
     expect(await screen.findByText("数学素材")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("语文素材")).not.toBeInTheDocument());
-    expect(materialService.listMaterials).toHaveBeenCalledTimes(2);
+    expect(materialService.listMaterialPage).toHaveBeenCalledTimes(2);
   });
 
   it("切换学科后重新加载列表，避免沿用上一个学科的缓存", async () => {
@@ -225,10 +235,10 @@ describe("我的资源按当前学科展示", () => {
     useAuthStore.setState({ teacher: teacher("语文"), loading: false, error: null });
     renderPage();
     await screen.findByText("语文素材");
-    expect(materialService.listMaterials).toHaveBeenCalledTimes(1);
+    expect(materialService.listMaterialPage).toHaveBeenCalledTimes(1);
 
     useAuthStore.setState({ teacher: teacher("数学") });
-    await waitFor(() => expect(materialService.listMaterials).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(materialService.listMaterialPage).toHaveBeenCalledTimes(2));
   });
 
   it("专辑在切换学科后同样重新加载", async () => {

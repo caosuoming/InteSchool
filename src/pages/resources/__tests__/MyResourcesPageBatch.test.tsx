@@ -18,6 +18,7 @@ import { prepService } from "@/services/prep";
 import { resourceFolderService } from "@/services/resourceFolder";
 import { shareService } from "@/services/share";
 import { toast } from "@/stores/ui";
+import { mockResourcePage } from "@/test/resource-page-mock";
 import type { Courseware, ExamPaper, Lecture, LessonCourseware, Material, Question, Teacher, TreeNode } from "@/types";
 
 const batchQuestion = vi.hoisted(() => ({
@@ -140,7 +141,7 @@ vi.mock("@/services/prep", () => ({
 }));
 vi.mock("@/services/examPaper", () => ({
   examPaperService: {
-    listPapers: vi.fn(),
+    listPaperPage: vi.fn(), listAnswerSheetPapers: vi.fn(), listPapers: vi.fn(), getAnnotationSummary: vi.fn(),
     getPaper: vi.fn(),
     updatePaper: vi.fn(),
     deletePaper: vi.fn(),
@@ -148,7 +149,7 @@ vi.mock("@/services/examPaper", () => ({
 }));
 vi.mock("@/services/lecture", () => ({
   lectureService: {
-    listLectures: vi.fn(),
+    listLecturePage: vi.fn(), listAnswerSheetPage: vi.fn(), listAnswerSheetLectures: vi.fn(), listLectures: vi.fn(), getAnnotationSummary: vi.fn(),
     getLecture: vi.fn(),
     updateLecture: vi.fn(),
     deleteLecture: vi.fn(),
@@ -159,7 +160,7 @@ vi.mock("@/services/lessonCourseware", () => ({
 }));
 vi.mock("@/services/courseware", () => ({
   coursewareService: {
-    listCoursewares: vi.fn(),
+    listCoursewarePage: vi.fn(), listCoursewares: vi.fn(),
     getCourseware: vi.fn(),
     updateCourseware: vi.fn(),
     deleteCourseware: vi.fn(),
@@ -167,7 +168,7 @@ vi.mock("@/services/courseware", () => ({
 }));
 vi.mock("@/services/material", () => ({
   materialService: {
-    listMaterials: vi.fn(),
+    listMaterialPage: vi.fn(), listMaterials: vi.fn(),
     getMaterial: vi.fn(),
     updateMaterial: vi.fn(),
     deleteMaterial: vi.fn(),
@@ -388,6 +389,15 @@ const resourcePickerClass = {
 describe("MyResourcesPage batch actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listAnswerSheetPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage([...await examPaperService.listPapers(filter), ...await lectureService.listLectures(filter)].filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listLecturePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await lectureService.listLectures(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(lectureService.listAnswerSheetLectures).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await lectureService.listLectures(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(coursewareService.listCoursewarePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await coursewareService.listCoursewares(filter), filter, page, size, sort));
+    vi.mocked(materialService.listMaterialPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await materialService.listMaterials(filter), filter, page, size, sort));
+    vi.mocked(examPaperService.getAnnotationSummary).mockResolvedValue(undefined);
+    vi.mocked(lectureService.getAnnotationSummary).mockResolvedValue(undefined);
     useAuthStore.setState({
       teacher: {
         id: "teacher-1",
@@ -500,7 +510,7 @@ describe("MyResourcesPage batch actions", () => {
     vi.useFakeTimers();
     try {
       renderPage("material");
-      expect(materialService.listMaterials).toHaveBeenCalledTimes(1);
+      expect(materialService.listMaterialPage).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -639,7 +649,7 @@ describe("MyResourcesPage batch actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "视频" }));
     expect(screen.queryByText("函数素材")).not.toBeInTheDocument();
-    expect(screen.getByText("函数讲解视频")).toBeInTheDocument();
+    expect(await screen.findByText("函数讲解视频")).toBeInTheDocument();
   });
 
   it("filters coursewares by the existing courseware types and places the type filter before grade", async () => {
@@ -661,7 +671,7 @@ describe("MyResourcesPage batch actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "PDF" }));
     expect(screen.queryByText("函数 PPT")).not.toBeInTheDocument();
-    expect(screen.getByText("函数 PDF")).toBeInTheDocument();
+    expect(await screen.findByText("函数 PDF")).toBeInTheDocument();
   });
 
   it("does not preload the outer resource libraries when the embedded question bank is active", async () => {
@@ -674,7 +684,7 @@ describe("MyResourcesPage batch actions", () => {
     expect(lectureService.listLectures).not.toHaveBeenCalled();
     expect(examPaperService.listPapers).not.toHaveBeenCalled();
     expect(coursewareService.listCoursewares).not.toHaveBeenCalled();
-    expect(materialService.listMaterials).not.toHaveBeenCalled();
+    expect(materialService.listMaterialPage).not.toHaveBeenCalled();
     expect(lessonCoursewareService.listCoursewares).not.toHaveBeenCalled();
     expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
@@ -777,9 +787,9 @@ describe("MyResourcesPage batch actions", () => {
     expect(material.schoolId).toBe("school-1");
     expect(await screen.findByText(material.title)).toBeInTheDocument();
 
-    expect(materialService.listMaterials).toHaveBeenCalled();
-    expect(vi.mocked(materialService.listMaterials).mock.calls[0]?.[0]).toMatchObject({ teacherId: "teacher-1" });
-    expect(vi.mocked(materialService.listMaterials).mock.calls[0]?.[0]).not.toHaveProperty("schoolId");
+    expect(materialService.listMaterialPage).toHaveBeenCalled();
+    expect(vi.mocked(materialService.listMaterialPage).mock.calls[0]?.[0]).toMatchObject({ teacherId: "teacher-1" });
+    expect(vi.mocked(materialService.listMaterialPage).mock.calls[0]?.[0]).not.toHaveProperty("schoolId");
     expect(lectureService.listLectures).not.toHaveBeenCalled();
     expect(examPaperService.listPapers).not.toHaveBeenCalled();
     expect(coursewareService.listCoursewares).not.toHaveBeenCalled();
@@ -913,7 +923,7 @@ describe("MyResourcesPage batch actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "仅看未做" }));
 
-    expect(screen.getByText(pendingPaper.title)).toBeInTheDocument();
+    expect(await screen.findByText(pendingPaper.title)).toBeInTheDocument();
     expect(screen.queryByText(usedPaper.title)).not.toBeInTheDocument();
     expect(screen.queryByText(unassignedPaper.title)).not.toBeInTheDocument();
   });
@@ -954,7 +964,7 @@ describe("MyResourcesPage batch actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "仅看未做" }));
 
-    expect(screen.getByText(pendingLecture.title)).toBeInTheDocument();
+    expect(await screen.findByText(pendingLecture.title)).toBeInTheDocument();
     expect(screen.queryByText(usedLecture.title)).not.toBeInTheDocument();
     expect(screen.queryByText(unassignedLecture.title)).not.toBeInTheDocument();
   });

@@ -151,6 +151,13 @@ export const serviceParameters = {
       "teacher"
     ]
   },
+  "dashboard": {
+    "getSummary": ["teacher", "weekStartIso"],
+    "getPendingTodos": ["teacher", "schoolId"]
+  },
+  "resourceExport": {
+    "getCompleteResources": ["teacher", "schoolId"]
+  },
   "dashboardTodo": {
     "createManualTodo": ["teacherId", "input"],
     "listTodoRecords": ["teacherId"],
@@ -333,6 +340,7 @@ export const serviceParameters = {
     ]
   },
   "ai": {
+    "listDocumentPage": ["teacher", "page", "pageSize", "filter", "sortKey"],
     "getDashboardDocumentSummary": ["teacherId", "weekStartIso"],
     "generateTeachingResources": [
       "kind",
@@ -884,6 +892,7 @@ export const serviceParameters = {
     "listCoursewares": [
       "filter"
     ],
+    "listCoursewarePage": ["filter", "page", "pageSize", "sortKey", "teacher"],
     "getCourseware": [
       "id"
     ],
@@ -916,6 +925,9 @@ export const serviceParameters = {
     ]
   },
   "examPaper": {
+    "listPaperPage": ["filter", "page", "pageSize", "sortKey", "teacher"],
+    "listAnswerSheetPapers": ["filter", "page", "pageSize", "sortKey", "teacher"],
+    "getAnnotationSummary": ["id", "teacher"],
     "importUsageData": ["paperId", "items", "metadataUpdates", "teacher"],
     "listPapers": [
       "filter"
@@ -1133,6 +1145,10 @@ export const serviceParameters = {
     ]
   },
   "lecture": {
+    "listLecturePage": ["filter", "page", "pageSize", "sortKey", "teacher"],
+    "listAnswerSheetLectures": ["filter", "page", "pageSize", "sortKey", "teacher"],
+    "listAnswerSheetPage": ["filter", "page", "pageSize", "sortKey", "teacher"],
+    "getAnnotationSummary": ["id", "teacher"],
     "getDashboardLectureSummary": ["teacher", "weekStartIso"],
     "listLectures": [
       "filter"
@@ -1243,6 +1259,7 @@ export const serviceParameters = {
     "listCoursewares": [
       "filter"
     ],
+    "listCoursewarePage": ["filter", "page", "pageSize", "sortKey", "teacher"],
     "getCourseware": [
       "id"
     ],
@@ -1292,6 +1309,7 @@ export const serviceParameters = {
     ]
   },
   "material": {
+    "listMaterialPage": ["filter", "page", "pageSize", "sortKey", "teacher"],
     "listMaterials": [
       "filter"
     ],

@@ -20,6 +20,7 @@ import { basketService } from "@/services/basket";
 import { donationService } from "@/services/donation";
 import { quotaService } from "@/services/quota";
 import { shareService } from "@/services/share";
+import { mockResourcePage } from "@/test/resource-page-mock";
 import type { Teacher, TreeNode } from "@/types";
 
 vi.mock("@/hooks/useSchoolResourceOptions", () => ({
@@ -46,14 +47,14 @@ vi.mock("@/services/question", () => ({
   questionService: { listQuestions: vi.fn(), updateQuestion: vi.fn() },
 }));
 vi.mock("@/services/examPaper", () => ({
-  examPaperService: { listPapers: vi.fn(), createPaper: vi.fn() },
+  examPaperService: { listPaperPage: vi.fn(), listAnswerSheetPapers: vi.fn(), listPapers: vi.fn(), getAnnotationSummary: vi.fn(), createPaper: vi.fn() },
 }));
 vi.mock("@/services/courseware", () => ({
-  coursewareService: { listCoursewares: vi.fn(), createCourseware: vi.fn() },
+  coursewareService: { listCoursewarePage: vi.fn(), listCoursewares: vi.fn(), createCourseware: vi.fn() },
 }));
 vi.mock("@/services/material", () => ({
   materialService: {
-    listMaterials: vi.fn(),
+    listMaterialPage: vi.fn(), listMaterials: vi.fn(),
     createMaterial: vi.fn(),
     updateMaterial: vi.fn(),
     deleteMaterial: vi.fn(),
@@ -61,10 +62,10 @@ vi.mock("@/services/material", () => ({
   },
 }));
 vi.mock("@/services/lecture", () => ({
-  lectureService: { listLectures: vi.fn(), createLecture: vi.fn() },
+  lectureService: { listLecturePage: vi.fn(), listAnswerSheetPage: vi.fn(), listAnswerSheetLectures: vi.fn(), listLectures: vi.fn(), getAnnotationSummary: vi.fn(), createLecture: vi.fn() },
 }));
 vi.mock("@/services/lessonCourseware", () => ({
-  lessonCoursewareService: { listCoursewares: vi.fn(), getLessonSchedule: vi.fn() },
+  lessonCoursewareService: { listCoursewarePage: vi.fn(), listCoursewares: vi.fn(), getLessonSchedule: vi.fn() },
 }));
 vi.mock("@/services/share", () => ({
   shareService: { getDonationPrivileges: vi.fn() },
@@ -156,6 +157,15 @@ function renderMaterialLibrary() {
 describe("MyResourcesPage material toolbar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listAnswerSheetPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage([...await examPaperService.listPapers(filter), ...await lectureService.listLectures(filter)].filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(lectureService.listLecturePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await lectureService.listLectures(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
+    vi.mocked(lectureService.listAnswerSheetLectures).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await lectureService.listLectures(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
+    vi.mocked(coursewareService.listCoursewarePage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await coursewareService.listCoursewares(filter), filter, page, size, sort));
+    vi.mocked(materialService.listMaterialPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await materialService.listMaterials(filter), filter, page, size, sort));
+    vi.mocked(examPaperService.getAnnotationSummary).mockResolvedValue(undefined);
+    vi.mocked(lectureService.getAnnotationSummary).mockResolvedValue(undefined);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(),
       moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), stroke: vi.fn(), fill: vi.fn(),
@@ -197,7 +207,7 @@ describe("MyResourcesPage material toolbar", () => {
   it("removes GeoGebra entry buttons and keeps upload for non-math teachers", async () => {
     useAuthStore.setState({ teacher: teacherWithSubject("物理"), loading: false });
     renderMaterialLibrary();
-    await waitFor(() => expect(materialService.listMaterials).toHaveBeenCalled());
+    await waitFor(() => expect(materialService.listMaterialPage).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /制作几何画板/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /制作 GGB/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /数学实验/ })).not.toBeInTheDocument();
@@ -240,7 +250,7 @@ describe("MyResourcesPage material toolbar", () => {
   it("hides the math lab entry when no affiliation matches", async () => {
     useAuthStore.setState({ teacher: teacherWithSubject("数学", { includeAffiliation: false }), loading: false });
     renderMaterialLibrary();
-    await waitFor(() => expect(materialService.listMaterials).toHaveBeenCalled());
+    await waitFor(() => expect(materialService.listMaterialPage).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /数学实验/ })).not.toBeInTheDocument();
   });
 

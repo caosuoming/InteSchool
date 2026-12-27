@@ -1,6 +1,6 @@
 import { rpcCall } from "./api";
 
-import type { Courseware, CoursewareType, ResourceFilter, ResourceSemester } from "@/types";
+import type { Courseware, CoursewareType, ResourceFilter, ResourcePage, ResourceSemester, ResourceSortKey } from "@/types";
 
 export interface CoursewareInput {
   title: string;
@@ -23,6 +23,10 @@ export interface CoursewareInput {
 export const coursewareService = {
   async listCoursewares(filter: ResourceFilter = {}): Promise<Courseware[]> {
     return rpcCall("courseware", "listCoursewares", [filter]) as any;
+  },
+
+  async listCoursewarePage(filter: ResourceFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated"): Promise<ResourcePage<Courseware>> {
+    return rpcCall("courseware", "listCoursewarePage", [filter, page, pageSize, sortKey, null]);
   },
 
   async getCourseware(id: string): Promise<Courseware | null> {

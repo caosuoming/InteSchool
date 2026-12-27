@@ -2,6 +2,9 @@ import { z } from "zod";
 import type {
   DocumentRecord,
   DashboardDocumentSummary,
+  ResourceFilter,
+  ResourcePage,
+  ResourceSortKey,
   RecognitionResult,
   WebAnnotationStats,
   QuestionType,
@@ -11,6 +14,8 @@ import { db } from "../runtime-db.js";
 import { genId } from "../domain-shared.js";
 import { generateStructuredContent } from "../lib/ai-provider.js";
 import { questionService } from "./question.js";
+import { searchResourcePageInMemory } from "../resource-page.js";
+import type { TeacherRecord } from "../types.js";
 
 function detectQuestionType(content: string): QuestionType {
   if (/（\s*多选\s*）|多项选择|多选/.test(content)) return "multiple";
@@ -189,6 +194,15 @@ export const aiService = {
     return db.read("documents")
       .filter((document) => document.teacherId === teacherId)
       .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+  },
+
+  async listDocumentPage(
+    teacher: TeacherRecord, page = 1, pageSize = 20, filter: ResourceFilter = {}, sortKey: ResourceSortKey = "created",
+  ): Promise<ResourcePage<DocumentRecord>> {
+    const indexed = await db.searchResourcePage("documents", filter, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "documents", filter, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<DocumentRecord>;
   },
 
   async recognize(docId: string): Promise<RecognitionResult[]> {

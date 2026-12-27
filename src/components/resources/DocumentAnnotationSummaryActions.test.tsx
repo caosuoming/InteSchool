@@ -8,8 +8,8 @@ import { knowledgeService } from "@/services/knowledge";
 import type { ExamPaper, Lecture, Question, TreeNode } from "@/types";
 
 vi.mock("@/services/question", () => ({ questionService: { getQuestion: vi.fn(), updateQuestion: vi.fn() } }));
-vi.mock("@/services/lecture", () => ({ lectureService: { getLecture: vi.fn() } }));
-vi.mock("@/services/examPaper", () => ({ examPaperService: { getPaper: vi.fn() } }));
+vi.mock("@/services/lecture", () => ({ lectureService: { getLecture: vi.fn(), getAnnotationSummary: vi.fn() } }));
+vi.mock("@/services/examPaper", () => ({ examPaperService: { getPaper: vi.fn(), getAnnotationSummary: vi.fn() } }));
 vi.mock("@/services/knowledge", () => ({ knowledgeService: { getChapterTree: vi.fn(), getKnowledgeTree: vi.fn(), getMethodTree: vi.fn() } }));
 vi.mock("@/stores/ui", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
@@ -32,6 +32,8 @@ beforeEach(() => {
   vi.mocked(questionService.updateQuestion).mockImplementation(async (_, patch) => ({ ...missing, ...patch }));
   vi.mocked(examPaperService.getPaper).mockResolvedValue(paper);
   vi.mocked(lectureService.getLecture).mockResolvedValue(lecture);
+  vi.mocked(lectureService.getAnnotationSummary).mockResolvedValue(summary);
+  vi.mocked(examPaperService.getAnnotationSummary).mockResolvedValue(summary);
   for (const [load, type] of [[knowledgeService.getChapterTree, "chapter"], [knowledgeService.getKnowledgeTree, "knowledge"], [knowledgeService.getMethodTree, "method"]] as const) {
     vi.mocked(load).mockResolvedValue({ id: "root", name: "目录", type, count: 0, children: [{ id: "new", name: "新属性", type, count: 0, children: [] }] } as TreeNode);
   }
@@ -46,7 +48,7 @@ describe("document list annotation actions", () => {
     const onUpdated = vi.fn();
     render(<DocumentAnnotationSummaryActions resource={paper} kind="examPaper" schoolId="school" onUpdated={onUpdated} />);
     expect(examPaperService.getPaper).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(await screen.findByRole("button", { name: label }));
     expect(await screen.findByRole("checkbox", { name: "第 2 题" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "第 1 题" })).not.toBeInTheDocument();
     const node = await screen.findByText("新属性");
@@ -59,7 +61,7 @@ describe("document list annotation actions", () => {
 
   it("uses nested lecture questions and preserves custom labels", async () => {
     render(<DocumentAnnotationSummaryActions resource={lecture} kind="lecture" schoolId="school" onUpdated={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "无章节课 1 题" }));
+    fireEvent.click(await screen.findByRole("button", { name: "无章节课 1 题" }));
     expect(await screen.findByRole("checkbox", { name: "例2" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "第 1 题" })).not.toBeInTheDocument();
   });

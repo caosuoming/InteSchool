@@ -1,5 +1,6 @@
 import type {
   AnswerSheetSnapshot,
+  ExamPaper,
   ExtractedDocumentBlock,
   Lecture,
   LectureColumnTemplate,
@@ -7,7 +8,9 @@ import type {
   LectureFilter,
   DashboardLectureSummary,
   LectureSection,
+  ResourcePage,
   ResourceSemester,
+  ResourceSortKey,
 } from "../../src/types/index.js";
 import { db } from "../runtime-db.js";
 import type { TeacherRecord } from "../types.js";
@@ -31,7 +34,8 @@ import {
 } from "./answer-sheet-snapshot.js";
 import { moveLectureToExamPaper } from "./document-library-move.js";
 import { lectureKnowledgePointIds } from "./document-knowledge.js";
-import { withLectureAnnotationSummary } from "./document-annotation-summary.js";
+import { getLectureAnnotationSummary } from "./document-annotation-summary.js";
+import { searchResourcePageInMemory } from "../resource-page.js";
 import {
   activeRecords,
   assertResourceOwner,
@@ -162,6 +166,8 @@ export interface LectureColumnTemplateInput {
 export const lectureService = {
   async getDashboardLectureSummary(teacher: TeacherRecord, weekStartIso: string): Promise<DashboardLectureSummary> {
     const start = Date.parse(weekStartIso);
+    const indexed = await db.getDashboardLectureSummary(teacher, weekStartIso);
+    if (indexed) return indexed;
     if (!Number.isFinite(start)) throw new Error("无效的统计时间");
     const currentSubject = selectedSubject(teacher);
     const state = { teachers: [teacher] } as import("../types.js").AppState;
@@ -181,10 +187,44 @@ export const lectureService = {
 
   async listLectures(filter: LectureFilter = {}): Promise<Lecture[]> {
     await delay(300);
-    return withLectureAnnotationSummary(activeRecords<Lecture>("lectures")
-      .filter((l) => matchFilter(l, filter))
-      .map(withDerivedKnowledgePoints)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
+    const result: Lecture[] = [];
+    for (const lecture of activeRecords<Lecture>("lectures")) {
+      if (matchFilter(lecture, filter)) result.push(withDerivedKnowledgePoints(lecture));
+    }
+    return result.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  },
+
+  async listLecturePage(
+    filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<Lecture>> {
+    const indexed = await db.searchResourcePage("lectures", filter, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "lectures", filter, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<Lecture>;
+  },
+
+  async listAnswerSheetLectures(
+    filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<Lecture>> {
+    const indexed = await db.searchResourcePage("answerSheets", { ...filter, ids: [], documentCollection: "lectures" }, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "answerSheets", { ...filter, documentCollection: "lectures" }, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<Lecture>;
+  },
+
+  async listAnswerSheetPage(
+    filter: LectureFilter = {}, page = 1, pageSize = 20, sortKey: ResourceSortKey = "updated", teacher: TeacherRecord,
+  ): Promise<ResourcePage<Lecture | ExamPaper>> {
+    const indexed = await db.searchResourcePage("answerSheets", filter, page, pageSize, sortKey, teacher);
+    return (indexed || searchResourcePageInMemory(
+      db.snapshot(), "answerSheets", filter, page, pageSize, sortKey, teacher,
+    )) as ResourcePage<Lecture | ExamPaper>;
+  },
+
+  async getAnnotationSummary(id: string, teacher: TeacherRecord): Promise<Lecture["annotationSummary"]> {
+    const lecture = activeRecords<Lecture>("lectures").find((item) => item.id === id);
+    if (!lecture || lecture.teacherId !== teacher.id) return undefined;
+    return getLectureAnnotationSummary(lecture);
   },
 
   async getLecture(id: string): Promise<Lecture | null> {

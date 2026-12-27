@@ -387,6 +387,8 @@ export const questionService = {
   ): Promise<{ total: number; weekly: number }> {
     const start = Date.parse(weekStartIso);
     if (!Number.isFinite(start)) throw new Error("无效的统计时间");
+    const indexed = await db.getDashboardQuestionCounts(teacher, weekStartIso);
+    if (indexed) return indexed;
     const questions = db.read("questions");
     const activeSubject = selectedSubject(teacher);
     const affiliation = teacher.affiliations?.find((item) => item.id === teacher.currentAffiliationId);

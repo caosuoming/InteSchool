@@ -3,6 +3,7 @@ const INDEX = "inteschool.resource-cache.index.v1";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 24;
 const MAX_ENTRY_BYTES = 1024 * 1024;
+const MAX_RESOURCE_LIST_BYTES = 2 * 1024 * 1024;
 
 interface CacheEntry<T> {
   savedAt: number;
@@ -23,6 +24,20 @@ function storage(): Storage | null {
 }
 
 const isDirectory = (key: string) => key.startsWith(PREFIX + "question-directory:");
+const isResourceList = (key: string) => ["examPaper", "lecture", "courseware", "material", "answerSheet", "documents"]
+  .some((section) => key.startsWith(`${PREFIX}${section}:`));
+
+function cacheValueForBudget<T>(value: T): T {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.items)) return { ...record, items: record.items.slice(0, 20), relatedItems: [] } as T;
+  if (Array.isArray(record.lectures) && Array.isArray(record.examPapers)) {
+    return { ...record, lectures: record.lectures.slice(0, 20), examPapers: record.examPapers.slice(0, 20),
+      coursewares: Array.isArray(record.coursewares) ? record.coursewares.slice(0, 20) : [],
+      materials: Array.isArray(record.materials) ? record.materials.slice(0, 20) : [] } as T;
+  }
+  return value;
+}
 
 function loadIndex(store: Storage): IndexEntry[] {
   try {
@@ -85,9 +100,12 @@ export function writeResourceCache<T>(key: string, value: T): boolean {
   if (!store) return false;
   try {
     const savedAt = Date.now();
-    const serialized = JSON.stringify({ savedAt, value } satisfies CacheEntry<T>);
-    const budget = isDirectory(key) ? 2 * 1024 * 1024 : MAX_ENTRY_BYTES;
-    if (serialized.length > (isDirectory(key) ? budget : MAX_ENTRY_BYTES)) {
+    let serialized = JSON.stringify({ savedAt, value } satisfies CacheEntry<T>);
+    const budget = isDirectory(key) || isResourceList(key) ? MAX_RESOURCE_LIST_BYTES : MAX_ENTRY_BYTES;
+    if (serialized.length > budget && isResourceList(key)) {
+      serialized = JSON.stringify({ savedAt, value: cacheValueForBudget(value) } satisfies CacheEntry<T>);
+    }
+    if (serialized.length > budget) {
       removeEntry(store, key);
       return false;
     }
@@ -98,7 +116,8 @@ export function writeResourceCache<T>(key: string, value: T): boolean {
     for (const entry of entries.sort((a, b) => b.savedAt - a.savedAt)) {
       if (savedAt - entry.savedAt > MAX_AGE_MS) {
         store.removeItem(entry.key);
-      } else if (isDirectory(entry.key) !== isDirectory(key)) {
+      } else if (isDirectory(entry.key) !== isDirectory(key)
+        || isResourceList(entry.key) !== isResourceList(key)) {
         kept.push(entry);
       } else if (count >= MAX_ENTRIES || total + entry.size > budget) {
         store.removeItem(entry.key);

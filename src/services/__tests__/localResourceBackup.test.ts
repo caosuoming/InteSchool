@@ -7,22 +7,14 @@ const serviceMocks = vi.hoisted(() => ({
   listCoursewares: vi.fn(),
   listMaterials: vi.fn(),
   listBaskets: vi.fn(),
+  getCompleteResources: vi.fn(),
 }));
 
 vi.mock("../question", () => ({
   questionService: { listQuestions: serviceMocks.listQuestions },
 }));
-vi.mock("../examPaper", () => ({
-  examPaperService: { listPapers: serviceMocks.listPapers },
-}));
-vi.mock("../lecture", () => ({
-  lectureService: { listLectures: serviceMocks.listLectures },
-}));
-vi.mock("../courseware", () => ({
-  coursewareService: { listCoursewares: serviceMocks.listCoursewares },
-}));
-vi.mock("../material", () => ({
-  materialService: { listMaterials: serviceMocks.listMaterials },
+vi.mock("../resourceExport", () => ({
+  resourceExportService: { getCompleteResources: serviceMocks.getCompleteResources },
 }));
 vi.mock("../basket", () => ({
   basketService: { listBaskets: serviceMocks.listBaskets },
@@ -114,6 +106,10 @@ function setResources(): void {
     fileName: "函数课件.pptx",
   }]);
   serviceMocks.listMaterials.mockResolvedValue([{ id: "material-1", title: "函数素材", updatedAt: timestamp }]);
+  serviceMocks.getCompleteResources.mockImplementation(async () => ({
+    examPapers: await serviceMocks.listPapers(), lectures: await serviceMocks.listLectures(),
+    coursewares: await serviceMocks.listCoursewares(), materials: await serviceMocks.listMaterials(),
+  }));
   serviceMocks.listBaskets.mockResolvedValue([{ id: "basket-1", name: "默认资源篮", updatedAt: timestamp }]);
 }
 
