@@ -27,6 +27,7 @@ import {
 import { formatNumber } from "@/lib/expression";
 import { hexWithAlpha, type MathLabPalette } from "./palette";
 import { isEdgeOccluded3D } from "@/lib/geometry3d-occlusion";
+import { axisLabelScreenPoint, extendScreenAxis } from "@/lib/math-lab-classroom";
 
 export type Tool3D =
   | "move"
@@ -257,7 +258,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   }[] = [];
   const edges: {
     id: string; from: ProjectedPoint3; to: ProjectedPoint3; depth: number;
-    color?: string; lineWidth?: number; hidden: boolean; arrow: boolean;
+    color?: string; lineWidth?: number; hidden: boolean; arrow: boolean; axisName?: "x" | "y" | "z";
   }[] = [];
   const points: {
     id: string; label: string; free: boolean; projected: ProjectedPoint3;
@@ -291,7 +292,14 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       const second = resolvePoint3(document, object.parents[1]);
       if (!first || !second) continue;
       const from = projectPoint3(first, camera, center);
-      const to = projectPoint3(second, camera, center);
+      const projectedTo = projectPoint3(second, camera, center);
+      const tip = object.style?.axis
+        ? extendScreenAxis(
+            { x: from.screenX, y: from.screenY },
+            { x: projectedTo.screenX, y: projectedTo.screenY },
+          )
+        : null;
+      const to = tip ? { ...projectedTo, screenX: tip.x, screenY: tip.y } : projectedTo;
       edges.push({
         id: object.id,
         from,
@@ -301,6 +309,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
         lineWidth: object.style?.lineWidth,
         hidden: isEdgeOccluded3D(document, object.id, camera, center),
         arrow: object.style?.arrow === true,
+        axisName: object.style?.axisName,
       });
       continue;
     }
@@ -420,6 +429,15 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       ctx.closePath();
       ctx.fillStyle = selected ? palette.selection : baseColor;
       ctx.fill();
+    }
+    if (edge.axisName && !edge.hidden) {
+      const label = axisLabelScreenPoint(
+        { x: edge.from.screenX, y: edge.from.screenY },
+        { x: edge.to.screenX, y: edge.to.screenY },
+      );
+      ctx.fillStyle = selected ? palette.selection : palette.text;
+      ctx.font = "italic 14px ui-serif, Georgia, serif";
+      ctx.fillText(edge.axisName, label.x, label.y);
     }
   }
 

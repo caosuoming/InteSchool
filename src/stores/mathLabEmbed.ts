@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Tool2D } from "@/lib/geometry2d-tools";
 import type { Tool3D } from "@/lib/geometry3d-tools";
 import type { MathModelId } from "@/lib/math-lab-models";
-import type { CoordinateAxis, MathLabQuickAction } from "@/lib/math-lab-classroom";
+import type { CoordinateAxis, MathLabDimension, MathLabQuickAction } from "@/lib/math-lab-classroom";
 
 export interface MathLabEmbedActions {
   selectTool2d: (tool: Tool2D) => void;
@@ -16,7 +16,7 @@ export interface MathLabEmbedActions {
   finishPending: () => void;
   insertModel: (id: MathModelId) => void;
   addExpression: (expression: string) => boolean;
-  addAxis: (axis: CoordinateAxis) => void;
+  selectAxis: (axis: CoordinateAxis, dimension?: MathLabDimension) => void;
   undo: () => void;
   redo: () => void;
   clear: () => void;
@@ -30,6 +30,7 @@ export interface MathLabEmbedState {
   tab: "2d" | "3d";
   tool2d: Tool2D;
   tool3d: Tool3D;
+  activeAxis: CoordinateAxis | null;
   pendingCount: number;
   canFinish: boolean;
   finishLabel: string;
