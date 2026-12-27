@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
+import { BookOpen, Minus, Plus, RotateCcw } from "lucide-react";
 import type { ClassroomHomeworkAnswer } from "@/types";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "@/components/homework/HomeworkAnnotationToolbar";
 import { HomeworkInkLayer, type Stroke } from "@/components/homework/HomeworkPaperAnnotation";
+import { HomeworkFullscreenButton } from "@/components/homework/HomeworkFullscreenButton";
 import {
   filterChoiceAnswerQuestions,
   HOMEWORK_ANSWER_ERASER_WIDTH,
@@ -24,7 +25,10 @@ const ANSWER_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
   annotate: "批注答案",
   eraser: "橡皮擦",
   penWidth: "笔画粗细",
+  eraserWidth: "橡皮大小",
   color: "批注笔颜色",
+  penSettings: "调整批注笔颜色和粗细",
+  eraserSettings: "调整橡皮大小",
   undo: "撤销批注",
   clear: "清空答案批注",
   close: "关闭批注",
@@ -50,6 +54,7 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
   const [eraser, setEraser] = useState(false);
   const [color, setColor] = useState(HOMEWORK_ANSWER_PEN_COLOR);
   const [penWidth, setPenWidth] = useState(HOMEWORK_ANSWER_PEN_WIDTH);
+  const [eraserWidth, setEraserWidth] = useState(HOMEWORK_ANSWER_ERASER_WIDTH);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const fullscreen = useFullscreen();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -178,7 +183,7 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
                   </ol>
                 </article>
               ))}
-              <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? HOMEWORK_ANSWER_ERASER_WIDTH : penWidth}
+              <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? eraserWidth : penWidth}
                 kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="作业答案批注画布" />
             </div>
           )}
@@ -189,29 +194,21 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
           eraser={eraser}
           color={color}
           penWidth={penWidth}
+          eraserWidth={eraserWidth}
           canUndo={strokes.length > 0}
           onBrowse={() => setDrawing(false)}
           onAnnotate={() => { setEraser(false); setDrawing(true); }}
           onEraser={() => { setEraser(true); setDrawing(true); }}
           onColorChange={setColor}
           onPenWidthChange={setPenWidth}
+          onEraserWidthChange={setEraserWidth}
           onUndo={() => setStrokes((current) => current.slice(0, -1))}
           onClear={() => setStrokes([])}
           onClose={() => { setDrawing(false); setEraser(false); setStrokes([]); }}
           className="absolute right-2 top-2 z-10 sm:right-4 sm:top-4"
         >
           <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
-          <button
-            type="button"
-            aria-label={fullscreen.label}
-            aria-pressed={fullscreen.isFullscreen}
-            title={fullscreen.label}
-            onClick={fullscreen.toggle}
-            className="flex h-9 items-center gap-1 rounded-lg bg-neutral-800 px-2 text-xs hover:bg-neutral-700"
-          >
-            {fullscreen.isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            <span>{fullscreen.label}</span>
-          </button>
+          <HomeworkFullscreenButton fullscreen={fullscreen} />
         </HomeworkAnnotationToolbar>
         </div>
       </div>

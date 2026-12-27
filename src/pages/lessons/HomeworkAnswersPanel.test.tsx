@@ -67,6 +67,31 @@ describe("HomeworkAnswersPanel", () => {
     expect(speed).toHaveValue("0");
   });
 
+  it("renders safe images from stored answers and analysis", () => {
+    render(<HomeworkAnswersPanel answers={[{
+      id: "image-answer", subject: "数学", title: "图示答案", assignedDate: "2026-12-27",
+      questions: [{ id: "q-image", number: 1, answer: "结果：![计算图](/api/files/file-1/assets/rIdAnswer)" }],
+    }]} />);
+    const image = screen.getByRole("img", { name: "计算图" });
+    expect(image).toHaveAttribute("src", "/api/files/file-1/assets/rIdAnswer");
+    expect(image).toHaveAttribute("loading", "lazy");
+  });
+
+  it("uses shared pen and eraser settings and provides fullscreen", async () => {
+    const user = userEvent.setup();
+    render(<HomeworkAnswersPanel answers={answers} />);
+    const toolbar = screen.getByRole("toolbar", { name: "作业答案批注工具栏" });
+    expect(toolbar.querySelector("input[type='color']")).not.toBeInTheDocument();
+    await user.click(within(toolbar).getByRole("button", { name: "调整批注笔颜色和粗细" }));
+    await user.selectOptions(within(toolbar).getByLabelText("笔画粗细"), "5");
+    await user.click(within(toolbar).getByRole("button", { name: "调整橡皮大小" }));
+    await user.selectOptions(within(toolbar).getByLabelText("橡皮大小"), "28");
+    await user.click(within(toolbar).getByRole("button", { name: "全屏" }));
+    expect(screen.getByTestId("homework-answers-panel")).toHaveAttribute("data-fullscreen", "true");
+    await user.click(within(toolbar).getByRole("button", { name: "退出全屏" }));
+    expect(screen.getByTestId("homework-answers-panel")).toHaveAttribute("data-fullscreen", "false");
+  });
+
   it("provides a useful empty state", () => {
     render(<HomeworkAnswersPanel answers={[]} />);
     expect(screen.getByText("暂无可查看的作业答案")).toBeInTheDocument();

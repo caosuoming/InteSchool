@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { extractStoredFile } from "@/services/api";
+
+vi.mock("@/services/api", () => ({ extractStoredFile: vi.fn() }));
 import { HomeworkAttachments } from "./HomeworkAttachments";
 import type { ClassroomHomeworkAttachment } from "@/types";
 
@@ -51,11 +54,43 @@ function openViewer() {
 describe("作业图片全屏批注工具栏", () => {
   it("keeps one copy of each annotation tool", () => {
     const { toolbar } = openViewer();
-    for (const name of ["移动图片", "批注图片", "批注橡皮擦", "批注笔画粗细", "批注笔颜色", "撤销批注", "清空图片批注", "关闭图片"]) {
+    for (const name of ["移动图片", "批注图片", "批注橡皮擦", "调整批注笔颜色和粗细", "调整橡皮大小", "撤销批注", "清空图片批注", "关闭图片", "全屏"]) {
       expect(within(toolbar).getAllByLabelText(name)).toHaveLength(1);
     }
     expect(within(toolbar).queryByLabelText("批注画笔")).not.toBeInTheDocument();
-    expect(toolbar.querySelectorAll("input[type='color']")).toHaveLength(1);
+    // #1825：颜色与粗细不再常驻工具栏，只在右下角弹层中设置。
+    expect(toolbar.querySelectorAll("input[type='color']")).toHaveLength(0);
+    expect(within(toolbar).queryByLabelText("批注笔画粗细")).not.toBeInTheDocument();
+  });
+
+  it("opens pen and eraser settings and applies color and both widths", async () => {
+    const { toolbar } = openViewer();
+    fireEvent.click(within(toolbar).getByLabelText("调整批注笔颜色和粗细"));
+    const penDialog = within(toolbar).getByRole("dialog", { name: "调整批注笔颜色和粗细" });
+    fireEvent.change(within(penDialog).getByLabelText("批注笔颜色"), { target: { value: "#0000ff" } });
+    fireEvent.change(within(penDialog).getByLabelText("批注笔画粗细"), { target: { value: "8" } });
+    expect(within(penDialog).getByLabelText("批注笔画粗细")).toHaveValue("8");
+    fireEvent.click(within(toolbar).getByLabelText("批注图片"));
+    fireEvent.pointerDown(screen.getByLabelText("图片批注画布"), { button: 0, pointerId: 12, clientX: 30, clientY: 40 });
+    fireEvent.pointerUp(screen.getByLabelText("图片批注画布"), { pointerId: 12 });
+    expect(screen.getByLabelText("图片批注画布").querySelector("[data-stroke-index='0']"))
+      .toHaveAttribute("fill", "#0000ff");
+
+    fireEvent.click(within(toolbar).getByLabelText("调整橡皮大小"));
+    const eraserDialog = within(toolbar).getByRole("dialog", { name: "调整橡皮大小" });
+    fireEvent.change(within(eraserDialog).getByLabelText("橡皮大小"), { target: { value: "40" } });
+    fireEvent.click(within(toolbar).getByLabelText("批注橡皮擦"));
+    fireEvent.pointerDown(screen.getByLabelText("图片批注画布"), { button: 0, pointerId: 13, clientX: 30, clientY: 40 });
+    fireEvent.pointerUp(screen.getByLabelText("图片批注画布"), { pointerId: 13 });
+    expect(screen.getByLabelText("图片批注画布").querySelector("[data-eraser='true']")).toHaveAttribute("r", "20");
+  });
+
+  it("supports browser-fullscreen fallback from the shared toolbar", () => {
+    const { toolbar } = openViewer();
+    fireEvent.click(within(toolbar).getByLabelText("全屏"));
+    expect(within(toolbar).getByLabelText("退出全屏")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(toolbar).getByLabelText("退出全屏"));
+    expect(within(toolbar).getByLabelText("全屏")).toHaveAttribute("aria-pressed", "false");
   });
 
   it("still offers zoom and reset beside the annotation tools", () => {
@@ -80,6 +115,24 @@ describe("作业图片全屏批注工具栏", () => {
     fireEvent.pointerDown(within(toolbar).getByLabelText("批注图片"), { button: 0, pointerId: 2, clientX: 600, clientY: 30 });
     fireEvent.pointerMove(toolbar, { pointerId: 2, clientX: 520, clientY: 100 });
     expect(toolbar.style.translate).toBe("0px 0px");
+  });
+});
+
+describe("课堂文档作业批注", () => {
+  it("uses the same toolbar, shows document images and supports fullscreen", async () => {
+    vi.mocked(extractStoredFile).mockResolvedValue({
+      text: "作业图", html: '<p>计算图 <img src="/api/files/doc-1/assets/rId5" alt="作业图"></p>', format: "docx", warnings: [],
+    });
+    render(<HomeworkAttachments fullscreenImages attachments={[{
+      id: "doc-1", name: "作业.docx", url: "/api/files/doc-1", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 100,
+    }]} />);
+    fireEvent.click(screen.getByRole("button", { name: /作业\.docx/ }));
+    const toolbar = await screen.findByRole("toolbar", { name: "试卷批注工具栏" });
+    expect(await screen.findByRole("img", { name: "作业图" })).toBeInTheDocument();
+    expect(within(toolbar).getByLabelText("调整批注笔颜色和粗细")).toBeInTheDocument();
+    expect(within(toolbar).getByLabelText("调整橡皮大小")).toBeInTheDocument();
+    fireEvent.click(within(toolbar).getByLabelText("全屏"));
+    expect(within(toolbar).getByLabelText("退出全屏")).toBeInTheDocument();
   });
 });
 

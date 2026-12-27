@@ -8,12 +8,15 @@ import {
   Image as ImageIcon,
   Minus,
   Plus,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
 import { OfficeDocumentHtml } from "@/components/resource/OfficeDocumentHtml";
-import { HomeworkInkLayer, type Stroke } from "./HomeworkPaperAnnotation";
+import { HomeworkInkLayer, HomeworkPaperAnnotation, type Stroke } from "./HomeworkPaperAnnotation";
+import { HomeworkFullscreenButton } from "./HomeworkFullscreenButton";
+import { useFullscreen } from "@/hooks/useFullscreen";
 import { HomeworkAnnotationToolbar, type HomeworkAnnotationToolbarLabels } from "./HomeworkAnnotationToolbar";
 import { clampPanPoint } from "@/lib/pan-offset";
 import { cn } from "@/lib/utils";
@@ -60,7 +63,10 @@ const IMAGE_TOOLBAR_LABELS: HomeworkAnnotationToolbarLabels = {
   annotate: "批注图片",
   eraser: "批注橡皮擦",
   penWidth: "批注笔画粗细",
+  eraserWidth: "橡皮大小",
   color: "批注笔颜色",
+  penSettings: "调整批注笔颜色和粗细",
+  eraserSettings: "调整橡皮大小",
   undo: "撤销批注",
   clear: "清空图片批注",
   close: "关闭图片",
@@ -81,6 +87,8 @@ function FullscreenImagePreview({
   const [color, setColor] = useState("#ef4444");
   const [penWidth, setPenWidth] = useState(3);
   const [eraser, setEraser] = useState(false);
+  const [eraserWidth, setEraserWidth] = useState(18);
+  const fullscreen = useFullscreen();
   const imageRef = useRef<HTMLImageElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; originX: number; originY: number } | null>(null);
 
@@ -160,7 +168,7 @@ function FullscreenImagePreview({
           transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom / 100})`,
         }}
       >
-        <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? 18 : penWidth}
+        <HomeworkInkLayer drawing={drawing} color={color} width={eraser ? eraserWidth : penWidth}
           kind={eraser ? "eraser" : "pen"} strokes={strokes} setStrokes={setStrokes} label="图片批注画布" />
       </div>
       <HomeworkAnnotationToolbar
@@ -169,17 +177,21 @@ function FullscreenImagePreview({
         eraser={eraser}
         color={color}
         penWidth={penWidth}
+        eraserWidth={eraserWidth}
         canUndo={strokes.length > 0}
         onBrowse={() => setDrawing(false)}
         onAnnotate={() => { setEraser(false); setDrawing(true); }}
         onEraser={() => { setEraser(true); setDrawing(true); }}
         onColorChange={setColor}
         onPenWidthChange={setPenWidth}
+        onEraserWidthChange={setEraserWidth}
         onUndo={() => setStrokes((items) => items.slice(0, -1))}
         onClear={() => setStrokes([])}
         onClose={onClose}
         className="absolute right-4 top-4 sm:right-6 sm:top-6"
       >
+        <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
+        <HomeworkFullscreenButton fullscreen={fullscreen} />
         <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
         <button
           type="button"
@@ -209,6 +221,60 @@ function FullscreenImagePreview({
       </HomeworkAnnotationToolbar>
     </div>,
     document.body,
+  );
+}
+
+/** 课堂文档附件与试卷、图片、答案共享同一批注层和全屏工具。 */
+function HomeworkAttachmentClassroomPreview({ attachment, onClose }: {
+  attachment: ClassroomHomeworkAttachment;
+  onClose: () => void;
+}) {
+  const [zoom, setZoom] = useState(100);
+  const kind = attachmentKind(attachment);
+  const zoomControls = (
+    <>
+      <button type="button" aria-label="缩小附件页面" disabled={zoom <= 50}
+        onClick={() => setZoom((value) => Math.max(50, value - 25))}
+        className="rounded-lg bg-neutral-800 p-2 disabled:opacity-30"><Minus className="h-4 w-4" /></button>
+      <span className="w-12 text-center text-xs tabular-nums" aria-live="polite">{zoom}%</span>
+      <button type="button" aria-label="放大附件页面" disabled={zoom >= 200}
+        onClick={() => setZoom((value) => Math.min(200, value + 25))}
+        className="rounded-lg bg-neutral-800 p-2 disabled:opacity-30"><Plus className="h-4 w-4" /></button>
+      <button type="button" aria-label="重置附件缩放" onClick={() => setZoom(100)}
+        className="rounded-lg bg-neutral-800 p-2"><RotateCcw className="h-4 w-4" /></button>
+    </>
+  );
+  return (
+    <HomeworkPaperAnnotation title={attachment.name} url={attachment.url} onClose={onClose}
+      toolbarExtras={zoomControls} zoom={zoom} onZoomChange={setZoom}>
+      {kind === "pdf" ? (
+        <iframe src={attachment.url} title={`作业文档：${attachment.name}`}
+          className="pointer-events-none absolute inset-0 h-full w-full border-0 bg-white" />
+      ) : (
+        <HomeworkDocumentContent attachment={attachment} />
+      )}
+    </HomeworkPaperAnnotation>
+  );
+}
+
+function HomeworkDocumentContent({ attachment }: { attachment: ClassroomHomeworkAttachment }) {
+  const [document, setDocument] = useState({ loading: true, html: "", text: "", error: "" });
+  useEffect(() => {
+    let active = true;
+    setDocument({ loading: true, html: "", text: "", error: "" });
+    extractStoredFile(attachment.url).then((result) => {
+      if (active) setDocument({ loading: false, html: result.html, text: result.text, error: "" });
+    }).catch((error: unknown) => {
+      if (active) setDocument({ loading: false, html: "", text: "", error: error instanceof Error ? error.message : "文档预览失败" });
+    });
+    return () => { active = false; };
+  }, [attachment.url]);
+  if (document.loading) return <div className="flex min-h-full items-center justify-center"><Spinner size={28} /></div>;
+  if (document.error) return <p className="p-8 text-center text-red-700">{document.error}</p>;
+  return (
+    <article className="mx-auto min-h-full max-w-5xl bg-white p-8 text-lg leading-relaxed text-ink-900 sm:p-12">
+      {document.html ? <OfficeDocumentHtml html={document.html} /> : <pre className="whitespace-pre-wrap font-sans">{document.text}</pre>}
+    </article>
   );
 }
 
@@ -455,6 +521,8 @@ export function HomeworkAttachments({
       </div>
       {fullscreenImages && previewing && attachmentKind(previewing) === "image" ? (
         <FullscreenImagePreview attachment={previewing} onClose={() => setPreviewing(null)} />
+      ) : fullscreenImages && previewing && ["pdf", "document"].includes(attachmentKind(previewing)) ? (
+        <HomeworkAttachmentClassroomPreview attachment={previewing} onClose={() => setPreviewing(null)} />
       ) : (
         <HomeworkAttachmentPreview attachment={previewing} onClose={() => setPreviewing(null)} />
       )}

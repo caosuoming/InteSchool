@@ -461,7 +461,7 @@ describe("ClassroomPage", () => {
     expect(await screen.findByRole("button", { name: "全屏" })).toBeInTheDocument();
   });
 
-  it("opens homework documents and enlarges their page and font", async () => {
+  it("opens homework documents with shared annotation tools and page zoom", async () => {
     const user = userEvent.setup();
     vi.mocked(classroomHomeworkService.listHomeworks).mockResolvedValue([attachedHomework]);
     renderPage();
@@ -471,10 +471,13 @@ describe("ClassroomPage", () => {
     expect(extractStoredFile).toHaveBeenCalledWith("/api/files/file-1");
 
     await user.click(screen.getByRole("button", { name: "放大附件页面" }));
-    await user.click(screen.getByRole("button", { name: "放大文档字体" }));
-
+    const toolbar = screen.getByRole("toolbar", { name: "试卷批注工具栏" });
+    expect(within(toolbar).getByLabelText("调整批注笔颜色和粗细")).toBeInTheDocument();
+    expect(within(toolbar).getByLabelText("调整橡皮大小")).toBeInTheDocument();
+    expect(screen.getByTestId("homework-paper-content").style.zoom).toBe("1.25");
     expect(screen.getByText("125%")).toBeInTheDocument();
-    expect(screen.getByText("字体 20")).toBeInTheDocument();
+    await user.click(within(toolbar).getByRole("button", { name: "全屏" }));
+    expect(within(toolbar).getByLabelText("退出全屏")).toBeInTheDocument();
   });
 
   it("opens homework images in a fullscreen viewer with zoom and close controls", async () => {
