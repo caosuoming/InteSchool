@@ -219,7 +219,7 @@ describe("MathLab2DPanel", () => {
     expect(screen.getAllByTestId(/^algebra-row-/)[0].textContent).not.toBe(before);
 
     // 度量长度：在二级工具栏选择后，点击两个已有点（B、C）
-    fireEvent.click(screen.getByRole("button", { name: "度量" }));
+    fireEvent.click(screen.getByRole("button", { name: "度量与关系" }));
     fireEvent.click(screen.getByRole("button", { name: "度量长度" }));
     clickCanvas(canvas, CENTER.x + 60, CENTER.y);
     clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
@@ -325,7 +325,7 @@ describe("MathLab3DPanel", () => {
     expect(screen.getByTestId("math-lab-3d-hint")).toHaveTextContent("已创建多边形面");
 
     // 体积工具：在二级工具栏选择，依次点击 4 个顶点后自动完成
-    fireEvent.click(screen.getByRole("button", { name: "度量" }));
+    fireEvent.click(screen.getByRole("button", { name: "度量与变换" }));
     fireEvent.click(screen.getByRole("button", { name: "度量体积" }));
     clickCanvas(canvas, 80, 80);
     clickCanvas(canvas, 150, 80);

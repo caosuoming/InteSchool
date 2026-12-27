@@ -18,8 +18,20 @@ const VALID_TOOLS: MathLabQuickToolPreferences = {
   "2d": [
     "move", "point", "segment", "line", "ray", "polygon", "circle",
     "midpoint", "intersection", "perpendicular", "parallel", "length", "angle", "area",
+    "center", "foot", "fixed-distance", "angle-bisector", "perpendicular-bisector",
+    "circle-three-point", "arc", "circle-compass", "semicircle", "sector",
+    "regular-polygon", "ellipse", "hyperbola", "parabola", "convex-hull",
+    "reflect-line", "reflect-point", "rotate", "translate", "dilate", "slope",
   ],
-  "3d": ["move", "point", "edge", "face", "midpoint", "distance", "angle", "area", "volume"],
+  "3d": [
+    "move", "point", "edge", "face", "midpoint", "distance", "angle", "area", "volume",
+    "line", "ray", "perpendicular", "parallel", "angle-bisector", "vector", "common-perpendicular",
+    "plane-point-line", "parallel-plane", "perpendicular-plane", "perpendicular-bisector-plane",
+    "sphere", "sphere-four-point", "sphere-center-point", "sphere-inscribed",
+    "circle-center-axis", "circle-three-point", "arc", "sector",
+    "extrude", "regular-polyhedron", "net", "parametric-surface", "surface-of-revolution", "ruled-surface", "surface-intersection",
+    "reflect-plane", "rotate-axis", "translate", "dilate", "project",
+  ],
 };
 
 function sanitizeDimension<T extends string>(value: unknown, valid: readonly T[], fallback: T[]): T[] {

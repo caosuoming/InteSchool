@@ -1,5 +1,6 @@
 import {
   addCircle,
+  addVectors,
   addDerivedLinear,
   addIntersectionPoint,
   addLinear,
@@ -12,6 +13,8 @@ import {
   distanceToSegment,
   functionSamples,
   isCircle,
+  isConic,
+  resolveArcGeometry,
   isLinear,
   isPoint,
   isPolygon,
@@ -20,12 +23,16 @@ import {
   polygonPoints,
   resolveCircleGeometry,
   resolveLinearGeometry,
+  rotateVector,
+  scaleVector,
   worldToScreen,
   type GeoDocument,
   type GeoObject,
   type Vec2,
   type ViewTransform,
 } from "./geometry2d";
+import { apply2DExtendedToolClick } from "./geometry2d-extended-tools";
+import { conicSamples2D, resolveConic2D } from "./geometry2d-extended";
 
 export type Tool2D =
   | "move"
@@ -41,7 +48,28 @@ export type Tool2D =
   | "parallel"
   | "length"
   | "angle"
-  | "area";
+  | "area"
+  | "center"
+  | "foot"
+  | "fixed-distance"
+  | "angle-bisector"
+  | "perpendicular-bisector"
+  | "circle-three-point"
+  | "arc"
+  | "circle-compass"
+  | "semicircle"
+  | "sector"
+  | "regular-polygon"
+  | "ellipse"
+  | "hyperbola"
+  | "parabola"
+  | "convex-hull"
+  | "reflect-line"
+  | "reflect-point"
+  | "rotate"
+  | "translate"
+  | "dilate"
+  | "slope";
 
 export interface Tool2DClickInput {
   document: GeoDocument;
@@ -55,6 +83,8 @@ export interface Tool2DClickInput {
   pointId: string | null;
   objectId: string | null;
   selectedId?: string | null;
+  /** 正多边形边数、定长、旋转角度（度）或位似比例。 */
+  parameter?: number;
 }
 
 export interface Tool2DClickResult {
@@ -164,6 +194,28 @@ export function objectHitDistance2D(
     const value = Math.abs(distance(screen, center) - radius);
     return value <= OBJECT_HIT_RADIUS ? value : null;
   }
+  if (object.type === "arc") {
+    const arc = resolveArcGeometry(document, object);
+    if (!arc) return null;
+    const center = worldToScreen(arc.center, transform);
+    const radius = arc.radius * transform.scale;
+    let angle = Math.atan2(transform.originY - screen.y - arc.center.y * transform.scale, screen.x - center.x);
+    while (angle < arc.start) angle += Math.PI * 2;
+    if (angle > arc.end) return null;
+    const value = Math.abs(distance(screen, center) - radius);
+    return value <= OBJECT_HIT_RADIUS ? value : null;
+  }
+  if (isConic(object)) {
+    let best: number | null = null;
+    for (const segment of conicSamples2D(document, object)) {
+      const projected = segment.map((point) => worldToScreen(point, transform));
+      for (let index = 1; index < projected.length; index += 1) {
+        const hit = distanceToSegment(screen, projected[index - 1], projected[index]);
+        if (hit <= OBJECT_HIT_RADIUS && (best === null || hit < best)) best = hit;
+      }
+    }
+    return best;
+  }
   if (isPolygon(object)) {
     const points = polygonPoints(document, object).map((point) => worldToScreen(point, transform));
     if (points.length < 3) return null;
@@ -249,10 +301,23 @@ export function nonPointHit2D(
   return bestId;
 }
 
+function resolveConicAnchor(document: GeoDocument, object: Extract<GeoObject, { type: "conic" }>): Vec2 | null {
+  const geometry = resolveConic2D(document, object);
+  if (!geometry) return null;
+  return addVectors(geometry.center, rotateVector({ x: geometry.a, y: 0 }, geometry.rotation));
+}
+
 export function measurementAnchor2D(
   document: GeoDocument,
   object: GeoObject,
 ): Vec2 | null {
+  if (object.type === "arc") {
+    const arc = resolveArcGeometry(document, object);
+    if (!arc) return null;
+    const angle = (arc.start + arc.end) / 2;
+    return { x: arc.center.x + Math.cos(angle) * arc.radius * 0.65, y: arc.center.y + Math.sin(angle) * arc.radius * 0.65 };
+  }
+  if (isConic(object)) return resolveConicAnchor(document, object);
   if (object.type === "length") {
     const first = pointById(document, object.parents[0]);
     const second = pointById(document, object.parents[1]);
@@ -268,6 +333,11 @@ export function measurementAnchor2D(
       x: vertex.x + ((first.x - vertex.x) + (second.x - vertex.x)) * 0.28,
       y: vertex.y + ((first.y - vertex.y) + (second.y - vertex.y)) * 0.28,
     };
+  }
+  if (object.type === "slope") {
+    const line = resolveLinearGeometry(document, object.parents[0]);
+    if (!line) return null;
+    return addVectors(line.origin, scaleVector(line.direction, 0.7));
   }
   if (object.type === "area") {
     const polygon = document.objects.find((item) => item.id === object.parents[0]);
@@ -316,6 +386,8 @@ function resetPending(
 
 export function apply2DToolClick(input: Tool2DClickInput): Tool2DClickResult {
   const { tool, world, pendingIds, transform, viewport } = input;
+  const extended = apply2DExtendedToolClick(input);
+  if (extended) return extended;
   let document = input.document;
   let changed = false;
 
@@ -523,6 +595,27 @@ export const TOOL2D_LABELS: Record<Tool2D, string> = {
   length: "度量长度",
   angle: "度量角度",
   area: "度量面积",
+  center: "圆心",
+  foot: "垂足",
+  "fixed-distance": "定长取点",
+  "angle-bisector": "角平分线",
+  "perpendicular-bisector": "垂直平分线",
+  "circle-three-point": "三点圆",
+  arc: "圆弧",
+  "circle-compass": "圆规",
+  semicircle: "半圆",
+  sector: "扇形",
+  "regular-polygon": "正多边形",
+  ellipse: "椭圆",
+  hyperbola: "双曲线",
+  parabola: "抛物线",
+  "convex-hull": "凸包",
+  "reflect-line": "轴对称",
+  "reflect-point": "中心对称",
+  rotate: "绕点旋转",
+  translate: "按向量平移",
+  dilate: "位似缩放",
+  slope: "度量斜率",
 };
 
 export const TOOL2D_HINTS: Record<Tool2D, string> = {
@@ -540,4 +633,25 @@ export const TOOL2D_HINTS: Record<Tool2D, string> = {
   length: "依次点击两个已有点，度量两点距离",
   angle: "依次点击三个已有点，第二个点为顶点",
   area: "点击一个多边形，度量其面积",
+  center: "点击一个圆，生成随圆变化的圆心",
+  foot: "依次点击一个点和一条线，生成垂足",
+  "fixed-distance": "依次选择起点与方向点，按设定长度在射线上取点",
+  "angle-bisector": "依次选择三个点，第二个点为顶点，生成内角平分线",
+  "perpendicular-bisector": "选择两个已有点，生成线段的垂直平分线",
+  "circle-three-point": "依次选择三个不共线的点，生成外接圆",
+  arc: "依次选择圆心、弧起点和方向点，沿逆时针方向生成圆弧",
+  "circle-compass": "先选择两个点确定半径，再选择圆心",
+  semicircle: "选择直径的两个端点，生成半圆弧",
+  sector: "依次选择圆心、起点和终点方向，生成扇形",
+  "regular-polygon": "选择一条边的两个端点，按设定边数生成正多边形",
+  ellipse: "依次选择两个焦点和椭圆上一点",
+  hyperbola: "依次选择两个焦点和双曲线上一点",
+  parabola: "依次选择焦点、顶点和对称轴上一点",
+  "convex-hull": "点击一次，为当前所有不共线的点生成凸包",
+  "reflect-line": "选择点或图形，再选择一条对称轴",
+  "reflect-point": "选择点或图形，再选择对称中心",
+  rotate: "选择点或图形，再选择旋转中心；默认旋转 90°",
+  translate: "选择点或图形，再依次选择向量的起点和终点",
+  dilate: "选择点或图形，再选择位似中心；默认比例为 2",
+  slope: "点击一条直线或线段，度量其斜率",
 };

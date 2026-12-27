@@ -4,8 +4,13 @@ import { cn } from "@/lib/utils";
 import {
   DEFAULT_CAMERA,
   isEdge3D,
+  resolveEdgeLine3,
+  resolveFacePlane3,
   isFace3D,
   isMeasure3D,
+  isCircle3D,
+  isSphere3D,
+  isSurface3D,
   isPoint3D,
   movePoint3,
   panCamera,
@@ -26,22 +31,16 @@ import {
 } from "@/lib/geometry3d";
 import { formatNumber } from "@/lib/expression";
 import { hexWithAlpha, type MathLabPalette } from "./palette";
+import { drawExtended3DObjects } from "./MathLabCanvas3DExtras";
 import { isEdgeOccluded3D } from "@/lib/geometry3d-occlusion";
 import { axisLabelScreenPoint, extendScreenAxis } from "@/lib/math-lab-classroom";
 
-export type Tool3D =
-  | "move"
-  | "point"
-  | "edge"
-  | "face"
-  | "midpoint"
-  | "distance"
-  | "angle"
-  | "area"
-  | "volume";
+import type { Tool3D } from "@/lib/geometry3d-tools";
+export type { Tool3D } from "@/lib/geometry3d-tools";
 
 export interface Canvas3DClickPayload {
   document: SolidDocument;
+  pyramid?: boolean;
   tool: Tool3D;
   pointId: string | null;
   objectId: string | null;
@@ -68,6 +67,7 @@ interface Canvas3DProps {
   onShowGridChange: (visible: boolean) => void;
   onPointPicked: (payload: Canvas3DClickPayload) => void;
   onFaceComplete: (pointIds: string[]) => void;
+  showAxes?: boolean;
   onSelectObject: (id: string | null) => void;
   onPointDrag: (document: SolidDocument, baseDocument: SolidDocument) => void;
 }
@@ -149,11 +149,15 @@ function hitObject3D(
   for (const object of document.objects) {
     if (!object.visible) continue;
     if (isEdge3D(object)) {
+      const geometry = resolveEdgeLine3(document, object);
       const first = resolvePoint3(document, object.parents[0]);
       const second = resolvePoint3(document, object.parents[1]);
-      if (!first || !second) continue;
-      const from = projectPoint3(first, camera, center);
-      const to = projectPoint3(second, camera, center);
+      if (!first || !second || !geometry) continue;
+      const length = 20;
+      const fromWorld = object.kind === "line" ? { x: geometry.origin.x - geometry.direction.x * length, y: geometry.origin.y - geometry.direction.y * length, z: geometry.origin.z - geometry.direction.z * length } : geometry.origin;
+      const toWorld = { x: geometry.origin.x + geometry.direction.x * length, y: geometry.origin.y + geometry.direction.y * length, z: geometry.origin.z + geometry.direction.z * length };
+      const from = projectPoint3(object.kind && object.kind !== "edge" ? fromWorld : first, camera, center);
+      const to = projectPoint3(object.kind && object.kind !== "edge" ? toWorld : second, camera, center);
       const distance = distanceToScreenSegment(screenX, screenY, from, to);
       if (distance <= bestDistance) {
         bestDistance = distance;
@@ -162,6 +166,20 @@ function hitObject3D(
     }
   }
   if (bestId) return bestId;
+  let bestExtra: { id: string; depth: number } | null = null;
+  for (const object of document.objects) {
+    if (!object.visible || !isCircle3D(object) && !isSphere3D(object) && !isSurface3D(object)) continue;
+    const centerWorld = object.type === "sphere3d"
+      ? resolvePoint3(document, object.parents[0])
+      : object.parents.length > 0
+        ? resolvePoint3(document, object.parents[0])
+        : { x: 0, y: 0, z: 0 };
+    if (!centerWorld) continue;
+    const projected = projectPoint3(centerWorld, camera, center);
+    const threshold = object.type === "sphere3d" ? 42 : 20;
+    if (Math.hypot(projected.screenX - screenX, projected.screenY - screenY) <= threshold && (!bestExtra || projected.depth < bestExtra.depth)) bestExtra = { id: object.id, depth: projected.depth };
+  }
+  if (bestExtra) return bestExtra.id;
   let bestFaceId: string | null = null;
   let bestDepth = Number.POSITIVE_INFINITY;
   for (const object of document.objects) {
@@ -184,6 +202,7 @@ function drawGrid3D(
   camera: Camera3D,
   center: { x: number; y: number },
   palette: MathLabPalette,
+  showAxes: boolean,
 ) {
   const extent = 6;
   ctx.lineWidth = 1;
@@ -202,6 +221,7 @@ function drawGrid3D(
     ctx.lineTo(verticalEnd.screenX, verticalEnd.screenY);
     ctx.stroke();
   }
+  if (!showAxes) return;
   const axes: { from: Vec3; to: Vec3; label: string }[] = [
     { from: { x: -extent, y: 0, z: 0 }, to: { x: extent, y: 0, z: 0 }, label: "x" },
     { from: { x: 0, y: -extent, z: 0 }, to: { x: 0, y: extent, z: 0 }, label: "y" },
@@ -239,17 +259,18 @@ interface DrawOptions {
   viewport: { width: number; height: number };
   palette: MathLabPalette;
   showGrid: boolean;
+  showAxes: boolean;
   selectedId: string | null;
   pendingIds: string[];
   draftPoint: Vec3 | null;
 }
 
 function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
-  const { document, camera, center, viewport, palette, showGrid, selectedId, pendingIds, draftPoint } = options;
+  const { document, camera, center, viewport, palette, showGrid, showAxes, selectedId, pendingIds, draftPoint } = options;
   ctx.clearRect(0, 0, viewport.width, viewport.height);
   ctx.fillStyle = palette.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
-  if (showGrid) drawGrid3D(ctx, camera, center, palette);
+  if (showGrid || showAxes) drawGrid3D(ctx, camera, center, palette, showAxes);
 
   const lightDirection = normalize3({ x: 0.4, y: 0.6, z: 0.7 }) || { x: 0, y: 0, z: 1 };
   const faces: {
@@ -291,8 +312,24 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
       const first = resolvePoint3(document, object.parents[0]);
       const second = resolvePoint3(document, object.parents[1]);
       if (!first || !second) continue;
-      const from = projectPoint3(first, camera, center);
-      const projectedTo = projectPoint3(second, camera, center);
+      const geometry = resolveEdgeLine3(document, object);
+      let from = projectPoint3(first, camera, center);
+      let projectedTo = projectPoint3(second, camera, center);
+      if (geometry && object.kind && object.kind !== "edge") {
+        const length = Math.max(viewport.width, viewport.height) * 2;
+        const fromWorld = {
+          x: geometry.origin.x - geometry.direction.x * length,
+          y: geometry.origin.y - geometry.direction.y * length,
+          z: geometry.origin.z - geometry.direction.z * length,
+        };
+        const toWorld = {
+          x: geometry.origin.x + geometry.direction.x * length,
+          y: geometry.origin.y + geometry.direction.y * length,
+          z: geometry.origin.z + geometry.direction.z * length,
+        };
+        from = projectPoint3(fromWorld, camera, center);
+        projectedTo = projectPoint3(toWorld, camera, center);
+      }
       const tip = object.style?.axis
         ? extendScreenAxis(
             { x: from.screenX, y: from.screenY },
@@ -316,6 +353,16 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     if (isFace3D(object)) {
       const worldPoints = solidPoints(document, object);
       if (worldPoints.length < 3) continue;
+      if (object.kind && !["polygon", "net", "extrusion"].includes(object.kind)) {
+        const plane = resolveFacePlane3(document, object);
+        if (plane) {
+          const axis = Math.abs(plane.normal.z) < 0.8 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+          const direction = normalize3({ x: plane.normal.y * axis.z - plane.normal.z * axis.y, y: plane.normal.z * axis.x - plane.normal.x * axis.z, z: plane.normal.x * axis.y - plane.normal.y * axis.x }) || { x: 1, y: 0, z: 0 };
+          const other = normalize3({ x: plane.normal.y * direction.z - plane.normal.z * direction.y, y: plane.normal.z * direction.x - plane.normal.x * direction.z, z: plane.normal.x * direction.y - plane.normal.y * direction.x }) || { x: 0, y: 1, z: 0 };
+          const extent = 4;
+          worldPoints.splice(0, worldPoints.length, ...[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => ({ x: plane.origin.x + direction.x * extent * a + other.x * extent * b, y: plane.origin.y + direction.y * extent * a + other.y * extent * b, z: plane.origin.z + direction.z * extent * a + other.z * extent * b })));
+        }
+      }
       const projected = worldPoints.map((point) => projectPoint3(point, camera, center));
       const depth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length;
       const normal = polygonNormal3(worldPoints);
@@ -494,6 +541,8 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     ctx.fill();
   }
 
+  drawExtended3DObjects(ctx, document, camera, center, palette, selectedId);
+
   for (const measure of measures) {
     const selected = measure.id === selectedId;
     ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -519,6 +568,8 @@ export interface GeoCanvas3DHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
+  setView: (view: "front" | "top" | "side") => void;
+  focusSelection: () => void;
 }
 
 export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function GeoCanvas3D({
@@ -528,6 +579,7 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
   selectedId,
   palette,
   showGrid,
+  showAxes = true,
   fullscreen = false,
   readOnly = false,
   fill = false,
@@ -586,11 +638,12 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
       viewport,
       palette,
       showGrid,
+      showAxes,
       selectedId,
       pendingIds,
       draftPoint,
     });
-  }, [camera, document, draftPoint, palette, pendingIds, selectedId, showGrid, viewport]);
+  }, [camera, document, draftPoint, palette, pendingIds, selectedId, showAxes, showGrid, viewport]);
 
   const localPoint = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -721,11 +774,11 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
         return;
       }
       if (pointHit) {
-        onPointPicked({ document, tool, pointId: pointHit.id, objectId: objectHit, world: { x: 0, y: 0, z: 0 } });
+        onPointPicked({ document, tool, pointId: pointHit.id, objectId: objectHit, world: { x: 0, y: 0, z: 0 }, pyramid: event.shiftKey });
         return;
       }
-      if (tool === "area" || tool === "volume") {
-        onPointPicked({ document, tool, pointId: null, objectId: objectHit, world: { x: 0, y: 0, z: 0 } });
+      if (objectHit) {
+        onPointPicked({ document, tool, pointId: null, objectId: objectHit, world: { x: 0, y: 0, z: 0 }, pyramid: event.shiftKey });
         return;
       }
     }
@@ -734,7 +787,7 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
       return;
     }
     const world = screenToPlaneZ(screen.x, screen.y, cameraRef.current, center, 0);
-    onPointPicked({ document, tool, pointId: null, objectId: null, world });
+    onPointPicked({ document, tool, pointId: null, objectId: null, world, pyramid: event.shiftKey });
   };
 
   const canCompleteFace = tool === "face" && pendingIds.length >= 3;
@@ -743,7 +796,21 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
     zoomIn: () => setCamera((current) => zoomCamera(current, 1.15)),
     zoomOut: () => setCamera((current) => zoomCamera(current, 1 / 1.15)),
     resetView: () => setCamera(DEFAULT_CAMERA),
-  }), []);
+    setView: (view) => setCamera({ ...DEFAULT_CAMERA, yaw: view === "side" ? Math.PI / 2 : 0, pitch: view === "top" ? 1.45 : 0 }),
+    focusSelection: () => {
+      if (!selectedId) return;
+      const point = resolvePoint3(document, selectedId);
+      const target = point || document.objects.find((object) => object.id === selectedId)?.parents.map((id) => resolvePoint3(document, id)).filter((item): item is Vec3 => Boolean(item));
+      if (!target) return;
+      const centerPoint = Array.isArray(target)
+        ? target.reduce((sum, item) => ({ x: sum.x + item.x / target.length, y: sum.y + item.y / target.length, z: sum.z + item.z / target.length }), { x: 0, y: 0, z: 0 })
+        : target;
+      setCamera((current) => {
+        const projected = projectPoint3(centerPoint, current, { x: viewport.width / 2, y: viewport.height / 2 });
+        return { ...current, panX: current.panX - (projected.screenX - viewport.width / 2), panY: current.panY - (projected.screenY - viewport.height / 2) };
+      });
+    },
+  }), [document, selectedId, viewport.height, viewport.width]);
 
   return (
     <div

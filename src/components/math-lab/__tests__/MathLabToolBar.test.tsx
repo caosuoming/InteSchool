@@ -19,9 +19,10 @@ describe("MathLabToolBar", () => {
 
     expect(screen.queryByTestId("math-lab-2d-secondary-toolbar")).not.toBeInTheDocument();
     const categories: [string, string[]][] = [
-      ["构造图形", ["线段", "直线", "射线", "多边形", "圆"]],
-      ["关系与交点", ["中点", "交点", "垂线", "平行线"]],
-      ["度量", ["度量长度", "度量角度", "度量面积"]],
+      ["线与特殊线", ["线段", "直线", "射线", "垂线", "平行线", "角平分线", "垂直平分线"]],
+      ["点工具", ["点", "交点", "中点", "圆心", "垂足", "定长取点"]],
+      ["圆与圆弧", ["圆", "三点圆", "圆弧", "圆规", "半圆", "扇形"]],
+      ["度量与关系", ["度量长度", "度量角度", "度量面积", "度量斜率"]],
     ];
     for (const [category, labels] of categories) {
       fireEvent.click(screen.getByRole("button", { name: category }));
@@ -32,7 +33,7 @@ describe("MathLabToolBar", () => {
       fireEvent.click(within(secondary).getByRole("button", { name: "收起" }));
       expect(screen.queryByTestId("math-lab-2d-secondary-toolbar")).not.toBeInTheDocument();
     }
-    expect(onSelectTool).toHaveBeenCalledTimes(3);
+    expect(onSelectTool).toHaveBeenCalledTimes(4);
   });
 
   it("configures quick tools, persists them across remounts and restores defaults", () => {
@@ -74,7 +75,7 @@ describe("MathLabToolBar", () => {
     expect(screen.getByText("未设置快捷工具")).toBeInTheDocument();
     expect(loadMathLabQuickTools()["2d"]).toEqual([]);
 
-    fireEvent.click(screen.getByRole("button", { name: "度量" }));
+    fireEvent.click(screen.getByRole("button", { name: "度量与关系" }));
     fireEvent.click(screen.getByRole("button", { name: "添加度量角度到快捷工具" }));
     expect(loadMathLabQuickTools()["2d"]).toEqual(["angle"]);
     expect(screen.getByRole("button", { name: "从快捷工具移除度量角度" })).toHaveAttribute("aria-pressed", "true");
@@ -100,14 +101,46 @@ describe("MathLabToolBar", () => {
     }
     expect(onSelectPreset.mock.calls.map((call) => call[0])).toEqual(["cuboid", "prism", "pyramid"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "度量" }));
+    fireEvent.click(screen.getByRole("button", { name: "度量与变换" }));
     expect(screen.queryByRole("toolbar", { name: "常用模型二级工具栏" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "度量体积" }));
     expect(onSelectTool).toHaveBeenCalledWith("volume");
     fireEvent.click(screen.getByRole("button", { name: "添加度量体积到快捷工具" }));
     expect(loadMathLabQuickTools()["3d"]).toEqual([...DEFAULT_MATH_LAB_QUICK_TOOLS["3d"], "volume"]);
   });
-});
+
+  it("exposes the reference view, function and dynamic groups and 3D model catalog", () => {
+    const onViewAction = vi.fn();
+    const onAddExpression = vi.fn();
+    const onDynamicAction = vi.fn();
+    render(<MathLabToolBar dimension="2d" activeTool="regular-polygon" onSelectTool={vi.fn()} toolParameter={5} onToolParameterChange={vi.fn()} onViewAction={onViewAction} onAddExpression={onAddExpression} onDynamicAction={onDynamicAction} />);
+    expect(screen.getByRole("spinbutton", { name: "构造边数" })).toHaveValue(5);
+    fireEvent.click(screen.getByRole("button", { name: "选择与视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "显示/隐藏坐标轴" }));
+    expect(onViewAction).toHaveBeenCalledWith("toggle-axes");
+    fireEvent.click(screen.getByRole("button", { name: "函数与方程" }));
+    fireEvent.click(screen.getByRole("button", { name: "绘制函数" }));
+    expect(onAddExpression).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "动态与标注" }));
+    fireEvent.click(screen.getByRole("button", { name: "文本标注" }));
+    expect(onDynamicAction).toHaveBeenCalledWith("label");
+
+    render(<MathLabToolBar dimension="3d" activeTool="move" onSelectTool={vi.fn()} onSelectPreset={vi.fn()} onViewAction={onViewAction} />);
+    const tools3d = within(screen.getByTestId("math-lab-3d-toolbars"));
+    fireEvent.click(tools3d.getByRole("button", { name: "选择与视图" }));
+    for (const label of ["正视图", "俯视图", "侧视图", "正对对象"]) expect(tools3d.getByRole("button", { name: label })).toBeInTheDocument();
+    fireEvent.click(tools3d.getByRole("button", { name: "常用模型" }));
+    for (const label of ["正方体", "长方体", "平行六面体", "三棱柱", "棱柱", "四棱锥", "三棱锥", "圆柱", "圆锥"]) expect(tools3d.getByRole("button", { name: `添加${label}` })).toBeInTheDocument();
+  });
+
+  it("persists newly added construction tools in the independent quick preferences", () => {
+    render(<MathLabToolBar dimension="2d" activeTool="move" onSelectTool={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "圆与圆弧" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加三点圆到快捷工具" }));
+    expect(loadMathLabQuickTools()["2d"]).toContain("circle-three-point");
+    expect(within(screen.getByTestId("math-lab-2d-quick-tools")).getByRole("button", { name: "三点圆" })).toBeInTheDocument();
+  });
+})
 
 describe("math lab quick tool preferences", () => {
   beforeEach(() => localStorage.clear());

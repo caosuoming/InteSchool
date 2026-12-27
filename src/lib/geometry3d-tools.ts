@@ -13,6 +13,7 @@ import {
   type SolidObject,
   type Vec3,
 } from "./geometry3d";
+import { apply3DExtendedToolClick } from "./geometry3d-extended-tools";
 
 export type Tool3D =
   | "move"
@@ -23,7 +24,14 @@ export type Tool3D =
   | "distance"
   | "angle"
   | "area"
-  | "volume";
+  | "volume"
+  | "line" | "ray" | "perpendicular" | "parallel" | "angle-bisector" | "vector" | "common-perpendicular"
+  | "plane-point-line" | "parallel-plane" | "perpendicular-plane" | "perpendicular-bisector-plane"
+  | "sphere" | "sphere-four-point" | "sphere-center-point" | "sphere-inscribed"
+  | "circle-center-axis" | "circle-three-point" | "arc" | "sector"
+  | "extrude" | "regular-polyhedron" | "net"
+  | "parametric-surface" | "surface-of-revolution" | "ruled-surface" | "surface-intersection"
+  | "reflect-plane" | "rotate-axis" | "translate" | "dilate" | "project";
 
 export interface Tool3DClickInput {
   document: SolidDocument;
@@ -33,6 +41,10 @@ export interface Tool3DClickInput {
   objectId: string | null;
   selectedId?: string | null;
   world: Vec3;
+  parameter?: number;
+  expression?: string;
+  /** 拉伸为棱锥；缺省拉伸成棱柱。 */
+  pyramid?: boolean;
 }
 
 export interface Tool3DClickResult {
@@ -66,6 +78,8 @@ function objectById(document: SolidDocument, id: string | null): SolidObject | n
 
 export function apply3DToolClick(input: Tool3DClickInput): Tool3DClickResult {
   const { tool, pendingIds, pointId, objectId, world } = input;
+  const extended = apply3DExtendedToolClick(input);
+  if (extended) return extended;
   let document = input.document;
 
   if (tool === "move") {
@@ -299,6 +313,17 @@ export const TOOL3D_LABELS: Record<Tool3D, string> = {
   angle: "度量角度",
   area: "度量面积",
   volume: "度量体积",
+  line: "空间直线", ray: "空间射线", perpendicular: "空间垂线", parallel: "空间平行线",
+  "angle-bisector": "空间角平分线", vector: "向量", "common-perpendicular": "异面直线公垂线",
+  "plane-point-line": "点与直线定面", "parallel-plane": "平行平面", "perpendicular-plane": "垂直平面",
+  "perpendicular-bisector-plane": "中垂面",
+  sphere: "球（圆心+半径）", "sphere-four-point": "四点外接球", "sphere-center-point": "球（圆心+点）",
+  "sphere-inscribed": "内切球", "circle-center-axis": "圆（圆心+轴）", "circle-three-point": "三点圆",
+  arc: "空间圆弧", sector: "空间扇形", extrude: "拉伸面", "regular-polyhedron": "正多面体", net: "展开图",
+  "parametric-surface": "参数曲面 z=f(x,y)", "surface-of-revolution": "旋转曲面",
+  "ruled-surface": "直纹面", "surface-intersection": "两平面交线",
+  "reflect-plane": "关于平面对称", "rotate-axis": "绕轴旋转", translate: "空间平移",
+  dilate: "空间位似", project: "平行光投影",
 };
 
 export const TOOL3D_HINTS: Record<Tool3D, string> = {
@@ -311,6 +336,23 @@ export const TOOL3D_HINTS: Record<Tool3D, string> = {
   angle: "依次点击三个已有点，第二个点为顶点",
   area: "点击已有的面，或选择至少三个顶点后生成面并度量面积",
   volume: "点击已有的面，或依次点击四个顶点组成四面体",
+  line: "选择两个点构造空间直线", ray: "选择起点和方向点构造空间射线",
+  perpendicular: "选择一个点、一条基准线和一个方向参考点", parallel: "选择一个点和一条基准线",
+  "angle-bisector": "选择三个点，第二个点为顶点", vector: "选择起点和终点构造带箭头向量",
+  "common-perpendicular": "依次选择两条异面直线，构造公垂线方向",
+  "plane-point-line": "选择直线外一点和一条直线", "parallel-plane": "选择一个点和一个基准平面",
+  "perpendicular-plane": "选择一个点和一个基准平面", "perpendicular-bisector-plane": "选择两个点构造中垂面",
+  sphere: "选择球心，使用当前半径参数构造球", "sphere-four-point": "选择四个不共面的点构造外接球",
+  "sphere-center-point": "选择球心和球上一点", "sphere-inscribed": "选择四个顶点构造内切球",
+  "circle-center-axis": "依次选择圆心、轴线和圆上一点", "circle-three-point": "选择三个不共线的点",
+  arc: "选择三个点确定空间圆弧", sector: "选择三个点确定空间扇形",
+  extrude: "先选择面，再选择目标顶点；按住 Shift 点击可拉伸成棱锥",
+  "regular-polyhedron": "添加正四面体模型", net: "选择三角形或四边形面生成展开图",
+  "parametric-surface": "输入 z=f(x,y) 后点击创建参数曲面", "surface-of-revolution": "选择空间圆和轴线生成旋转曲面",
+  "ruled-surface": "依次选择两条空间线", "surface-intersection": "依次选择两个不平行的平面",
+  "reflect-plane": "先选择空间点，再选择对称平面", "rotate-axis": "先选择空间点，再选择旋转轴；默认 90°",
+  translate: "先选择空间点，再选择向量起点与终点", dilate: "先选择空间点，再选择位似中心；默认比例 2",
+  project: "先选择空间点，再选择投影平面",
 };
 
 export function measureAnchorLabel(object: SolidDocument, target: SolidObject): string {

@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight, Blocks, Box, ChevronDown, Circle, CircleDot, Compass, Cone, Crosshair,
-  Cuboid, Cylinder, Dot, Equal, Eye, EyeOff, FlaskConical, GitCommitHorizontal, Grid2x2,
-  Layers, LocateFixed, Minus, MousePointer2, MoveUpRight, Package, Pentagon,
-  Plus, Pyramid, Redo2, RotateCcw, Ruler, Slash, Square,
+  ArrowUpRight, Blocks, Box, ChevronDown, Cone,
+  Cuboid, Cylinder, Eye, EyeOff, FlaskConical, Grid2x2,
+  Layers, LocateFixed, Minus, Package,
+  Plus, Pyramid, Redo2, RotateCcw, Slash,
   Trash2, Triangle, Undo2, Waypoints, X, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
 import { TOOL2D_HINTS, TOOL2D_LABELS, type Tool2D } from "@/lib/geometry2d-tools";
 import { TOOL3D_HINTS, TOOL3D_LABELS, type Tool3D } from "@/lib/geometry3d-tools";
 import { MATH_MODEL_PRESETS, type MathModelId } from "@/lib/math-lab-models";
+import { MATH_LAB_2D_TOOL_ICONS as TOOL2D_ICONS, MATH_LAB_3D_TOOL_ICONS as TOOL3D_ICONS } from "./MathLabToolCatalog";
 import {
   DEFAULT_MATH_LAB_QUICK_ACTIONS,
   MATH_LAB_QUICK_ACTION_STORAGE_KEY,
@@ -21,15 +22,6 @@ import {
 } from "@/lib/math-lab-classroom";
 import { Modal } from "@/components/ui/Modal";
 
-const TOOL2D_ICONS: Record<Tool2D, LucideIcon> = {
-  move: MousePointer2, point: Dot, segment: Minus, line: Slash, ray: MoveUpRight,
-  polygon: Pentagon, circle: Circle, midpoint: GitCommitHorizontal, intersection: Crosshair,
-  perpendicular: Compass, parallel: Equal, length: Ruler, angle: Compass, area: Triangle,
-};
-const TOOL3D_ICONS: Record<Tool3D, LucideIcon> = {
-  move: MousePointer2, point: Dot, edge: Minus, face: Square, midpoint: CircleDot,
-  distance: Ruler, angle: Compass, area: Triangle, volume: Box,
-};
 const MODEL_ICONS: Record<MathModelId, LucideIcon> = {
   cube: Box, cuboid: Cuboid, parallelepiped: Package, prism: Layers, regularPrism: Blocks,
   pyramid: Pyramid, tetrahedron: Triangle, cylinder: Cylinder, cone: Cone,
