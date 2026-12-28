@@ -75,6 +75,7 @@ import {
   type QuestionDuplicateResolution,
 } from "@/components/extract/QuestionDuplicateReviewModal";
 import { AddToBasketDropdown } from "@/components/basket/AddToBasketDropdown";
+import { BatchQuestionBasketModal } from "@/components/basket/BatchQuestionBasketModal";
 import { DocumentDownloadButton } from "@/components/resource/DocumentDownloadButton";
 import { DocumentFormatIcon } from "@/components/resource/DocumentFormatIcon";
 import { DonationQuestionComparison } from "@/components/resource/DonationQuestionComparison";
@@ -653,6 +654,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [batchWorking, setBatchWorking] = useState(false);
   const [batchMergeQuestions, setBatchMergeQuestions] = useState<{ target: Question; source: Question } | null>(null);
   const [batchAttributeIds, setBatchAttributeIds] = useState<string[] | null>(null);
+  const [batchBasketQuestionIds, setBatchBasketQuestionIds] = useState<string[] | null>(null);
   const [batchDirectoryMode, setBatchDirectoryMode] = useState<LeftTab | null>(null);
   const [batchDirectoryIds, setBatchDirectoryIds] = useState<string[]>([]);
   const [batchShareLink, setBatchShareLink] = useState("");
@@ -2805,6 +2807,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       case "folder":
         openCreateFolderFromSelection();
         break;
+      case "basket": {
+        const ids = selectedResourceRefs()
+          .filter((ref) => ref.resourceType === "question")
+          .map((ref) => ref.resourceId);
+        if (ids.length === 0) {
+          toast.warning("请先选择要加入资源篮的题目");
+        } else {
+          setBatchBasketQuestionIds(ids);
+        }
+        break;
+      }
       case "folderAdd":
         openBatchFolderMove();
         break;
@@ -4910,6 +4923,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             <option value="delete">批量删除</option>
             <option value="donate">捐赠到平台</option>
             {resourceSelections.size >= 2 && <option value="folder">创建专辑</option>}
+            {selectedResourceRefs().some((ref) => ref.resourceType === "question") && (
+              <option value="basket">批量添加到资源篮</option>
+            )}
             {isResourceFolderType(activeTab) && resourceFolders.length > 0 && selectedResourceRefs().every((ref) => ref.resourceType === activeTab) && (
               <option value="folderAdd">添加到专辑</option>
             )}
@@ -4918,6 +4934,18 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             {isTreeEnabled("method") && <option value="method">新增统一的思想方法</option>}
           </select>
         </div>
+      )}
+
+      {batchBasketQuestionIds && (
+        <BatchQuestionBasketModal
+          open
+          questionIds={batchBasketQuestionIds}
+          onClose={() => setBatchBasketQuestionIds(null)}
+          onSaved={() => {
+            setResourceSelections(new Set());
+            setResourceRefreshToken((value) => value + 1);
+          }}
+        />
       )}
 
       {batchAttributeIds && (

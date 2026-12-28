@@ -70,6 +70,16 @@ describe("basket membership RPC", () => {
     expect(remaining.map((item) => item.id)).toEqual(["basket-b"]);
   });
 
+  it("adds multiple questions through the authenticated batch endpoint", async () => {
+    const { state, store } = fixture();
+    const result = await invokeRpc(store, session, "basket", "addQuestionsToBasket", [
+      teacher.id, "basket-b", ["question-1", "question-1"],
+    ]);
+    expect(result).toEqual({ addedQuestionIds: ["question-1"], alreadyContainedQuestionIds: [] });
+    expect((state.baskets as Array<{ id: string; questionIds: string[] }>)
+      .find((item) => item.id === "basket-b")?.questionIds).toEqual(["question-1"]);
+  });
+
   it("rejects changing another teacher's identity or basket", async () => {
     const { store } = fixture();
 
@@ -79,6 +89,13 @@ describe("basket membership RPC", () => {
 
     await expect(invokeRpc(store, session, "basket", "updateQuestionBaskets", [
       teacher.id, "question-1", ["basket-other"], [],
+    ])).rejects.toThrow("资源篮不存在或无权操作");
+
+    await expect(invokeRpc(store, session, "basket", "addQuestionsToBasket", [
+      "teacher-2", "basket-b", ["question-1"],
+    ])).rejects.toThrow("无权以其他教师身份执行操作");
+    await expect(invokeRpc(store, session, "basket", "addQuestionsToBasket", [
+      teacher.id, "basket-other", ["question-1"],
     ])).rejects.toThrow("资源篮不存在或无权操作");
 
     await expect(invokeRpc(store, session, "basket", "listBasketsForQuestion", [

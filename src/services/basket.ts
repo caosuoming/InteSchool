@@ -2,6 +2,11 @@ import { rpcCall } from "./api";
 
 import type { Basket } from "@/types";
 
+export interface BatchAddQuestionsResult {
+  addedQuestionIds: string[];
+  alreadyContainedQuestionIds: string[];
+}
+
 export interface BasketAudience {
   classIds?: string[];
   studentIds?: string[];
@@ -57,6 +62,14 @@ export const basketService = {
     removeBasketIds: string[],
   ): Promise<{ addedBasketIds: string[]; removedBasketIds: string[] }> {
     return rpcCall("basket", "updateQuestionBaskets", [teacherId, questionId, addBasketIds, removeBasketIds]) as any;
+  },
+
+  async addQuestionsToBasket(
+    teacherId: string,
+    basketId: string,
+    questionIds: string[],
+  ): Promise<BatchAddQuestionsResult> {
+    return rpcCall("basket", "addQuestionsToBasket", [teacherId, basketId, questionIds]) as any;
   },
 
   async addMaterial(basketId: string, materialId: string): Promise<void> {

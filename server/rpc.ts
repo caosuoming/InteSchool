@@ -501,7 +501,7 @@ const SUBJECT_GUARDED_COLLECTIONS = new Set([
 ]);
 /** 以教师 ID 为首参、需单独校验学科的资源篮与专辑写操作。 */
 const TEACHER_SCOPED_MUTATIONS: Partial<Record<ServiceName, readonly string[]>> = {
-  basket: ["addQuestionToDefault", "setDefaultBasket", "updateQuestionBaskets", "addQuestion", "addMaterial", "removeQuestion", "removeMaterial"],
+  basket: ["addQuestionToDefault", "setDefaultBasket", "updateQuestionBaskets", "addQuestion", "addQuestionsToBasket", "addMaterial", "removeQuestion", "removeMaterial"],
   resourceFolder: ["removeResourceFromAll", "createFolder"],
 };
 /** 专辑可以容纳的资源库类型与其集合名。 */
@@ -789,7 +789,11 @@ function authorize(
 
   // 以教师 ID 为首参的资源篮/专辑写操作：目标记录必须属于当前学科。
   if (TEACHER_SCOPED_MUTATIONS[service]?.includes(method)) {
-    if (service === "basket" && method === "updateQuestionBaskets") {
+    if (service === "basket" && method === "addQuestionsToBasket") {
+      assertSubjectScopedIds(state, teacher, "baskets", [normalizedArgs[1]]);
+      assertSubjectScopedIds(state, teacher, "questions",
+        Array.isArray(normalizedArgs[2]) ? normalizedArgs[2] : []);
+    } else if (service === "basket" && method === "updateQuestionBaskets") {
       assertSubjectScopedIds(state, teacher, "questions", [normalizedArgs[1]]);
       assertSubjectScopedIds(state, teacher, "baskets", [
         ...(Array.isArray(normalizedArgs[2]) ? normalizedArgs[2] : []),
