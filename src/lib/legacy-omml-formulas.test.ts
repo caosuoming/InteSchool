@@ -136,6 +136,14 @@ n\cdot\overrightarrow{AB}=4\sqrt{3}x=0,
     );
   });
 
+  it("keeps rows after the crossed matrix delimiter from issue 1845", () => {
+    const source = String.raw`\left\{\begin{matrix} \begin{matrix} \Delta ={(-8m)}^{2}-4\times 12({m}^{2}+4)=16{m}^{2}-192>0 \\ {y}_{1}+{y}_{2}=\frac{8m}{{m}^{2}+4}>0 \end{matrix}\right. \\ {y}_{1}{y}_{2}=\frac{12}{{m}^{2}+4}>0 \end{matrix}`;
+    const expected = String.raw`$\left\{\begin{matrix} \Delta ={(-8m)}^{2}-4\times 12({m}^{2}+4)=16{m}^{2}-192>0 \\ {y}_{1}+{y}_{2}=\frac{8m}{{m}^{2}+4}>0  \\ {y}_{1}{y}_{2}=\frac{12}{{m}^{2}+4}>0 \end{matrix}\right.$`;
+    expect(normalizeLegacyOmmlMathText(source)).toBe(expected);
+    expect(normalizeLegacyOmmlMathText(`$${source}$`)).toBe(expected);
+    expect(normalizeLegacyOmmlMathText(expected)).toBe(expected);
+  });
+
   it("repairs malformed negative implication symbols in stored answers", () => {
     expect(normalizeLegacyOmmlMathText(String.raw`所以p\overset{}\Rightarrow }q。`))
       .toBe(String.raw`所以$p\nRightarrow q$。`);
