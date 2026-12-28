@@ -32,7 +32,7 @@ describe("subject-filtered indexed question pages", () => {
     }
   });
 
-  it("preserves explicit subjects and legacy affiliation inheritance", async () => {
+  it("preserves explicit subjects and current-affiliation inheritance", async () => {
     const sql = new PGlite();
     try {
       await sql.exec(`
@@ -60,8 +60,8 @@ describe("subject-filtered indexed question pages", () => {
       await record("empty-subject", "school-a", " ");
       const owner = {
         id: "teacher-1",
-        subject: "物理",
         schoolId: "school-a",
+        subject: "物理",
         currentAffiliationId: "aff-a",
         affiliations: [
           { id: "aff-a", schoolId: "school-a", subject: "物理", subjects: ["数学", "物理"] },
@@ -76,19 +76,22 @@ describe("subject-filtered indexed question pages", () => {
         { teacherId: owner.id, subject }, 1, 20, "newest", owner.id,
       );
 
+      await sql.query("INSERT INTO app_records VALUES ('questions', 'foreign-review', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({ id: "foreign-review", teacherId: owner.id, schoolId: "school-a", subject: "英语", subjectReviewRequired: true })]);
       const crossSchool = await store.searchQuestionPage({
         teacherId: owner.id, subject: "物理", ownerSubjectSchoolId: "school-a",
       }, 1, 20, "newest", owner.id);
+      const personalReview = await getPage("英语");
+      expect(personalReview.items.map((item) => item.id)).toContain("foreign-review");
       expect(crossSchool.items.map((item) => item.id).sort()).toEqual([
-        "history-legacy", "physics-explicit", "unknown-legacy",
+        "empty-subject", "history-legacy", "math-legacy", "physics-explicit", "unknown-legacy",
       ]);
       const math = await getPage("数学");
-      expect(math.total).toBe(4);
-      expect(math.items.map((item) => item.id).sort()).toEqual([
-        "empty-subject", "math-explicit", "math-legacy", "unknown-legacy",
-      ]);
+      expect(math.total).toBe(2);
+      expect(math.items.map((item) => item.id).sort()).toEqual(["foreign-review", "math-explicit"]);
       const physics = await getPage("物理");
-      expect(physics.items.map((item) => item.id)).toEqual(["physics-explicit"]);
+      expect(physics.items.map((item) => item.id).sort()).toEqual([
+        "empty-subject", "foreign-review", "math-legacy", "physics-explicit", "unknown-legacy",
+      ]);
       const history = await getPage("历史");
       expect(history.items.map((item) => item.id)).toEqual(["history-legacy"]);
     } finally {

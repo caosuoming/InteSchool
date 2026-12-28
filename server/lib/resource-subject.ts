@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { personalResourceScopeId } from "../../src/lib/personal-resource-scope.js";
 import type { AppState, TeacherRecord } from "../types.js";
 
 const teacherIndexes = new WeakMap<readonly TeacherRecord[], Map<string, TeacherRecord>>();
+const LEGACY_SUBJECT_CUTOFF = "2026-12-25T01:40:03Z";
+const DIRECTORY_COLLECTIONS = ["chapters", "knowledgePoints", "thoughtMethods", "errorReasons", "schoolChapters", "schoolKnowledgePoints"] as const;
+const DIRECTORY_FIELDS = ["chapterIds", "knowledgePointIds", "thoughtMethodIds", "errorReasonIds"] as const;
 
 export function teacherById(teachers: readonly TeacherRecord[], id: unknown): TeacherRecord | undefined {
   if (typeof id !== "string") return undefined;
@@ -14,33 +18,108 @@ export function teacherById(teachers: readonly TeacherRecord[], id: unknown): Te
   return index.get(id);
 }
 
-/** Older resources did not persist their subject. Assign them to the first approved subject. */
-export function resourceSubject(state: AppState, resource: Record<string, unknown>): string {
+type Affiliation = Record<string, unknown>;
+function affiliationSubject(affiliation: Affiliation | null | undefined): string {
+  const current = typeof affiliation?.subject === "string" ? affiliation.subject.trim() : "";
+  if (current) return current;
+  const subjects = Array.isArray(affiliation?.subjects) ? affiliation.subjects : [];
+  return typeof subjects[0] === "string" ? subjects[0].trim() : "";
+}
+
+function resourceAffiliation(owner: TeacherRecord, resource: Record<string, unknown>): Affiliation | undefined {
+  const affiliations = owner.affiliations || [];
+  return affiliations.find((item) => item.schoolId === resource.schoolId)
+    || affiliations.find((item) => item.id === owner.currentAffiliationId);
+}
+
+function affiliationSubjects(owner: TeacherRecord, affiliation: Affiliation | undefined): string[] {
+  const values = Array.isArray(affiliation?.subjects) ? affiliation.subjects : [];
+  return [...new Set(values.filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.trim()))];
+}
+
+function stringIds(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
+}
+
+interface SubjectInferenceIndex {
+  directorySubjects: Map<string, string>;
+  linkedSubjects: Map<string, string>;
+  references: unknown[];
+}
+const inferenceIndexes = new WeakMap<AppState, SubjectInferenceIndex>();
+function inferenceIndex(state: AppState): SubjectInferenceIndex {
+  const references = [...DIRECTORY_COLLECTIONS, "questions", "examPapers", "lectures", "documents", "schoolBackups"]
+    .map((collection) => state[collection]);
+  const cached = inferenceIndexes.get(state);
+  if (cached && cached.references.every((value, index) => value === references[index])) return cached;
+  const directorySubjects = new Map<string, string>();
+  const linkedSubjects = new Map<string, string>();
+  for (const collection of DIRECTORY_COLLECTIONS) {
+    for (const record of (state[collection] || []) as Array<Record<string, unknown>>) {
+      if (typeof record.id === "string" && typeof record.subject === "string" && record.subject.trim()) directorySubjects.set(record.id, record.subject.trim());
+    }
+  }
+  for (const collection of ["questions", "examPapers", "lectures", "documents", "schoolBackups"] as const) {
+    for (const record of (state[collection] || []) as Array<Record<string, unknown>>) {
+      if (typeof record.id === "string" && typeof record.subject === "string" && record.subject.trim()) linkedSubjects.set(record.id, record.subject.trim());
+    }
+  }
+  const index = { directorySubjects, linkedSubjects, references };
+  inferenceIndexes.set(state, index);
+  return index;
+}
+
+/** Infer only from explicit relationships. Never guess a subject from a multi-subject affiliation. */
+export function inferResourceSubject(state: AppState, resource: Record<string, unknown>, index = inferenceIndex(state)): string {
   if (typeof resource.subject === "string" && resource.subject.trim()) return resource.subject.trim();
   const owner = teacherById(state.teachers, resource.teacherId);
   if (!owner) return "";
-  const affiliations = owner.affiliations || [];
-  const affiliation = affiliations.find((item) => item.schoolId === resource.schoolId)
-    || affiliations.find((item) => item.id === owner.currentAffiliationId);
-  const subjects = affiliation?.subjects;
-  if (Array.isArray(subjects) && subjects.length && typeof subjects[0] === "string") return subjects[0];
-  return String(affiliation?.subject || owner.subject || "");
+  const affiliation = resourceAffiliation(owner, resource);
+  const subjects = affiliationSubjects(owner, affiliation);
+  const evidence = new Set<string>();
+  for (const field of DIRECTORY_FIELDS) for (const id of stringIds(resource[field])) {
+    const subject = index.directorySubjects.get(id);
+    if (subject) evidence.add(subject);
+  }
+  const linkedIds = new Set<string>();
+  if (typeof resource.sourceResourceId === "string") linkedIds.add(resource.sourceResourceId);
+  for (const id of [...stringIds(resource.sourceDocIds), ...(typeof resource.sourceDocId === "string" ? [resource.sourceDocId] : [])]) linkedIds.add(id);
+  const walkQuestions = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(walkQuestions); return; }
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "questionId" && typeof child === "string") linkedIds.add(child);
+      else if (key !== "children" && key !== "sections" && key !== "questions") continue;
+      walkQuestions(child);
+    }
+  };
+  walkQuestions(resource);
+  for (const id of linkedIds) {
+    const subject = index.linkedSubjects.get(id);
+    if (subject) evidence.add(subject);
+  }
+  for (const record of (state.schoolBackups || []) as Array<Record<string, unknown>>) {
+    if (record.fromTeacherId === resource.teacherId && record.sourceResourceId === resource.id
+      && typeof record.subject === "string" && record.subject.trim()) evidence.add(record.subject.trim());
+  }
+  const candidates = [...evidence].filter((subject) => !subjects.length || subjects.includes(subject));
+  if (candidates.length === 1) return candidates[0];
+  // A single approved subject is unambiguous even when there are no directory links.
+  return candidates.length === 0 && subjects.length === 1 ? subjects[0] : "";
 }
 
-/**
- * 当前身份下选中的学科。
- * 个人身份（无学校）同样按当前学科隔离资源；没有任何所属单位时返回空字符串，
- * 表示不做学科过滤，兼容历史账号与仅含最小字段的教师记录。
- */
+/** Older resources did not persist their subject. */
+export function resourceSubject(state: AppState, resource: Record<string, unknown>): string {
+  return inferResourceSubject(state, resource) || affiliationSubject(resourceAffiliation(teacherById(state.teachers, resource.teacherId) || { affiliations: [] } as TeacherRecord, resource));
+}
+
 export function selectedSubject(teacher: TeacherRecord): string {
   const affiliations = teacher.affiliations || [];
   const affiliation = affiliations.find((item) => item.id === teacher.currentAffiliationId)
     || affiliations.find((item) => item.isCurrent);
-  if (!affiliation) return "";
-  return String(affiliation.subject || teacher.subject || "").trim();
+  return affiliation ? affiliationSubject(affiliation) || String(teacher.subject || "").trim() : "";
 }
 
-/** 资源归属的身份范围：学校身份为学校 ID，个人身份为个人资源范围 ID。 */
 export function teacherResourceScope(teacher: TeacherRecord): string {
   return teacher.schoolId || personalResourceScopeId(teacher.id);
 }
@@ -49,51 +128,127 @@ export const SUBJECT_RESOURCE_COLLECTIONS = [
   "questions", "examPapers", "lectures", "coursewares", "materials", "resourceFolders", "baskets",
 ] as const;
 
-/**
- * 判断资源是否属于当前学科。
- *
- * - 未设置学科时不做过滤（历史账号、缺少所属单位的教师记录）。
- * - 其他身份范围（其他学校）的资源保持可见，避免跨身份切换时丢失个人资源（#1533）。
- * - 当前身份范围内的资源必须与当前学科一致，其他学科一律不可见。
- */
-export function isSubjectScopedResource(
-  state: AppState,
-  teacher: TeacherRecord,
-  resource: Record<string, unknown>,
-): boolean {
-  const subject = selectedSubject(teacher);
-  if (!subject) return true;
-  const scope = teacherResourceScope(teacher);
-  if (typeof resource.schoolId === "string" && resource.schoolId !== scope) return true;
-  return resourceSubject(state, resource) === subject;
+function legacyReviewRequired(resource: Record<string, unknown>): boolean {
+  return typeof recordDate(resource) !== "string" || recordDate(resource)! < LEGACY_SUBJECT_CUTOFF;
 }
 
-/** 跨学科写入必须被服务端拒绝，不能只依赖前端不展示。 */
-export function assertSubjectScope(
-  state: AppState,
-  teacher: TeacherRecord,
-  resource: Record<string, unknown>,
-  message = "该资源不属于当前学科，请切换到对应学科后再操作",
-): void {
+function recordDate(resource: Record<string, unknown>): string | undefined {
+  return typeof resource.createdAt === "string" && resource.createdAt ? resource.createdAt : undefined;
+}
+
+function inheritedResourceSubject(state: AppState, resource: Record<string, unknown>): string {
+  const owner = teacherById(state.teachers, resource.teacherId);
+  if (!owner) return "";
+  return affiliationSubject(resourceAffiliation(owner, resource)) || String(owner.subject || "").trim();
+}
+
+export function isSubjectScopedResource(state: AppState, teacher: TeacherRecord, resource: Record<string, unknown>): boolean {
+  const subject = selectedSubject(teacher);
+  if (!subject) return true;
+  if (typeof resource.schoolId === "string" && resource.schoolId !== teacherResourceScope(teacher)) return true;
+  const inferred = resource.subjectReviewRequired === true
+    ? inferResourceSubject(state, { ...resource, subject: undefined })
+    : inferResourceSubject(state, resource);
+  if (inferred) return inferred === subject;
+  if (resource.subjectReviewRequired === true) {
+    const owner = teacherById(state.teachers, resource.teacherId);
+    const available = owner ? affiliationSubjects(owner, resourceAffiliation(owner, resource)) : [];
+    return !available.length || available.includes(subject);
+  }
+  return inheritedResourceSubject(state, resource) === subject;
+}
+
+export function assertSubjectScope(state: AppState, teacher: TeacherRecord, resource: Record<string, unknown>, message = "该资源不属于当前学科，请切换到对应学科后再操作"): void {
   if (!isSubjectScopedResource(state, teacher, resource)) throw new Error(message);
 }
 
-/**
- * 切换学科前，为尚未记录学科的历史资源补写原学科，
- * 避免旧资源在切换后整体跟随新学科而“消失”或被重新归类。
- */
+/** Switching subjects must not bulk-label unrelated historical resources. */
 export function backfillResourceSubjects(state: AppState, teacherId: string, subject: string): void {
   const trimmed = subject.trim();
   if (!trimmed) return;
   for (const collection of SUBJECT_RESOURCE_COLLECTIONS) {
     const records = state[collection];
     if (!Array.isArray(records)) continue;
-    state[collection] = (records as Record<string, unknown>[]).map((record) => (
-      record.teacherId === teacherId && (typeof record.subject !== "string" || !record.subject.trim())
-        ? { ...record, subject: trimmed }
-        : record
-    ));
+    state[collection] = (records as Record<string, unknown>[]).map((record) => {
+      if (record.teacherId !== teacherId || (typeof record.subject === "string" && record.subject.trim())) return record;
+      const inferred = inferResourceSubject(state, record);
+      if (inferred) return { ...record, subject: inferred, subjectReviewRequired: undefined };
+      return { ...record, subject: trimmed,
+        subjectReviewRequired: legacyReviewRequired(record) || undefined };
+    });
   }
+}
+
+/** Startup migration: infer each record and make pre-#1772 ambiguous records visible for review. */
+export function backfillResourceSubjectsByInference(state: AppState): number {
+  let changed = 0;
+  for (const collection of SUBJECT_RESOURCE_COLLECTIONS) {
+    const records = state[collection];
+    if (!Array.isArray(records)) continue;
+    state[collection] = (records as Record<string, unknown>[]).map((record) => {
+      const stored = typeof record.subject === "string" && record.subject.trim();
+      if (stored && !legacyReviewRequired(record) && record.subjectReviewRequired !== true) return record;
+      const explicit = inferResourceSubject(state, stored ? { ...record, subject: undefined } : record);
+      const inferred = explicit || (stored ? record.subject as string : resourceSubject(state, record));
+      const reviewRequired = !explicit && legacyReviewRequired(record);
+      if (!inferred && !reviewRequired) return record;
+      const subject = typeof inferred === "string" && inferred.trim() ? inferred.trim() : "";
+      const previous = typeof record.subject === "string" ? record.subject.trim() : "";
+      if (previous === subject && Boolean(record.subjectReviewRequired) === reviewRequired) return record;
+      changed++;
+      return { ...record, subject: subject || undefined, subjectReviewRequired: reviewRequired || undefined };
+    });
+  }
+  return changed;
+}
+
+export interface ResourceReclassificationChange {
+  collection: typeof SUBJECT_RESOURCE_COLLECTIONS[number];
+  id: string;
+  title: string;
+  from: string;
+  to: string;
+  reviewRequired: boolean;
+}
+
+export function historicalResourceReclassification(state: AppState, teacherId: string): ResourceReclassificationChange[] {
+  const changes: ResourceReclassificationChange[] = [];
+  for (const collection of SUBJECT_RESOURCE_COLLECTIONS) {
+    for (const record of (state[collection] || []) as Array<Record<string, unknown>>) {
+      if (record.teacherId !== teacherId || typeof record.id !== "string") continue;
+      const from = typeof record.subject === "string" ? record.subject.trim() : "";
+      const explicit = inferResourceSubject(state, { ...record, subject: undefined });
+      const inherited = resourceSubject(state, { ...record, subject: undefined });
+      const inferred = explicit || (!from || (legacyReviewRequired(record) && record.subjectReviewRequired === true) ? inherited : "");
+      const reviewRequired = !explicit && legacyReviewRequired(record) && (!from || record.subjectReviewRequired === true);
+      const to = inferred || from;
+      if (to === from && Boolean(record.subjectReviewRequired) === reviewRequired) continue;
+      if (!to) continue;
+      changes.push({ collection, id: record.id,
+        title: String(record.title || record.name || record.fileName || record.id), from, to, reviewRequired });
+    }
+  }
+  return changes.sort((a, b) => a.collection.localeCompare(b.collection) || a.id.localeCompare(b.id));
+}
+
+export function resourceReclassificationToken(teacherId: string, changes: readonly ResourceReclassificationChange[]): string {
+  return createHash("sha256").update(JSON.stringify({ teacherId, changes })).digest("hex");
+}
+
+export function applyHistoricalResourceReclassification(state: AppState, teacherId: string, token: string): number {
+  const changes = historicalResourceReclassification(state, teacherId);
+  if (resourceReclassificationToken(teacherId, changes) !== token) throw new Error("资源归属已变化，请重新预览后再确认");
+  if (!changes.length) return 0;
+  for (const collection of SUBJECT_RESOURCE_COLLECTIONS) {
+    const byId = new Map(changes.filter((change) => change.collection === collection).map((change) => [change.id, change]));
+    if (!byId.size) continue;
+    state[collection] = ((state[collection] || []) as Array<Record<string, unknown>>).map((record) => {
+      const change = typeof record.id === "string" ? byId.get(record.id) : undefined;
+      if (!change || record.teacherId !== teacherId) return record;
+      return { ...record, subject: change.to, subjectReviewRequired: change.reviewRequired || undefined };
+    });
+  }
+  return changes.length;
 }
 
 export function tagNewPersonalResources(state: AppState, teacher: TeacherRecord, before: Map<string, Set<string>>): void {
@@ -106,13 +261,9 @@ export function tagNewPersonalResources(state: AppState, teacher: TeacherRecord,
     if (!existing || !Array.isArray(resources)) continue;
     for (const resource of resources as Record<string, unknown>[]) {
       if (resource.teacherId === teacher.id && typeof resource.id === "string" && !existing.has(resource.id)) {
-        // An extracted/duplicated document can keep its source school's scope.
-        // In that case, preserve the source affiliation's subject instead of
-        // silently reclassifying it under the currently selected school.
-        // 个人身份的资源范围是 personal-directory:<id>，同样按当前学科归属。
         resource.subject = typeof resource.schoolId === "string" && resource.schoolId !== scope
-          ? resourceSubject(state, resource) || subject
-          : subject;
+          ? resourceSubject(state, resource) || subject : subject;
+        resource.subjectReviewRequired = undefined;
       }
     }
   }
@@ -124,8 +275,6 @@ export function captureResourceIds(state: AppState): Map<string, Set<string>> {
   ]));
 }
 
-export function filterPersonalResources<T extends Record<string, unknown>>(
-  state: AppState, teacher: TeacherRecord, resources: T[],
-): T[] {
+export function filterPersonalResources<T extends Record<string, unknown>>(state: AppState, teacher: TeacherRecord, resources: T[]): T[] {
   return resources.filter((resource) => isSubjectScopedResource(state, teacher, resource));
 }

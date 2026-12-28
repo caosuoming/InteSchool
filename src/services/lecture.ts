@@ -1,4 +1,5 @@
 import { rpcCall } from "./api";
+type RequestOptions = { signal?: AbortSignal };
 
 import type {
   AnswerSheetSnapshot,
@@ -67,8 +68,8 @@ export const lectureService = {
     return rpcCall("lecture", "getAnnotationSummary", [id, null]);
   },
 
-  async getLecture(id: string): Promise<Lecture | null> {
-    return rpcCall("lecture", "getLecture", [id]) as any;
+  async getLecture(id: string, options: RequestOptions = {}): Promise<Lecture | null> {
+    return rpcCall("lecture", "getLecture", [id], options) as any;
   },
 
   async listPublishedAnswerSheets(): Promise<Lecture[]> {
@@ -113,8 +114,8 @@ export const lectureService = {
     return rpcCall("lecture", "listAnswerSheetSnapshots", [id]) as any;
   },
 
-  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
-    return rpcCall("lecture", "getAnswerSheetSnapshot", [id, revisionId]) as any;
+  async getAnswerSheetSnapshot(id: string, revisionId?: string, options: RequestOptions = {}): Promise<AnswerSheetSnapshot | null> {
+    return rpcCall("lecture", "getAnswerSheetSnapshot", [id, revisionId], options) as any;
   },
 
   async listColumnTemplates(teacherId: string, schoolId: string): Promise<LectureColumnTemplate[]> {

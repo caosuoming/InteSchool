@@ -13,6 +13,7 @@ import type {
 import { db } from "../runtime-db.js";
 import type { TeacherRecord } from "../types.js";
 import { publishAnswerSheetsForUsage } from "./document-resource-lock.js";
+import { generateAnswerSheetCover } from "./answer-sheet-cover.js";
 import type { UsageImportItem, UsageMetadataUpdate } from "../../src/lib/exam-usage-spreadsheet.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
 import { questionService, recordQuestionUsage } from "./question.js";
@@ -401,6 +402,13 @@ export const examPaperService = {
       return updated;
     }));
     if (!updated) throw new Error("试卷不存在");
+    if (updated.answerSheetPublishedAt && !updated.answerSheetCoverUrl) {
+      const answerSheetCoverUrl = await generateAnswerSheetCover(updated, "paper");
+      if (answerSheetCoverUrl) {
+        db.update("examPapers", (list) => list.map((item) => item.id === id ? { ...item, answerSheetCoverUrl } : item));
+        updated = { ...updated, answerSheetCoverUrl };
+      }
+    }
     return withDerivedKnowledgePoints(updated);
   },
 

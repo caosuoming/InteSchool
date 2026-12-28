@@ -7,7 +7,22 @@ import type {
   UserQuotaSnapshot,
 } from "@/types";
 
+export interface HistoricalResourceReclassificationPreview {
+  changes: Array<{ collection: string; id: string; title: string; from: string; to: string; reviewRequired: boolean }>;
+  total: number;
+  inferred: number;
+  reviewRequired: number;
+  token: string;
+}
+
 export const quotaService = {
+  async previewHistoricalResourceReclassification(): Promise<HistoricalResourceReclassificationPreview> {
+    return rpcCall("quota", "previewHistoricalResourceReclassification", [null]);
+  },
+
+  async reclassifyHistoricalResources(token: string): Promise<{ updated: number; reviewRequired: number }> {
+    return rpcCall("quota", "reclassifyHistoricalResources", [token, null]);
+  },
   async getQuota(targetTeacherId: string): Promise<UserQuotaSnapshot> {
     return rpcCall("quota", "getQuota", [targetTeacherId, null]) as Promise<UserQuotaSnapshot>;
   },

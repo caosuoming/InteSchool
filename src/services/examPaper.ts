@@ -1,4 +1,5 @@
 import { rpcCall } from "./api";
+type RequestOptions = { signal?: AbortSignal };
 import type { UsageImportItem, UsageMetadataUpdate } from "@/lib/exam-usage-spreadsheet";
 
 import type {
@@ -61,8 +62,8 @@ export const examPaperService = {
     return rpcCall("examPaper", "getAnnotationSummary", [id, null]);
   },
 
-  async getPaper(id: string): Promise<ExamPaper | null> {
-    return rpcCall("examPaper", "getPaper", [id]) as any;
+  async getPaper(id: string, options: RequestOptions = {}): Promise<ExamPaper | null> {
+    return rpcCall("examPaper", "getPaper", [id], options) as any;
   },
 
   async listPublishedAnswerSheets(): Promise<ExamPaper[]> {
@@ -107,8 +108,8 @@ export const examPaperService = {
     return rpcCall("examPaper", "listAnswerSheetSnapshots", [id]) as any;
   },
 
-  async getAnswerSheetSnapshot(id: string, revisionId?: string): Promise<AnswerSheetSnapshot | null> {
-    return rpcCall("examPaper", "getAnswerSheetSnapshot", [id, revisionId]) as any;
+  async getAnswerSheetSnapshot(id: string, revisionId?: string, options: RequestOptions = {}): Promise<AnswerSheetSnapshot | null> {
+    return rpcCall("examPaper", "getAnswerSheetSnapshot", [id, revisionId], options) as any;
   },
 
   async invalidateAnswerSheet(id: string): Promise<ExamPaper> {

@@ -4,6 +4,9 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 24;
 const MAX_ENTRY_BYTES = 1024 * 1024;
 const MAX_RESOURCE_LIST_BYTES = 2 * 1024 * 1024;
+let memoryDirectoryReset: (() => void) | undefined;
+/** Shared directory subscribers use the same invalidation boundary as persistent cache. */
+export function registerResourceDirectoryReset(reset: () => void): void { memoryDirectoryReset = reset; }
 
 interface CacheEntry<T> {
   savedAt: number;
@@ -136,6 +139,7 @@ export function writeResourceCache<T>(key: string, value: T): boolean {
 }
 
 export function clearResourceCache(section?: string): void {
+  if (!section || section === "question-directory") memoryDirectoryReset?.();
   const store = storage();
   if (!store) return;
   try {

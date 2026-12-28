@@ -1,8 +1,9 @@
 import { assignYantiNumbers } from "./lib/yanti-number.js";
 import { migrateMathCoursewareMaterials } from "./lib/math-courseware-migration.js";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type {
   Question,
   QuestionFilter,
@@ -25,7 +26,7 @@ import { initializeTeacherDirectories } from "./domain/knowledge.js";
 import { createStateDraft } from "./state-draft.js";
 import { hashPassword, verifyPassword } from "./lib/password.js";
 import { createSqlClient, type SqlClient, type SqlConnection } from "./sql-client.js";
-import { resourceSubject } from "./lib/resource-subject.js";
+import { backfillResourceSubjectsByInference, resourceSubject, teacherResourceScope } from "./lib/resource-subject.js";
 import { resourceWhere, searchResourcePageSql, type ResourceCollection, type ResourcePageResult } from "./resource-page.js";
 import type { ResourceFilter, ResourceSortKey } from "../src/types/index.js";
 
@@ -211,7 +212,7 @@ export class DatabaseStore {
       const beforeMigration = store.loadState();
       const nextState = structuredClone(beforeMigration);
       const migratedMaterials = migrateMathCoursewareMaterials(nextState);
-      if (assignYantiNumbers(nextState) || migratedMaterials > 0) {
+      if (assignYantiNumbers(nextState) || migratedMaterials > 0 || backfillResourceSubjectsByInference(nextState) > 0) {
         await store.saveState(beforeMigration, nextState);
       }
       return store;
@@ -1459,6 +1460,15 @@ export class DatabaseStore {
     `, [file.id, file.ownerId, file.schoolId, file.originalName, file.mimeType, file.size, file.storageName, file.createdAt]);
   }
 
+  async saveGeneratedCover(file: StoredFile, png: Buffer): Promise<void> {
+    await writeFile(join(this.config.uploadsDir, file.storageName), png, { flag: "wx", mode: 0o600 });
+    try { await this.saveFile(file); } catch (error) {
+      const { rm } = await import("node:fs/promises");
+      await rm(join(this.config.uploadsDir, file.storageName), { force: true });
+      throw error;
+    }
+  }
+
   async getFile(id: string): Promise<StoredFile | null> {
     const result = await this.sql.query<Record<string, unknown>>(`
       SELECT id, owner_id AS "ownerId", school_id AS "schoolId", original_name AS "originalName",
@@ -1566,6 +1576,13 @@ export class DatabaseStore {
       const legacySchoolsParam = params.length;
       if (inheritedOtherSchools) params.push(affiliatedSchoolIds);
       const otherSchoolsParam = params.length;
+      const ownerScopeParam = filter.ownerSubjectSchoolId !== undefined ? params.length + 1 : 0;
+      const reviewScopeParam = params.length + 1;
+      if (!ownerScopeParam) params.push(owner ? teacherResourceScope(owner) : filter.ownerSubjectSchoolId);
+      const currentAffiliation = owner?.affiliations.find((item) => item.id === owner.currentAffiliationId) || owner?.affiliations.find((item) => item.isCurrent);
+      const approvedSubjects = Array.isArray(currentAffiliation?.subjects) ? currentAffiliation.subjects.filter((item): item is string => typeof item === "string") : [];
+      const approvedSubjectsParam = params.length + 1;
+      params.push(JSON.stringify(approvedSubjects));
       const subjectClause = `(
         btrim(coalesce(data_json->>'subject', '')) = $${subjectParam}
         OR (
@@ -1574,6 +1591,12 @@ export class DatabaseStore {
             school_id = ANY($${legacySchoolsParam}::text[])
             ${inheritedOtherSchools ? `OR NOT coalesce(school_id = ANY($${otherSchoolsParam}::text[]), false)` : ""}
           )
+        )
+        OR (
+          coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+          AND owner_id = $${viewerParam}
+          AND school_id IS NOT DISTINCT FROM $${ownerScopeParam || reviewScopeParam}
+          AND $${approvedSubjectsParam}::jsonb ? $${subjectParam}
         )
       )`;
       if (filter.ownerSubjectSchoolId !== undefined) {

@@ -18,7 +18,7 @@ import { useAuthStore } from "@/stores/auth";
 import { activeTeacherSubject } from "@/lib/math-subject";
 import { questionService, type QuestionPage } from "@/services/question";
 import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
-import { knowledgeService } from "@/services/knowledge";
+import { useQuestionDirectory, writeQuestionDirectory, type QuestionDirectoryKind as SharedDirectoryKind } from "@/lib/question-directory";
 import { isKnowledgeTreeEnabled, knowledgeTreeKinds } from "@/lib/knowledge-tree-visibility";
 import { basketService } from "@/services/basket";
 import { classService } from "@/services/class";
@@ -190,7 +190,7 @@ export default function QuestionBankPage({
   const { teacher } = useAuthStore();
   const [firstPageScope, setFirstPageScope] = useState("");
   const activeSubject = activeTeacherSubject(teacher);
-  const resourceScope = teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined } : null;
+  const resourceScope = useMemo(() => teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined } : null, [teacher, activeSubject]);
   const scopeKey = resourceScope ? resourceCacheKey("scope", resourceScope, null) : "";
   const firstPageReady = !!scopeKey && firstPageScope === scopeKey;
   const metadataSchoolId = firstPageReady ? teacher?.schoolId : undefined;
@@ -224,13 +224,18 @@ export default function QuestionBankPage({
   const [submittedKeyword, setSubmittedKeyword] = useState("");
   const [searchFields, setSearchFields] = useState<QuestionSearchField[]>([]);
 
-  const [chapterTree, setChapterTree] = useState<TreeNode | null>(null);
-  const [knowledgeTree, setKnowledgeTree] = useState<TreeNode | null>(null);
-  const [methodTree, setMethodTree] = useState<TreeNode | null>(null);
-  const [errorTree, setErrorTree] = useState<TreeNode | null>(null);
-  const [directoryLoadErrors, setDirectoryLoadErrors] = useState<string[]>([]);
   const [directoryReloadToken, setDirectoryReloadToken] = useState(0);
-  const loadedDirectoryKeys = useRef(new Set<string>());
+  const [otherLoadErrors, setOtherLoadErrors] = useState<string[]>([]);
+  const sharedDirectoryKind = isTreeEnabled(visibleLeftTab) ? visibleLeftTab as SharedDirectoryKind : null;
+  const { tree: chapterTree, error: chapterDirectoryError } = useQuestionDirectory(resourceScope, sharedDirectoryKind === "chapter" ? "chapter" : null, directoryReloadToken + refreshToken);
+  const { tree: knowledgeTree, error: knowledgeDirectoryError } = useQuestionDirectory(resourceScope, sharedDirectoryKind === "knowledge" ? "knowledge" : null, directoryReloadToken + refreshToken);
+  const { tree: methodTree, error: methodDirectoryError } = useQuestionDirectory(resourceScope, sharedDirectoryKind === "method" ? "method" : null, directoryReloadToken + refreshToken);
+  const { tree: errorTree, error: errorDirectoryError } = useQuestionDirectory(resourceScope, sharedDirectoryKind === "error" ? "error" : null, directoryReloadToken + refreshToken);
+  const directoryLoadErrors = [...otherLoadErrors, chapterDirectoryError && "章节课", knowledgeDirectoryError && "知识点", methodDirectoryError && "思想方法", errorDirectoryError && "错因库"].filter((value): value is string => Boolean(value));
+  const setChapterTree = useCallback((tree: TreeNode) => { if (resourceScope) writeQuestionDirectory(resourceScope, "chapter", tree); }, [resourceScope]);
+  const setKnowledgeTree = useCallback((tree: TreeNode) => { if (resourceScope) writeQuestionDirectory(resourceScope, "knowledge", tree); }, [resourceScope]);
+  const setMethodTree = useCallback((tree: TreeNode) => { if (resourceScope) writeQuestionDirectory(resourceScope, "method", tree); }, [resourceScope]);
+  const setErrorTree = useCallback((tree: TreeNode) => { if (resourceScope) writeQuestionDirectory(resourceScope, "error", tree); }, [resourceScope]);
   const [checkedChapters, setCheckedChapters] = useState<string[]>([]);
   const [checkedKnowledge, setCheckedKnowledge] = useState<string[]>([]);
   const [checkedMethods, setCheckedMethods] = useState<string[]>([]);
@@ -549,45 +554,6 @@ export default function QuestionBankPage({
   }, [scopeKey]);
 
   useEffect(() => {
-    loadedDirectoryKeys.current.clear();
-    setChapterTree(null); setKnowledgeTree(null); setMethodTree(null); setErrorTree(null);
-    setDirectoryLoadErrors([]);
-  }, [scopeKey, directoryReloadToken, refreshToken]);
-
-  useEffect(() => {
-    if (!teacher || !isTreeEnabled(visibleLeftTab)) return;
-    let cancelled = false;
-    const scope = { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined };
-    const requests = {
-      chapter: { label: "章节课", request: () => knowledgeService.getChapterTree(teacher.id, false), update: setChapterTree },
-      knowledge: { label: "知识点", request: () => knowledgeService.getKnowledgeTree(teacher.id, false), update: setKnowledgeTree },
-      method: { label: "思想方法", request: () => knowledgeService.getMethodTree(teacher.id, false), update: setMethodTree },
-      error: { label: "错因库", request: () => knowledgeService.getErrorReasonTree(teacher.id, false), update: setErrorTree },
-    };
-    const { label, request, update } = requests[visibleLeftTab];
-    const key = resourceCacheKey("question-directory", scope, visibleLeftTab);
-    if (loadedDirectoryKeys.current.has(key)) return;
-    const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
-    if (cached) {
-      update(cached);
-      if (directoryReloadToken === 0 && refreshToken === 0) {
-        loadedDirectoryKeys.current.add(key);
-        return;
-      }
-    }
-    void request().then((tree) => {
-      if (cancelled) return;
-      update(tree);
-      loadedDirectoryKeys.current.add(key);
-      writeResourceCache(key, tree);
-      setDirectoryLoadErrors((errors) => errors.filter((error) => error !== label));
-    }).catch(() => {
-      if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, label])]);
-    });
-    return () => { cancelled = true; };
-  }, [teacher, directoryReloadToken, isTreeEnabled, visibleLeftTab, refreshToken, activeSubject]);
-
-  useEffect(() => {
     if (!teacher || !firstPageReady) return;
     let cancelled = false;
     setBasketsLoading(true);
@@ -599,7 +565,7 @@ export default function QuestionBankPage({
           questionIds: basket.questionIds,
         })));
       }).catch(() => {
-        if (!cancelled) setDirectoryLoadErrors((errors) => [...new Set([...errors, "资源篮"])]);
+        if (!cancelled) setOtherLoadErrors((errors) => [...new Set([...errors, "资源篮"])]);
       }).finally(() => { if (!cancelled) setBasketsLoading(false); });
     return () => { cancelled = true; };
   }, [teacher, firstPageReady, directoryReloadToken, metadataReloadToken, refreshToken]);
@@ -618,13 +584,13 @@ export default function QuestionBankPage({
       setSchoolClasses(classes.filter((item): item is SchoolClass => item.type === "school"));
       setPersonalClasses(classes.filter((item): item is PersonalClass => item.type === "personal"));
       setStudents(students);
-      setDirectoryLoadErrors((errors) => errors.filter((error) => error !== "学生"));
+      setOtherLoadErrors((errors) => errors.filter((error) => error !== "学生"));
     }).catch(() => {
       if (cancelled) return;
       setSchoolClasses([]);
       setPersonalClasses([]);
       setStudents([]);
-      setDirectoryLoadErrors((errors) => errors.includes("学生") ? errors : [...errors, "学生"]);
+      setOtherLoadErrors((errors) => errors.includes("学生") ? errors : [...errors, "学生"]);
     });
     return () => { cancelled = true; };
   }, [teacher, selectedStudentIds.length, showStudentPicker]);

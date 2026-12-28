@@ -34,6 +34,15 @@ describe("resource cache", () => {
     expect(localStorage.getItem(key)).toBeNull();
   });
 
+  it("retains directory entries for thirty minutes", () => {
+    const key = resourceCacheKey("question-directory", scope, "chapter");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+    writeResourceCache(key, { id: "root" });
+    vi.setSystemTime(new Date("2026-10-01T00:06:00Z"));
+    expect(readResourceCache(key)).toEqual({ id: "root" });
+  });
+
   it("supports shorter lifetimes for frequently changing resource metadata", () => {
     const key = resourceCacheKey("question-stats", scope, ["q"]);
     vi.useFakeTimers();

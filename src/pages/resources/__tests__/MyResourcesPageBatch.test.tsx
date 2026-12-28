@@ -19,6 +19,7 @@ import { resourceFolderService } from "@/services/resourceFolder";
 import { shareService } from "@/services/share";
 import { toast } from "@/stores/ui";
 import { mockResourcePage } from "@/test/resource-page-mock";
+import { clearResourceCache } from "@/lib/resource-cache";
 import type { Courseware, ExamPaper, Lecture, LessonCourseware, Material, Question, Teacher, TreeNode } from "@/types";
 
 const batchQuestion = vi.hoisted(() => ({
@@ -388,6 +389,7 @@ const resourcePickerClass = {
 
 describe("MyResourcesPage batch actions", () => {
   beforeEach(() => {
+    clearResourceCache();
     vi.clearAllMocks();
     vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
     vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
@@ -498,6 +500,7 @@ describe("MyResourcesPage batch actions", () => {
     fireEvent.click(within(tabs).getByRole("tab", { name: /思想方法/ }));
     expect(within(tabs).getByRole("tab", { name: /思想方法/ })).toHaveAttribute("aria-selected", "true");
     await screen.findByRole("tabpanel", { name: "思想方法" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "保存属性" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "保存属性" }));
     await waitFor(() => expect(questionService.updateQuestion).toHaveBeenCalledWith("question-1", {
       chapterIds: ["chapter-existing"],
@@ -686,7 +689,8 @@ describe("MyResourcesPage batch actions", () => {
     expect(coursewareService.listCoursewares).not.toHaveBeenCalled();
     expect(materialService.listMaterialPage).not.toHaveBeenCalled();
     expect(lessonCoursewareService.listCoursewares).not.toHaveBeenCalled();
-    expect(knowledgeService.getChapterTree).not.toHaveBeenCalled();
+    // 父页面共享当前章节树，但不预取外层资源列表或未选中的目录。
+    expect(knowledgeService.getChapterTree).toHaveBeenCalledTimes(1);
     expect(knowledgeService.getKnowledgeTree).not.toHaveBeenCalled();
     expect(basketService.listBaskets).not.toHaveBeenCalled();
     expect(classService.listMyClasses).not.toHaveBeenCalled();

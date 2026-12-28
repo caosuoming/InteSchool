@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { BookOpen, Building2, Coins, FolderOpen, HardDrive, KeyRound, Leaf, Mail, Moon, Palette, RefreshCw, School, ShieldCheck, Sun, Type } from "lucide-react";
 import { Button, Card, Input, Select, Textarea } from "@/components/ui";
 import { authService } from "@/services/auth";
@@ -29,6 +29,7 @@ import {
 } from "@/stores/settings";
 import { toast } from "@/stores/ui";
 import type { ResourceQuotaKey, SchoolAdminApplication, UserQuotaSnapshot } from "@/types";
+import type { HistoricalResourceReclassificationPreview } from "@/services/quota";
 
 const RESOURCE_QUOTA_FIELDS: Array<[ResourceQuotaKey, string]> = [
   ["question", "题库"],
@@ -75,6 +76,10 @@ export default function ProfilePage() {
   const [quotaSnapshot, setQuotaSnapshot] = useState<UserQuotaSnapshot | null>(null);
   const [redeemCredits, setRedeemCredits] = useState<Partial<Record<ResourceQuotaKey, number>>>({});
   const [redeemingResource, setRedeemingResource] = useState<ResourceQuotaKey | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [reclassification, setReclassification] = useState<HistoricalResourceReclassificationPreview | null>(null);
+  const [reclassifying, setReclassifying] = useState(false);
+  const [showReclassification, setShowReclassification] = useState(false);
   const backupContext = teacher
     ? { teacherId: teacher.id, schoolId: affiliation?.schoolId || null }
     : null;
@@ -103,6 +108,18 @@ export default function ProfilePage() {
     }
     void authService.getMySchoolAdminApplications().then(setAdminApplications);
   }, [affiliation?.schoolId]);
+
+  useEffect(() => {
+    if (searchParams.get("reclassify") !== "1") return;
+    let active = true;
+    setReclassifying(true);
+    void quotaService.previewHistoricalResourceReclassification().then((preview) => {
+      if (!active) return;
+      setReclassification(preview); setShowReclassification(true); setSearchParams({}, { replace: true });
+    }).catch((error: unknown) => { if (active) toast.error("资源归属预览失败", error instanceof Error ? error.message : undefined); })
+      .finally(() => { if (active) setReclassifying(false); });
+    return () => { active = false; };
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,6 +219,33 @@ export default function ProfilePage() {
     } finally {
       setSubmittingAdmin(false);
     }
+  };
+
+  const handlePreviewReclassification = async () => {
+    setReclassifying(true);
+    try {
+      const preview = await quotaService.previewHistoricalResourceReclassification();
+      setReclassification(preview);
+      setShowReclassification(true);
+      if (searchParams.has("reclassify")) setSearchParams({}, { replace: true });
+    } catch (error) {
+      toast.error("资源归属预览失败", error instanceof Error ? error.message : undefined);
+    } finally { setReclassifying(false); }
+  };
+
+  const handleConfirmReclassification = async () => {
+    if (!reclassification) return;
+    setReclassifying(true);
+    try {
+      const result = await quotaService.reclassifyHistoricalResources(reclassification.token);
+      toast.success(`已重新归类 ${result.updated} 个资源`, result.reviewRequired ? `${result.reviewRequired} 个无法单独确定学科的旧资源保持待确认，在任教学科下可见。` : undefined);
+      setReclassification(null);
+      setShowReclassification(false);
+      setQuotaSnapshot(await quotaService.getQuota(teacher.id));
+      window.dispatchEvent(new Event("inteschool:resources-reclassified"));
+    } catch (error) {
+      toast.error("资源重新归类失败", error instanceof Error ? error.message : undefined);
+    } finally { setReclassifying(false); }
   };
 
   const runBackup = (directory: BackupDirectoryHandle) => {
@@ -311,6 +355,24 @@ export default function ProfilePage() {
             <div className="text-xs text-gold-700">积分余额</div>
             <div className="text-xl font-semibold text-ink-900">{quotaSnapshot?.creditBalance ?? "—"}</div>
           </div>
+        </div>
+        <div className="mb-4 rounded-lg border border-ink-100 bg-mist/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-ink-600">历史资源未显示？先预览教师任教关系与资源关联信息推断的归属变化，再决定是否执行。</div>
+            <Button type="button" variant="outline" loading={reclassifying && !showReclassification} onClick={() => void handlePreviewReclassification()}>按我的任教关系重新归类历史资源</Button>
+          </div>
+          {showReclassification && reclassification && <div className="mt-3 border-t border-ink-100 pt-3 text-sm" aria-live="polite">
+            <p>将检查 <strong>{reclassification.total}</strong> 个资源：{reclassification.inferred} 个可确定学科，{reclassification.reviewRequired} 个保持待确认归属。</p>
+            {reclassification.changes.length > 0 && <ul className="mt-2 max-h-56 space-y-1 overflow-auto rounded bg-paper p-2 text-xs text-ink-600">
+              {reclassification.changes.map((change) => <li key={`${change.collection}:${change.id}`}>
+                {change.title}：{change.from || "未设学科"} → {change.to || "待确认"}{change.reviewRequired ? "（任教学科下先保持可见）" : ""}
+              </li>)}
+            </ul>}
+            <div className="mt-3 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setShowReclassification(false)}>取消</Button>
+              <Button type="button" variant="gold" loading={reclassifying} disabled={!reclassification.total} onClick={() => void handleConfirmReclassification()}>确认应用 {reclassification.total} 项变化</Button>
+            </div>
+          </div>}
         </div>
         {!quotaSnapshot ? (
           <div className="py-5 text-center text-sm text-ink-400">加载积分与容量中...</div>

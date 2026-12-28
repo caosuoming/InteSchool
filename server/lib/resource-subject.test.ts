@@ -23,12 +23,12 @@ function state(): AppState {
 }
 
 describe("multidisciplinary personal resources", () => {
-  it("assigns historical records to the original approved subject", () => {
+  it("uses the selected affiliation subject consistently for historical records", () => {
     const data = state();
     expect(selectedSubject(data.teachers[0])).toBe("英语");
-    expect(resourceSubject(data, (data.questions as Record<string, unknown>[])[0])).toBe("数学");
+    expect(resourceSubject(data, (data.questions as Record<string, unknown>[])[0])).toBe("英语");
     expect(filterPersonalResources(data, data.teachers[0], data.questions as Record<string, unknown>[])
-      .map((item) => item.id)).toEqual(["english"]);
+      .map((item) => item.id).sort()).toEqual(["english", "old"]);
   });
 
   it("tags new records in the current subject, including new folders and baskets", () => {
@@ -44,9 +44,9 @@ describe("multidisciplinary personal resources", () => {
     expect((data.questions as Record<string, unknown>[])[0].subject).toBeUndefined();
   });
 
-  it("keeps historical resources with their original school when switching", () => {
+  it("uses the resource school's affiliation instead of the first subject", () => {
     const data = state();
     data.teachers[0].affiliations.push({ id: "aff-b", schoolId: "school-b", subject: "物理", subjects: ["物理"], isCurrent: false });
-    expect(resourceSubject(data, (data.questions as Record<string, unknown>[])[0])).toBe("数学");
+    expect(resourceSubject(data, (data.questions as Record<string, unknown>[])[0])).toBe("英语");
   });
 });

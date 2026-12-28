@@ -1586,6 +1586,10 @@ export const serviceParameters = {
     "getQuestion": [
       "id"
     ],
+    "getQuestionsByIds": [
+      "ids",
+      "teacher"
+    ],
     "checkDuplicate": [
       "stem",
       "answer",
@@ -1650,6 +1654,8 @@ export const serviceParameters = {
     ]
   },
   "quota": {
+    "previewHistoricalResourceReclassification": ["teacher"],
+    "reclassifyHistoricalResources": ["token", "teacher"],
     "getQuota": [
       "targetTeacherId",
       "teacher"
