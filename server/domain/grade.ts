@@ -633,6 +633,9 @@ function buildQueryData(teacher: Teacher): GradeQueryData {
       name: item.name,
       grade: item.grade,
       cohortKey: cohortKeyForClass(item),
+      gradYear: item.gradYear,
+      classTypeId: item.classTypeId,
+      graduated: item.status === "graduated",
       access: fullClassSet.has(item.id)
         ? "all"
         : teachingClassSet.has(item.id)

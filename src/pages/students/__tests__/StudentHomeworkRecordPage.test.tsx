@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudentHomeworkRecordPage } from "@/pages/students/StudentHomeworkRecordPage";
 import { classService } from "@/services/class";
+import { settingsService } from "@/services/settings";
 import { homeworkRecordService } from "@/services/homeworkRecord";
 import { classroomHomeworkService } from "@/services/classroomHomework";
 import { studentInteractionService } from "@/services/studentInteraction";
@@ -36,6 +37,10 @@ vi.mock("@/services/classroomHomework", () => ({
   classroomHomeworkService: {
     listHomeworks: vi.fn(),
   },
+}));
+
+vi.mock("@/services/settings", () => ({
+  settingsService: { listClassTypes: vi.fn() },
 }));
 
 vi.mock("@/services/studentInteraction", () => ({
@@ -134,6 +139,7 @@ describe("StudentHomeworkRecordPage", () => {
     useAuthStore.setState({ teacher, loading: false, error: null });
     vi.mocked(classService.listMyStudents).mockResolvedValue(students);
     vi.mocked(classService.listMyClasses).mockResolvedValue(classes);
+    vi.mocked(settingsService.listClassTypes).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listByTeacher).mockResolvedValue([]);
     vi.mocked(studentInteractionService.getHomeworkFollowHighlightEnabled).mockResolvedValue(true);
     vi.mocked(studentInteractionService.setHomeworkFollowHighlightEnabled).mockResolvedValue();

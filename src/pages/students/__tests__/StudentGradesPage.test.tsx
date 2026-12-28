@@ -3,8 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gradeService } from "@/services/grade";
+import { useAuthStore } from "@/stores/auth";
+import type { Teacher } from "@/types";
+import { settingsService } from "@/services/settings";
 import type { GradeQueryData, GradeQueryExam } from "@/types";
 import StudentGradesPage from "../StudentGradesPage";
+
+vi.mock("@/services/settings", () => ({
+  settingsService: { listClassTypes: vi.fn().mockResolvedValue([]) },
+}));
 
 vi.mock("@/services/grade", () => ({
   gradeService: {
@@ -89,6 +96,7 @@ function renderPage() {
 describe("StudentGradesPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ teacher: { id: "teacher-1", schoolId: "school-1" } as Teacher, loading: false, error: null });
   });
 
   it("renders a read-only score query without legacy management actions", async () => {
@@ -103,6 +111,27 @@ describe("StudentGradesPage", () => {
     expect(screen.queryByText("导出成绩")).not.toBeInTheDocument();
     expect(screen.queryByText("统计设置")).not.toBeInTheDocument();
     expect(screen.queryByText("删除记录")).not.toBeInTheDocument();
+  });
+
+  it("shows the shared searchable class roster without exposing aggregate-only students", async () => {
+    const withAggregate = queryData("teacher");
+    withAggregate.exams[0].records.push({
+      ...withAggregate.exams[0].records[0],
+      id: "record-hidden", studentId: "student-hidden", studentName: "不可见学生",
+      studentNo: "hidden", classId: "class-2", className: "高一(2)班",
+    });
+    withAggregate.classes[0] = { ...withAggregate.classes[0], gradYear: 2029, classTypeId: "type-1" };
+    vi.mocked(gradeService.getQueryData).mockResolvedValue(withAggregate);
+    vi.mocked(settingsService.listClassTypes).mockResolvedValue([{ id: "type-1", schoolId: "school-1", name: "实验班", color: "#123456", sortOrder: 1, enabled: true, createdAt: "2026-01-01" }]);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText("2029届 · 高一 · 实验班")).toBeInTheDocument();
+    expect(screen.queryByText("不可见学生")).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "张同学");
+    expect(await screen.findByRole("button", { name: "张同学" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "不可见");
+    expect(screen.getByText("没有找到匹配的学生")).toBeInTheDocument();
   });
 
   it("labels non-unified subject rankings as class-only", async () => {

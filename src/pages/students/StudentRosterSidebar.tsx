@@ -1,3 +1,5 @@
+import { Fragment, type ReactNode } from "react";
+import type { Student } from "@/types";
 import {
   ChevronDown,
   ChevronRight,
@@ -28,6 +30,12 @@ export function StudentRosterSidebar({
   groups,
   loading,
   keyword,
+  showFollowActions = true,
+  showInteractionTime = true,
+  renderStudentMeta,
+  className,
+  listClassName,
+  emptyMessage,
   selectedStudentId,
   selectedGroupId,
   expandedGroupIds,
@@ -44,6 +52,12 @@ export function StudentRosterSidebar({
   onToggleIgnore,
 }: {
   groups: StudentRosterGroup[];
+  showFollowActions?: boolean;
+  showInteractionTime?: boolean;
+  renderStudentMeta?: (student: Student) => ReactNode;
+  className?: string;
+  listClassName?: string;
+  emptyMessage?: string;
   loading: boolean;
   keyword: string;
   selectedStudentId: string | null;
@@ -58,11 +72,15 @@ export function StudentRosterSidebar({
   onToggleGroup: (groupId: string) => void;
   onSelectGroup?: (groupId: string) => void;
   onSelectStudent: (studentId: string) => void;
-  onToggleFollow: (studentId: string) => void;
-  onToggleIgnore: (studentId: string) => void;
+  onToggleFollow?: (studentId: string) => void;
+  onToggleIgnore?: (studentId: string) => void;
 }) {
+  const visibleGroups = keyword.trim()
+    ? groups.filter((group) => group.students.length > 0)
+    : groups;
+
   return (
-    <Card className="h-full flex flex-col lg:h-auto lg:min-h-[calc(100vh-12rem)]">
+    <Card className={cn("h-full flex flex-col lg:h-auto lg:min-h-[calc(100vh-12rem)]", className)}>
       <div className="p-3 border-b border-ink-100">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-400" />
@@ -71,29 +89,39 @@ export function StudentRosterSidebar({
             value={keyword}
             onChange={(event) => onKeywordChange(event.target.value)}
             placeholder="搜索学生..."
+            aria-label="搜索学生"
             className="w-full pl-9 pr-3 py-2 rounded-lg border border-ink-200 bg-paper text-sm focus:outline-none focus:border-gold-400"
           />
         </div>
       </div>
-      <div className="flex-1 overflow-auto lg:overflow-visible">
+      <div className={cn("flex-1 overflow-auto lg:overflow-visible", listClassName)}>
         {loading ? (
           <div className="p-6 text-center text-xs text-ink-400">
             <div className="inline-block w-6 h-6 border-2 border-gold-400 border-t-transparent rounded-full animate-spin mb-2" />
             <div>加载中...</div>
           </div>
-        ) : groups.length === 0 ? (
-          <div className="p-6 text-center text-xs text-ink-400">暂无学生</div>
+        ) : visibleGroups.length === 0 ? (
+          <div className="p-6 text-center text-xs text-ink-400">{emptyMessage || (keyword.trim() ? "没有找到匹配的学生" : "暂无学生")}</div>
         ) : (
           <div className="px-3 py-2 space-y-3">
-            {groups.map((group) => {
+            {visibleGroups.map((group, groupIndex) => {
               const expanded = expandedGroupIds.has(group.id);
+              const showCategoryHeading = group.classType !== "other"
+                && (groupIndex === 0 || visibleGroups[groupIndex - 1].classType !== group.classType);
               const groupSelected = selectedGroupId === group.id;
               const groupContentId = `student-group-${group.id}`;
               return (
-                <section key={group.id}>
+                <Fragment key={group.id}>
+                  {showCategoryHeading && (
+                    <div className="px-1 pt-1 text-[10px] font-medium text-ink-400">
+                      {group.classType === "school" ? "学校班级" : "个人班级"}
+                    </div>
+                  )}
+                <section>
                   <button
                     type="button"
                     aria-expanded={expanded}
+                    aria-label={group.name}
                     aria-controls={groupContentId}
                     aria-pressed={onSelectGroup ? groupSelected : undefined}
                     onClick={() => {
@@ -109,11 +137,23 @@ export function StudentRosterSidebar({
                       ? <ChevronDown className="w-3 h-3 flex-shrink-0" />
                       : <ChevronRight className="w-3 h-3 flex-shrink-0" />}
                     <GraduationCap className="w-3 h-3 flex-shrink-0" />
-                    <span className="truncate">{group.name}</span>
-                    <span className="text-ink-400 font-normal">（{group.students.length}）</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate">{group.name}</span>
+                        <span className="shrink-0 text-ink-400 font-normal">（{group.students.length}）</span>
+                      </span>
+                      {group.classType === "school" && (
+                        <span className="mt-0.5 block truncate text-[10px] font-normal text-ink-400" title={`${group.cohortLabel} · ${group.gradeLabel} · ${group.classTypeName}`}>
+                          {group.cohortLabel} · {group.gradeLabel} · {group.classTypeName}
+                        </span>
+                      )}
+                    </span>
                   </button>
                   {expanded && (
                     <div id={groupContentId} className="mt-1 space-y-0.5">
+                      {group.students.length === 0 && (
+                        <div className="px-2 py-2 text-xs text-ink-400">暂无学生</div>
+                      )}
                       {group.students.map((student) => {
                         const selected = selectedStudentId === student.id;
                         const followed = followedStudentIds.has(student.id);
@@ -145,20 +185,21 @@ export function StudentRosterSidebar({
                                   {ignored && <span className="shrink-0 rounded bg-red-100 px-1 py-0.5 text-[10px] font-semibold text-red-700">不关注</span>}
                                 </div>
                                 <div className="text-[10px] text-ink-400 flex items-center gap-1">
-                                  {lastInteractionMap[student.id] ? (
+                                  {renderStudentMeta ? renderStudentMeta(student) : showInteractionTime && (lastInteractionMap[student.id] ? (
                                     <>
                                       <Clock className="w-2.5 h-2.5" />
                                       {timeAgo(lastInteractionMap[student.id])}
                                     </>
                                   ) : (
                                     <span className="text-amber-500">未互动</span>
-                                  )}
+                                  ))}
                                 </div>
                               </div>
                             </button>
+                            {showFollowActions && <>
                             <button
                               type="button"
-                              onClick={() => onToggleFollow(student.id)}
+                              onClick={() => onToggleFollow?.(student.id)}
                               disabled={followPendingStudentIds.has(student.id) || ignorePendingStudentIds.has(student.id)}
                               aria-label={followed ? `取消关注${student.name}` : `关注${student.name}`}
                               title={followed ? "取消关注" : "关注"}
@@ -182,12 +223,14 @@ export function StudentRosterSidebar({
                             >
                               <EyeOff className="h-4 w-4" />
                             </button>
+                            </>}
                           </div>
                         );
                       })}
                     </div>
                   )}
                 </section>
+                </Fragment>
               );
             })}
           </div>

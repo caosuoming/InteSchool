@@ -3,19 +3,24 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudentInteractionPage } from "@/pages/students/StudentInteractionPage";
 import { classService } from "@/services/class";
+import { settingsService } from "@/services/settings";
 import { studentInteractionService } from "@/services/studentInteraction";
 import { homeworkRecordService } from "@/services/homeworkRecord";
 import { knowledgeService } from "@/services/knowledge";
 import { gradeService } from "@/services/grade";
 import { uploadFile } from "@/services/api";
 import { useAuthStore } from "@/stores/auth";
-import type { GradeQueryData, SchoolClass, Student, StudentInteraction, Teacher } from "@/types";
+import type { GradeQueryData, PersonalClass, SchoolClass, Student, StudentInteraction, Teacher } from "@/types";
 
 vi.mock("@/services/class", () => ({
   classService: {
     listMyStudents: vi.fn(),
     listMyClasses: vi.fn(),
   },
+}));
+
+vi.mock("@/services/settings", () => ({
+  settingsService: { listClassTypes: vi.fn() },
 }));
 
 vi.mock("@/services/studentInteraction", () => ({
@@ -77,6 +82,9 @@ const classes: SchoolClass[] = [
     studentCount: 2,
     createdBy: "admin-1",
     createdAt: "2026-08-01T00:00:00.000Z",
+    gradYear: 2029,
+    gradeYear: 2026,
+    classTypeId: "type-1",
   },
   {
     id: "class-2",
@@ -150,6 +158,7 @@ describe("StudentInteractionPage", () => {
     useAuthStore.setState({ teacher, loading: false, error: null });
     vi.mocked(classService.listMyStudents).mockResolvedValue(students);
     vi.mocked(classService.listMyClasses).mockResolvedValue(classes);
+    vi.mocked(settingsService.listClassTypes).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listByTeacher).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listByStudent).mockResolvedValue([]);
     vi.mocked(studentInteractionService.listFollowedStudentIds).mockResolvedValue([]);
@@ -173,6 +182,30 @@ describe("StudentInteractionPage", () => {
       createdAt: "2026-08-03T09:00:00.000Z",
       url: "/api/files/file-1",
     });
+  });
+
+  it("shows school cohort, grade and type, searches students and leaves personal classes unannotated", async () => {
+    const personalClass: PersonalClass = {
+      id: "personal-1", type: "personal", teacherId: "teacher-1", name: "个别辅导",
+      description: "", studentIds: ["student-3"], createdAt: "2026-08-01T00:00:00.000Z",
+    };
+    vi.mocked(classService.listMyClasses).mockResolvedValue([...classes, personalClass]);
+    vi.mocked(settingsService.listClassTypes).mockResolvedValue([{
+      id: "type-1", schoolId: "school-1", name: "实验班", color: "#123456", sortOrder: 1, enabled: true, createdAt: "2026-01-01",
+    }]);
+    const user = userEvent.setup();
+    render(<StudentInteractionPage embedded />);
+
+    expect(await screen.findByText("2029届 · 高一 · 实验班")).toBeInTheDocument();
+    expect(screen.getByText("学校班级")).toBeInTheDocument();
+    expect(screen.getByText("个人班级")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "个别辅导" })).not.toHaveTextContent("2029届");
+    await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "丙同学");
+    expect((await screen.findAllByRole("button", { name: "丙同学" })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "甲同学" })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole("textbox", { name: "搜索学生" }));
+    await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "没有这个人");
+    expect(screen.getByText("没有找到匹配的学生")).toBeInTheDocument();
   });
 
   it("keeps the detail pane sticky while the desktop student list can extend with the page", async () => {

@@ -2,15 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
   CalendarDays,
-  ChevronDown,
-  ChevronRight,
   Clock3,
   ContactRound,
-  GraduationCap,
   History,
   Phone,
   RefreshCw,
-  Search,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
@@ -29,18 +25,20 @@ import {
   canManageStudentArchive,
   getHomeroomClassIds,
 } from "@/lib/student-archive-permissions";
-import { cn } from "@/lib/utils";
 import { classService } from "@/services/class";
 import { useAuthStore } from "@/stores/auth";
+import { useStudentRoster } from "@/hooks/useStudentRoster";
+import { settingsService } from "@/services/settings";
+import { StudentRosterSidebar } from "./StudentRosterSidebar";
+import { buildStudentRosterGroups, schoolClassMetadata } from "./student-roster";
 import { toast } from "@/stores/ui";
 import type {
-  AnyClass,
-  Student,
   StudentArchiveOverview,
   StudentArchiveRecord,
   StudentArchiveStatus,
   StudentArchiveStatusInput,
   StudentContactInfo,
+  ClassTypeCategory,
 } from "@/types";
 
 const EMPTY_OVERVIEW: StudentArchiveOverview = { classes: [], students: [], records: [] };
@@ -94,11 +92,6 @@ function recordTitle(record: StudentArchiveRecord): string {
   return record.status ? `状态调整为「${STUDENT_ARCHIVE_STATUS_META[record.status].label}」` : "更新学生状态";
 }
 
-function classStudentIds(classInfo: AnyClass, students: Student[]): Set<string> {
-  if (classInfo.type === "personal") return new Set(classInfo.studentIds);
-  return new Set(students.filter((student) => student.classId === classInfo.id).map((student) => student.id));
-}
-
 export function StudentArchivePage() {
   const { teacher, getCurrentAffiliation } = useAuthStore();
   const [overview, setOverview] = useState<StudentArchiveOverview>(EMPTY_OVERVIEW);
@@ -109,6 +102,16 @@ export function StudentArchivePage() {
   const [statusFilter, setStatusFilter] = useState<StudentArchiveStatus | "all">("all");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [expandedClassIds, setExpandedClassIds] = useState<Set<string>>(new Set());
+  const roster = useStudentRoster("加载学生档案失败");
+  const [classTypes, setClassTypes] = useState<ClassTypeCategory[]>([]);
+  useEffect(() => {
+    if (!teacher?.schoolId) return;
+    let cancelled = false;
+    void settingsService.listClassTypes(teacher.schoolId).then((items) => {
+      if (!cancelled) setClassTypes(items);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [teacher?.schoolId]);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [contactForm, setContactForm] = useState<StudentContactInfo & { note?: string }>({ ...EMPTY_CONTACTS, note: "" });
@@ -126,7 +129,7 @@ export function StudentArchivePage() {
     try {
       const next = await classService.listMyStudentArchives(teacher.schoolId, teacher.id);
       setOverview(next);
-      setExpandedClassIds((current) => current.size > 0 ? current : new Set(next.classes.map((item) => item.id)));
+
       setSelectedStudentId((current) => (
         current && next.students.some((student) => student.id === current)
           ? current
@@ -194,13 +197,52 @@ export function StudentArchivePage() {
     });
   }, [keyword, overview.students, statusFilter]);
 
-  const classGroups = useMemo(() => overview.classes.map((classInfo) => {
-    const ids = classStudentIds(classInfo, filteredStudents);
-    return {
-      classInfo,
-      students: filteredStudents.filter((student) => ids.has(student.id)),
-    };
-  }).filter((group) => group.students.length > 0), [filteredStudents, overview.classes]);
+  const archiveRosterGroups = useMemo(() => {
+    const studentById = new Map(filteredStudents.map((student) => [student.id, student]));
+    const schoolClasses = roster.classes.map((classInfo) => {
+      const liveStudents = filteredStudents.filter((student) => classInfo.type === "school"
+        ? student.classId === classInfo.id
+        : classInfo.studentIds.includes(student.id));
+      const students = liveStudents.length > 0
+        ? liveStudents
+        : overview.students.filter((student) => classInfo.type === "school"
+          ? student.classId === classInfo.id
+          : classInfo.studentIds.includes(student.id));
+      return { ...classInfo, students };
+    });
+    const groups = buildStudentRosterGroups(
+      filteredStudents,
+      schoolClasses,
+      roster.followedStudentIds,
+      roster.ignoredStudentIds,
+      roster.lastInteractionMap,
+      classTypes,
+    ).map((group) => ({
+      ...group,
+      students: group.students.map((student) => studentById.get(student.id) || student),
+    }));
+    // 档案接口可以比普通任教名单额外授权全校档案班级，不能在这里过滤掉。
+    const represented = new Set(groups.flatMap((group) => group.students.map((student) => student.id)));
+    const extra = overview.classes.flatMap((classInfo) => {
+      const students = filteredStudents.filter((student) => classInfo.type === "school"
+        ? student.classId === classInfo.id
+        : classInfo.studentIds.includes(student.id));
+      return students.length === 0 || !students.some((student) => !represented.has(student.id)) ? [] : [{
+        id: classInfo.id,
+        name: classInfo.name,
+        students,
+        ...schoolClassMetadata(classInfo, classTypes),
+      }];
+    });
+    return [...groups, ...extra];
+  }, [classTypes, filteredStudents, overview.classes, overview.students, roster.classes, roster.followedStudentIds, roster.ignoredStudentIds, roster.lastInteractionMap]);
+  useEffect(() => {
+    if (!keyword.trim()) return;
+    setExpandedClassIds((current) => new Set([
+      ...current,
+      ...archiveRosterGroups.map((group) => group.id),
+    ]));
+  }, [archiveRosterGroups, keyword]);
 
   useEffect(() => {
     if (filteredStudents.length === 0) {
@@ -317,76 +359,32 @@ export function StudentArchivePage() {
         sidebarClassName="h-full"
         contentClassName="h-full"
         sidebar={
-          <Card className="h-full p-0 overflow-hidden">
-            <div className="border-b border-ink-100 p-3">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-                <input
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  placeholder="搜索姓名、学号或联系方式"
-                  className="input-base w-full pl-9 text-sm"
-                />
-              </div>
-            </div>
-            <div className="max-h-[calc(100vh-18rem)] overflow-y-auto p-3">
-              {loading ? (
-                <div className="py-12 text-center text-sm text-ink-400">正在加载学生档案...</div>
-              ) : classGroups.length === 0 ? (
-                <div className="py-12 text-center text-sm text-ink-400">没有符合条件的学生</div>
-              ) : (
-                <div className="space-y-2">
-                  {classGroups.map(({ classInfo, students }) => {
-                    const expanded = expandedClassIds.has(classInfo.id);
-                    return (
-                      <section key={classInfo.id}>
-                        <button
-                          type="button"
-                          onClick={() => toggleClass(classInfo.id)}
-                          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-ink-700 hover:bg-mist"
-                          aria-expanded={expanded}
-                        >
-                          {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                          <GraduationCap className="h-4 w-4 text-gold-600" />
-                          <span className="min-w-0 flex-1 truncate">{classInfo.name}</span>
-                          <span className="text-xs font-normal text-ink-400">{students.length}</span>
-                        </button>
-                        {expanded && (
-                          <div className="mt-1 space-y-1 pl-2">
-                            {students.map((student) => {
-                              const status = getStudentArchiveStatus(student);
-                              return (
-                                <button
-                                  key={student.id}
-                                  type="button"
-                                  onClick={() => setSelectedStudentId(student.id)}
-                                  className={cn(
-                                    "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors",
-                                    selectedStudentId === student.id ? "bg-gold-50 text-gold-800" : "hover:bg-mist text-ink-700",
-                                  )}
-                                >
-                                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-ink-100 text-xs font-semibold text-ink-700">
-                                    {student.name.slice(0, 1)}
-                                  </span>
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-sm font-medium">{student.name}</span>
-                                    <span className="block truncate text-[11px] text-ink-400">{student.studentNo || "暂无学号"}</span>
-                                  </span>
-                                  <Badge variant={statusVariant(status)} className="text-[10px]">
-                                    {STUDENT_ARCHIVE_STATUS_META[status].label.replace("在籍 · ", "")}
-                                  </Badge>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </section>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </Card>
+          <StudentRosterSidebar
+            className="lg:min-h-0 lg:h-full"
+            listClassName="lg:overflow-y-auto"
+            groups={archiveRosterGroups}
+            loading={loading || roster.loading}
+            keyword={keyword}
+            selectedStudentId={selectedStudentId}
+            expandedGroupIds={expandedClassIds}
+            followedStudentIds={roster.followedStudentIds}
+            ignoredStudentIds={roster.ignoredStudentIds}
+            followPendingStudentIds={roster.followPendingStudentIds}
+            ignorePendingStudentIds={roster.ignorePendingStudentIds}
+            lastInteractionMap={roster.lastInteractionMap}
+            onKeywordChange={setKeyword}
+            onToggleGroup={toggleClass}
+            onSelectStudent={setSelectedStudentId}
+            showFollowActions={false}
+            showInteractionTime={false}
+            renderStudentMeta={(student) => {
+              const status = getStudentArchiveStatus(student);
+              return <Badge variant={statusVariant(status)} className="text-[10px]">
+                {STUDENT_ARCHIVE_STATUS_META[status].label.replace("在籍 · ", "")}
+              </Badge>;
+            }}
+            emptyMessage="没有符合条件的学生"
+          />
         }
       >
         {!selectedStudent || !selectedStatus ? (

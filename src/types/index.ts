@@ -1378,6 +1378,10 @@ export interface GradeQueryClass {
   name: string;
   grade: string;
   cohortKey: string;
+  /** 仅用于列表标识，不改变 access 已限定的成绩明细范围。 */
+  gradYear?: number;
+  classTypeId?: string | null;
+  graduated?: boolean;
   access: "subject" | "all" | "aggregate";
 }
 
