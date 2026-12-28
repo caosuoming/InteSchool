@@ -32,7 +32,7 @@ function state(): AppState {
       sourceId: "lecture-1", classIds: ["class-1"], status: "published", slides: [
         { id: "slide-1", type: "question", questionId: "question-1" },
         { id: "slide-2", type: "question", questionId: "hidden", hiddenClassIds: ["class-1"] },
-        { id: "slide-extra", type: "question", questionId: "extra-question" },
+        { id: "slide-extra", type: "question", questionId: "question-1", questionItems: [{ questionId: "extra-question", snapshot: { stem: "多题页题目", type: "short", answer: "", analysis: "" } }] },
       ] }] as AppState["lessonCoursewares"],
     classroomDevices: [{ id: "device", classId: "class-1", schoolId: "school-1",
       deviceTokenHash: createHash("sha256").update(token).digest("hex") }] as AppState["classroomDevices"],
@@ -71,6 +71,7 @@ describe("classroom example progress", () => {
         ...input, questionId: "extra-question",
       }, "school-1");
       expect(records).toHaveLength(2);
+      expect(snapshot.lessonCoursewares[0].slides.find((slide) => slide.id === "slide-extra")?.questionItems).toHaveLength(1);
       expect(records.every((record) => record.lectureId === "course-1")).toBe(true);
       expect(snapshot.lectures[0].classIds).toEqual([]);
       expect((snapshot.answerRecords as AnswerRecord[]).filter(

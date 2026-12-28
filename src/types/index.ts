@@ -3309,6 +3309,26 @@ export type PptSlideImportElement =
   | Omit<LessonSlideTextElement, "id">
   | Omit<LessonSlideImageElement, "id">;
 
+export interface LessonSlideQuestionSnapshot {
+  stem: string;
+  type: QuestionType;
+  options?: string[];
+  answer: string;
+  analysis: string;
+  summary?: string;
+  board?: string;
+  boardImages?: string[];
+  links?: QuestionLink[];
+  demonstrations?: QuestionDemonstration[];
+  explanationVideo?: QuestionVideoReference | null;
+}
+
+/** 多题页中的一道有序题目；题目快照独立，编辑其中一题不会影响其他题。 */
+export interface LessonSlideQuestionItem {
+  questionId?: string;
+  snapshot: LessonSlideQuestionSnapshot;
+}
+
 /** 课件页 - 每一页内容 */
 export interface LessonSlide {
   id: string;
@@ -3323,19 +3343,11 @@ export interface LessonSlide {
   /** 题目ID（type=question时） */
   questionId?: string;
   /** 题目快照（保存时的题目内容，防止后续题目修改影响课件） */
-  questionSnapshot?: {
-    stem: string;
-    type: QuestionType;
-    options?: string[];
-    answer: string;
-    analysis: string;
-    summary?: string;
-    board?: string;
-    boardImages?: string[];
-    links?: QuestionLink[];
-    demonstrations?: QuestionDemonstration[];
-    explanationVideo?: QuestionVideoReference | null;
-  };
+  questionSnapshot?: LessonSlideQuestionSnapshot;
+  /** 多题页的有序题目；未设置时由 questionId/questionSnapshot 兼容生成。 */
+  questionItems?: LessonSlideQuestionItem[];
+  /** 多页合并来源，便于设计页识别和追溯；不影响旧课件。 */
+  mergedFromSlideIds?: string[];
   /** 知识块内容（type=knowledge时） */
   content?: string;
   /** 相关题ID列表 */

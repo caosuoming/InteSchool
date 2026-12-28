@@ -106,6 +106,24 @@ describe("LessonSlideContent", () => {
     expect(screen.getByAltText("题目板书")).toHaveAttribute("src", "/api/files/board.png");
   });
 
+  it("renders all items with independent numbers, options, answers and analyses on a multi-question page", () => {
+    const multiple: LessonSlide = {
+      ...slide,
+      questionItems: [
+        { questionId: "question-1", snapshot: slide.questionSnapshot! },
+        { questionId: "question-2", snapshot: { ...slide.questionSnapshot!, stem: "第二道题干", answer: "第二道答案" } },
+      ],
+    };
+    render(<LessonSlideContent slide={multiple} questionNumber={3} questionVisibility={{ options: true, answer: true, analysis: true }} />);
+    expect(screen.getAllByTestId("lesson-question-number")[0].closest("[data-question-count]")).toHaveAttribute("data-question-count", "2");
+    expect(screen.getByText("题干内容")).toBeInTheDocument();
+    expect(screen.getByText("第二道题干")).toBeInTheDocument();
+    expect(screen.getAllByTestId("lesson-question-number").map((node) => node.textContent)).toEqual(["3.", "4."]);
+    expect(screen.getAllByText("选项 A")).toHaveLength(2);
+    expect(screen.getByText("第二道答案")).toBeInTheDocument();
+    expect(screen.getAllByText("详细解析")).toHaveLength(2);
+  });
+
   it("supports selecting and resizing built-in question text in editor mode", async () => {
     const user = userEvent.setup();
     const onSelectTextRegion = vi.fn();

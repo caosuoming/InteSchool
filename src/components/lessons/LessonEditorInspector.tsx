@@ -69,6 +69,7 @@ interface LessonEditorInspectorProps {
   canDeleteSlide: boolean;
   canMergeSlide: boolean;
   canPasteElement: boolean;
+  multiSlideSelection?: boolean;
   onSelectElement: (id: string | null) => void;
   onSelectTextRegion: (region: LessonSlideTextRegion | null) => void;
   onUpdateElement: (patch: Partial<LessonSlideElement>) => void;
@@ -217,6 +218,7 @@ export function LessonEditorInspector({
   canDeleteSlide,
   canMergeSlide,
   canPasteElement,
+  multiSlideSelection = false,
   onSelectElement,
   onSelectTextRegion,
   onUpdateElement,
@@ -411,7 +413,7 @@ export function LessonEditorInspector({
                 </Button>
                 <Button variant="outline" size="sm" className="h-auto flex-col gap-1 py-3" onClick={onAddQuestion}>
                   <FileQuestion className="h-4 w-4" />
-                  题目
+                  {multiSlideSelection ? "多页合并" : "题目"}
                 </Button>
                 <Button
                   variant="outline"

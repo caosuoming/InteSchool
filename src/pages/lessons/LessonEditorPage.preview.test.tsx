@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { createLessonQuestionSlides } from "@/lib/lesson-slide-questions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basket, LessonCourseware, LessonSlideElement, Material, Question, Teacher } from "@/types";
 
@@ -115,6 +116,10 @@ vi.mock("./PresentationMode", () => ({
 }));
 
 import LessonEditorPage from "./LessonEditorPage";
+
+function question(id: string): Question {
+  return { id, type: "short", stem: `${id}题干`, answer: `${id}答案`, analysis: "" } as Question;
+}
 
 function TutoringDestination() {
   const location = useLocation();
@@ -786,6 +791,54 @@ describe("LessonEditorPage preview query", () => {
 
     expect(await screen.findByText("第 2 页，共 2 页")).toBeInTheDocument();
     expect(document.querySelector(".katex")).not.toBeNull();
+  });
+
+  it("selects multiple basket questions and inserts one page per question or one shared page", async () => {
+    const questions = [
+      { id: "q1", type: "short", stem: "第一道", answer: "一", analysis: "" },
+      { id: "q2", type: "short", stem: "第二道", answer: "二", analysis: "" },
+    ] as Question[];
+    mocks.listBaskets.mockResolvedValue([{ id: "basket", teacherId: teacher.id, name: "题库", questionIds: questions.map((item) => item.id), materialIds: [] } as Basket]);
+    mocks.getQuestion.mockImplementation(async (id: string) => questions.find((item) => item.id === id) || null);
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+    await screen.findByRole("textbox", { name: "课件名称" });
+    fireEvent.click(screen.getByRole("button", { name: "题目" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "选择第 1 道题" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择第 2 道题" }));
+    fireEvent.click(screen.getByRole("button", { name: "插入所选题目（2）" }));
+    expect(await screen.findByText("第 2 页，共 3 页")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
+    expect(mocks.updateCourseware.mock.calls.at(-1)?.[1].slides).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "题目" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "选择第 1 道题" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择第 2 道题" }));
+    fireEvent.click(screen.getByRole("radio", { name: "多题一页" }));
+    fireEvent.click(screen.getByRole("button", { name: "插入所选题目（2）" }));
+    await waitFor(() => expect(document.querySelector("[data-question-count='2']")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalledTimes(2));
+    const saved = mocks.updateCourseware.mock.calls.at(-1)?.[1].slides as LessonCourseware["slides"];
+    expect(saved).toHaveLength(4);
+    expect(saved[2].questionItems?.map((item) => item.questionId)).toEqual(["q1", "q2"]);
+  });
+
+  it("renames question insertion after checking multiple pages and merges their questions", async () => {
+    const questions = createLessonQuestionSlides([question("q1"), question("q2"), question("q3")], "single");
+    mocks.getCourseware.mockResolvedValue({ ...courseware, slides: questions });
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+    await screen.findByRole("checkbox", { name: "选择第 1 页" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择第 1 页" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择第 3 页" }));
+    fireEvent.click(screen.getByRole("button", { name: "多页合并" }));
+    expect(await screen.findByText("第 1 页，共 2 页")).toBeInTheDocument();
+    expect(document.querySelector("[data-question-count='2']")).toBeInTheDocument();
+    expect(screen.getByText("q1题干")).toBeInTheDocument();
+    expect(screen.getByText("q3题干")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getAllByText("q2题干")).toHaveLength(2);
   });
 
   it("prefers the basket matching the lesson audience and can remove the inserted question from it", async () => {
