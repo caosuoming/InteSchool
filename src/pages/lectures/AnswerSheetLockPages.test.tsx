@@ -9,11 +9,13 @@ const mocks = vi.hoisted(() => ({
   getPaper: vi.fn(),
   markAnswerSheetCreated: vi.fn(),
   markAnswerSheetExported: vi.fn(),
+  getAnswerSheetSnapshot: vi.fn(),
   revokeAnswerSheetDownload: vi.fn(),
   revokeAnswerSheetScan: vi.fn(),
   getLecture: vi.fn(),
   lectureMarkAnswerSheetCreated: vi.fn(),
   lectureMarkAnswerSheetExported: vi.fn(),
+  lectureGetAnswerSheetSnapshot: vi.fn(),
   lectureRevokeDownload: vi.fn(),
   lectureRevokeScan: vi.fn(),
   getQuestion: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock("@/services/examPaper", () => ({
     getPaper: mocks.getPaper,
     markAnswerSheetCreated: mocks.markAnswerSheetCreated,
     markAnswerSheetExported: mocks.markAnswerSheetExported,
+    getAnswerSheetSnapshot: mocks.getAnswerSheetSnapshot,
     revokeAnswerSheetDownload: mocks.revokeAnswerSheetDownload,
     revokeAnswerSheetScan: mocks.revokeAnswerSheetScan,
   },
@@ -34,6 +37,7 @@ vi.mock("@/services/lecture", () => ({
     getLecture: mocks.getLecture,
     markAnswerSheetCreated: mocks.lectureMarkAnswerSheetCreated,
     markAnswerSheetExported: mocks.lectureMarkAnswerSheetExported,
+    getAnswerSheetSnapshot: mocks.lectureGetAnswerSheetSnapshot,
     revokeAnswerSheetDownload: mocks.lectureRevokeDownload,
     revokeAnswerSheetScan: mocks.lectureRevokeScan,
   },
@@ -99,6 +103,8 @@ function lecture(overrides: Partial<Lecture> = {}): Lecture {
 describe("答题卡页面的锁定与撤销", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getAnswerSheetSnapshot.mockResolvedValue(null);
+    mocks.lectureGetAnswerSheetSnapshot.mockResolvedValue(null);
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
@@ -143,7 +149,7 @@ describe("答题卡页面的锁定与撤销", () => {
     renderPaperPage();
     await screen.findByTestId("locked");
     screen.getByRole("button", { name: "导出" }).click();
-    await waitFor(() => expect(mocks.markAnswerSheetExported).toHaveBeenCalledWith("paper-1", {}, undefined));
+    await waitFor(() => expect(mocks.markAnswerSheetExported).toHaveBeenCalledWith("paper-1", {}, undefined, undefined));
     expect(await screen.findByTestId("locked")).toHaveTextContent("true");
   });
 
@@ -172,7 +178,7 @@ describe("答题卡页面的锁定与撤销", () => {
     renderLecturePage();
     await screen.findByTestId("locked");
     screen.getByRole("button", { name: "导出" }).click();
-    await waitFor(() => expect(mocks.lectureMarkAnswerSheetExported).toHaveBeenCalledWith("lecture-1", {}, undefined));
+    await waitFor(() => expect(mocks.lectureMarkAnswerSheetExported).toHaveBeenCalledWith("lecture-1", {}, undefined, undefined));
     expect(await screen.findByTestId("locked")).toHaveTextContent("true");
   });
 

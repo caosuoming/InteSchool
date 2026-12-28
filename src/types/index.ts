@@ -3939,6 +3939,15 @@ export interface SchoolResourceBackup {
   updatedAt: string;
 }
 
+/** 打印时稳定的流程键与实际分栏；旧快照无此字段。 */
+export interface AnswerSheetLayoutSnapshot {
+  version: 1;
+  flowKeys: string[];
+  columnKeys: string[][];
+  /** 每张物理纸包含的栏数；与识别坐标 page 一致，不把横向栏当作独立纸页。 */
+  sheetColumnCounts?: number[];
+}
+
 export type AnswerSheetSnapshotReason = "download" | "scan";
 
 /** 固化后的答题卡版面：已下载或已扫描的答题卡按快照识别，不再跟随文档编辑。 */
@@ -3983,6 +3992,8 @@ export interface AnswerSheetSnapshot {
   revokedAt?: string;
   /** 下载/打印时从实际页面采集的识别坐标；旧快照为空，保持人工框选流程。 */
   recognition?: import("./scanner.js").AnswerSheetScanStructure;
+  /** 实际打印分栏；旧快照可空，不伪造历史坐标或重排规则。 */
+  layout?: AnswerSheetLayoutSnapshot;
 }
 
 // ============ 工作台待办状态 ============

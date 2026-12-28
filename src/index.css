@@ -1310,3 +1310,20 @@ html[data-appearance="eye-care"] .hover\:bg-ink-50:hover { background-color: #e8
 .ppt-import-table th > div {
   min-height: 1em;
 }
+
+/* 答题卡机器定位：所有页的四角黑块与二维码首页的方向角标。 */
+.answer-sheet-fiducials { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.answer-sheet-fiducial-block { position: absolute; width: 6mm; height: 6mm; background: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.answer-sheet-fiducial-block[data-corner="top-left"] { left: 1mm; top: 1mm; }
+.answer-sheet-fiducial-block[data-corner="top-right"] { right: 1mm; top: 1mm; }
+.answer-sheet-fiducial-block[data-corner="bottom-left"] { left: 1mm; bottom: 1mm; }
+.answer-sheet-fiducial-block[data-corner="bottom-right"] { right: 1mm; bottom: 1mm; }
+.answer-sheet-fiducial-corner { position: absolute; width: 7mm; height: 7mm; border-color: #000; border-style: solid; border-width: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.answer-sheet-fiducial-corner[data-corner="top-left"] { left: 1mm; top: 1mm; border-left-width: 1.5mm; border-top-width: 1.5mm; }
+.answer-sheet-fiducial-corner[data-corner="top-right"] { right: 1mm; top: 1mm; border-right-width: 1.5mm; border-top-width: 1.5mm; }
+.answer-sheet-fiducial-corner[data-corner="bottom-left"] { left: 1mm; bottom: 1mm; border-left-width: 1.5mm; border-bottom-width: 1.5mm; }
+.answer-sheet-fiducial-corner[data-corner="bottom-right"] { right: 1mm; bottom: 1mm; border-right-width: 1.5mm; border-bottom-width: 1.5mm; }
+.answer-sheet-option-fiducial { position: absolute; display: block; width: 1.2mm; height: 1.2mm; background: #000; pointer-events: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+[data-answer-sheet-choice-option] { position: relative; }
+[data-answer-sheet-choice-option] > .answer-sheet-option-fiducial { left: -1.8mm; top: 50%; transform: translateY(-50%); }
+.answer-sheet-question-number { white-space: nowrap; }

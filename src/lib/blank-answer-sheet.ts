@@ -66,6 +66,7 @@ export interface BlankSheetBlock {
   numbers: number[];
   heightMm: number;
   answerSpaceMm: number;
+  score: number;
   heading: string;
 }
 
@@ -109,6 +110,7 @@ export function blankAnswerSheetBlocks(config: BlankAnswerSheetConfig): BlankShe
         numbers,
         heightMm,
         answerSpaceMm,
+        score: section.score,
         heading: start === 0 ? heading : "",
       });
     }

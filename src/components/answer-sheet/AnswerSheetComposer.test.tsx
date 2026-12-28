@@ -45,13 +45,56 @@ describe("AnswerSheetComposer", () => {
     const { container } = renderComposer({ initialSettings: { mode: "with-questions", choiceLayout } });
     expect(screen.getByLabelText("姓名签名填写区")).toHaveAttribute("data-answer-sheet-name-region");
     for (const question of questions.slice(0, 2)) {
-      const options = container.querySelectorAll(`[data-question-id="${question.id}"] [data-answer-sheet-choice-option]`);
+      const options = container.querySelectorAll(`[data-question-id="${question.id}"] .answer-sheet-choice-option [data-answer-sheet-choice-option]`);
       expect(options).toHaveLength(4);
       expect(Array.from(options).map((option) => option.textContent?.trim())).toEqual(
         choiceLayout === "inline" ? ["[A]", "[B]", "[C]", "[D]"] : ["A.", "B.", "C.", "D."],
       );
       expect(Array.from(options).map((option) => option.getAttribute("data-option-count"))).toEqual(["4", "4", "4", "4"]);
     }
+  });
+
+  it("prints four fiducials per page and distinguishes QR and ordinary pages", async () => {
+    const { container } = renderComposer({
+      initialViewMode: "preview",
+      locked: true,
+      snapshot: {
+        title: "双页答题卡",
+        questions: [{ id: "essay", type: "essay", stem: "证明", score: 15 }],
+        settings: { paperSize: "A4", a4Columns: 1, mode: "with-questions", studentNumberDigits: 8, choiceLayout: "concentrated" },
+        layout: { version: 1, flowKeys: ["group-heading-0", "question-essay", "footer"], columnKeys: [["group-heading-0", "question-essay"], ["footer"]], sheetColumnCounts: [1, 1] },
+      },
+    });
+    const pages = Array.from(container.querySelectorAll<HTMLElement>(".answer-sheet-paper[data-paper-view='preview']"));
+    expect(pages).toHaveLength(2);
+    for (const page of pages) {
+      expect(page.querySelectorAll("[data-answer-sheet-fiducial]")).toHaveLength(4);
+      expect(page.querySelectorAll("[data-corner='top-left'], [data-corner='top-right'], [data-corner='bottom-left'], [data-corner='bottom-right']")).toHaveLength(4);
+    }
+    expect(pages[0].querySelector("[data-fiducial-variant='qr']")).not.toBeNull();
+    expect(pages[0].querySelectorAll(".answer-sheet-fiducial-corner")).toHaveLength(4);
+    expect(pages[1].querySelector("[data-fiducial-variant='plain']")).not.toBeNull();
+    expect(pages[1].querySelectorAll(".answer-sheet-fiducial-block")).toHaveLength(4);
+  });
+
+  it("prints a fiducial beside every concentrated option", () => {
+    const { container } = renderComposer({ initialSettings: { mode: "blank" } });
+    for (const question of questions.slice(0, 2)) {
+      const option = container.querySelector(`[data-question-id='${question.id}'] [data-answer-sheet-choice-option]`);
+      expect(option).toHaveAttribute("data-option-index", "0");
+      expect(option?.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(1);
+    }
+    expect(container.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(8);
+  });
+
+  it.each(["blank", "with-questions"] as const)("prints the full score after every essay number in %s mode", (mode) => {
+    const { container } = renderComposer({
+      initialSettings: { mode },
+      questions: [{ id: "essay", type: "essay", stem: "证明", score: 15 }],
+    });
+    expect(screen.getAllByTestId("essay-full-score")).toHaveLength(1);
+    expect(screen.getByTestId("essay-full-score")).toHaveTextContent("（本题满分15分）");
+    expect(container.querySelector("[data-question-id='essay']")).toHaveTextContent("1.（本题满分15分）");
   });
 
   it("keeps the source order and question numbers even when concentrated answer areas move to the front", () => {

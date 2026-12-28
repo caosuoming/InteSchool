@@ -7,12 +7,13 @@ import { getQuestionTypeSections } from "./question-type-sections";
 import { Spinner } from "@/components/ui/Spinner";
 import { examPaperService } from "@/services/examPaper";
 import { toast } from "@/stores/ui";
-import type { ExamPaper } from "@/types";
+import type { AnswerSheetSnapshot, ExamPaper } from "@/types";
 
 export default function ExamPaperAnswerSheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [paper, setPaper] = useState<ExamPaper | null>(null);
+  const [snapshot, setSnapshot] = useState<AnswerSheetSnapshot | null>(null);
   const [initialViewMode, setInitialViewMode] = useState<"edit" | "preview">("edit");
   const [loading, setLoading] = useState(true);
 
@@ -35,8 +36,13 @@ export default function ExamPaperAnswerSheetPage() {
         ? existingPaper
         : await examPaperService.markAnswerSheetCreated(id);
       if (cancelled || !loadedPaper) return;
+      const lockedSnapshot = loadedPaper.answerSheetExportedAt || loadedPaper.answerSheetScannedAt
+        ? await examPaperService.getAnswerSheetSnapshot(id, loadedPaper.answerSheetRevisionId).catch(() => null)
+        : null;
+      if (cancelled) return;
       setInitialViewMode(wasCreated ? "preview" : "edit");
       setPaper(loadedPaper);
+      setSnapshot(lockedSnapshot);
     };
 
     load().catch((error) => {
@@ -79,6 +85,7 @@ export default function ExamPaperAnswerSheetPage() {
       resourceType="exam-paper"
       resourceId={paper.id}
       answerSheetRevisionId={paper.answerSheetRevisionId}
+      snapshot={snapshot}
       resourceLabel="试卷"
       questions={answerQuestions}
       sourceLayoutMode={paper.layoutMode}
@@ -97,15 +104,22 @@ export default function ExamPaperAnswerSheetPage() {
           : "答题卡已下载，不能调整答题卡版面；请先撤销下载。"}
       onRevokeDownload={async () => {
         if (!window.confirm("撤销下载后可以重新调整答题卡版面；已打印的答题卡仍按原版面识别。确定撤销吗？")) return;
-        setPaper(await examPaperService.revokeAnswerSheetDownload(paper.id));
+        const updated = await examPaperService.revokeAnswerSheetDownload(paper.id);
+        setPaper(updated);
+        setSnapshot(updated.answerSheetScannedAt
+          ? await examPaperService.getAnswerSheetSnapshot(paper.id, updated.answerSheetRevisionId) : null);
       }}
       onRevokeScan={async () => {
         if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
-        setPaper(await examPaperService.revokeAnswerSheetScan(paper.id));
-      }}
-      onExport={async (settings, recognition) => {
-        const updated = await examPaperService.markAnswerSheetExported(paper.id, settings, recognition || undefined);
+        const updated = await examPaperService.revokeAnswerSheetScan(paper.id);
         setPaper(updated);
+        setSnapshot(updated.answerSheetExportedAt
+          ? await examPaperService.getAnswerSheetSnapshot(paper.id, updated.answerSheetRevisionId) : null);
+      }}
+      onExport={async (settings, recognition, layout) => {
+        const updated = await examPaperService.markAnswerSheetExported(paper.id, settings, recognition || undefined, layout);
+        setPaper(updated);
+        setSnapshot(await examPaperService.getAnswerSheetSnapshot(paper.id, updated.answerSheetRevisionId));
       }}
       onInvalidate={async () => {
         if (!window.confirm("作废当前答题卡？需要重新制作并下载或打印。")) return;

@@ -25,6 +25,18 @@ describe("scanner grading suggestions (never automatic final grades)", () => {
     expect(scoreScanMark("essay", "+2", "12", 10).suggestedScore).toBeNull();
     expect(scoreScanMark("essay", "-2", "?", 10).suggestedScore).toBeNull();
   });
+  it("computes red +5 from zero and -5 from the printed full score of 15", () => {
+    expect(scoreScanMark("essay", "+5", "", 15)).toEqual({
+      suggestedScore: 5, reason: "按人工转录的红笔批注，在0分基础上加5分（待复核）",
+    });
+    expect(scoreScanMark("essay", "-5", "", 15)).toEqual({
+      suggestedScore: 10, reason: "按人工转录的红笔批注，在满分15分基础上扣5分（待复核）",
+    });
+    expect(scoreScanMark("essay", "+16", "", 15).suggestedScore).toBeNull();
+    expect(scoreScanMark("essay", "-16", "", 15).suggestedScore).toBeNull();
+    expect(scoreScanMark("essay", "+5", "12", 15).suggestedScore).toBe(12);
+  });
+
   it("handles deltas conservatively, without extrapolating malformed or out-of-range marks", () => {
     expect(scoreScanMark("essay", "+2", "", 10).suggestedScore).toBe(2);
     expect(scoreScanMark("essay", "-2", "", 10).suggestedScore).toBe(8);

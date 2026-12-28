@@ -36,6 +36,22 @@ describe("独立空白答题卡制作", () => {
     expect(screen.getAllByTestId("blank-sheet-page").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("prints four fiducials and every choice-position fiducial on each page", () => {
+    const { container } = mount();
+    for (const page of screen.getAllByTestId("blank-sheet-page")) {
+      expect(page.querySelectorAll("[data-answer-sheet-fiducial]")).toHaveLength(4);
+      expect(page.querySelector("[data-fiducial-variant='plain']")).not.toBeNull();
+    }
+    expect(container.querySelectorAll(".blank-sheet-choice [data-answer-sheet-option-fiducial]")).toHaveLength(44);
+  });
+
+  it("prints each essay full score even though blank sheets do not show stems", () => {
+    mount();
+    for (const number of [15, 16, 17]) {
+      expect(screen.getByText(`${number}.（本题满分12分）`)).toBeInTheDocument();
+    }
+  });
+
   it("updates counts, total score, and section numbering", () => {
     const { container } = mount();
     fireEvent.change(screen.getByRole("spinbutton", { name: "单项选择题题量" }), { target: { value: "3" } });

@@ -55,6 +55,46 @@ describe("AnswerSheetComposer 版面锁定", () => {
     await waitFor(() => expect(onRevokeScan).toHaveBeenCalledOnce());
   });
 
+  it("锁定预览使用快照题目、设置和真实分栏，不随当前文档重排", () => {
+    const snapshot = {
+      title: "当时标题",
+      settings: { paperSize: "A3" as const, mode: "blank" as const, studentNumberDigits: 8, choiceLayout: "concentrated" as const, widePaperColumns: 2 as const },
+      questions: [
+        { id: "old-1", type: "essay" as const, stem: "旧第一题", score: 15 },
+        { id: "old-2", type: "essay" as const, stem: "旧第二题", score: 15 },
+      ],
+      layout: { version: 1 as const, flowKeys: ["group-heading-0", "question-old-1", "question-old-2", "footer"], columnKeys: [["group-heading-0", "question-old-1"], ["question-old-2", "footer"]] },
+    };
+    const { container } = renderComposer({
+      locked: true,
+      snapshot,
+      title: "新标题",
+      answerSheetRevisionId: "new-revision",
+      initialSettings: { paperSize: "A4", a4Columns: 1, mode: "with-questions" },
+      questions: [{ id: "new-question", type: "essay", stem: "不应出现", score: 1 }],
+    });
+    const columns = container.querySelectorAll(".answer-sheet-preview-column");
+    expect(columns).toHaveLength(2);
+    expect(columns[0].querySelector("[data-question-id='old-1']")).toBeInTheDocument();
+    expect(columns[1].querySelector("[data-question-id='old-2']")).toBeInTheDocument();
+    expect(container.querySelector("[data-question-id='new-question']")).toBeNull();
+    expect(container.querySelector("[data-paper-size='A3']")).toBeInTheDocument();
+    expect(screen.getAllByText("当时标题").length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("essay-full-score")[0]).toHaveTextContent("（本题满分15分）");
+  });
+
+  it("旧快照没有新分栏数据时保留原题目且不冒充新定位打印版", () => {
+    const { container } = renderComposer({
+      locked: true,
+      snapshot: { title: "历史考试", questions: [{ id: "legacy", type: "essay", stem: "历史题干", score: 15 }] },
+      questions: [{ id: "new", type: "essay", stem: "新题干" }],
+    });
+    expect(container.querySelector("[data-question-id='legacy']")).toBeInTheDocument();
+    expect(container.querySelector("[data-question-id='new']")).toBeNull();
+    expect(container.querySelectorAll("[data-answer-sheet-fiducial]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-testid='essay-full-score']")).toHaveLength(0);
+  });
+
   it("未锁定时保持原有编辑能力", () => {
     const onSettingsChange = vi.fn();
     renderComposer({ onSettingsChange });

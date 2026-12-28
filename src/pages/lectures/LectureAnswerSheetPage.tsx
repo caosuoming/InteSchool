@@ -3,11 +3,12 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { AnswerSheetComposer } from "@/components/answer-sheet/AnswerSheetComposer";
 import { Spinner } from "@/components/ui/Spinner";
-import type { AnswerSheetQuestion } from "@/lib/answer-sheet";
 import { lectureService } from "@/services/lecture";
 import { questionService } from "@/services/question";
 import { toast } from "@/stores/ui";
-import type { Lecture, LectureSection } from "@/types";
+import type { AnswerSheetSnapshot, Lecture, LectureSection } from "@/types";
+import { lectureAnswerSheetQuestions } from "@/lib/answer-sheet-structure";
+import type { AnswerSheetQuestion } from "@/lib/answer-sheet";
 
 function flattenQuestionSections(sections: LectureSection[], projectId?: string): { section: LectureSection; projectId?: string }[] {
   return sections.flatMap((section) => [
@@ -20,6 +21,7 @@ export default function LectureAnswerSheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [lecture, setLecture] = useState<Lecture | null>(null);
+  const [snapshot, setSnapshot] = useState<AnswerSheetSnapshot | null>(null);
   const [initialViewMode, setInitialViewMode] = useState<"edit" | "preview">("edit");
   const [questions, setQuestions] = useState<AnswerSheetQuestion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,25 +48,16 @@ export default function LectureAnswerSheetPage() {
       setInitialViewMode(wasCreated ? "preview" : "edit");
 
       const questionSections = flattenQuestionSections(loadedLecture.sections);
-      const loadedQuestions = await Promise.all(
-        questionSections.map(async ({ section, projectId }): Promise<AnswerSheetQuestion> => {
-          const question = section.questionId
-            ? await questionService.getQuestion(section.questionId).catch(() => null)
-            : null;
-          return {
-            id: section.id,
-            projectId,
-            label: section.customLabel,
-            type: question?.type || "essay",
-            stem: question?.stem || section.content || section.title,
-            options: question?.options,
-          };
-        }),
-      );
-
+      const bankQuestions = await Promise.all(questionSections.map(({ section }) =>
+        section.questionId ? questionService.getQuestion(section.questionId).catch(() => null) : Promise.resolve(null)));
+      const questionsById = new Map(bankQuestions.flatMap((question) => question ? [[question.id, question] as const] : []));
+      const lockedSnapshot = loadedLecture.answerSheetExportedAt || loadedLecture.answerSheetScannedAt
+        ? await lectureService.getAnswerSheetSnapshot(id, loadedLecture.answerSheetRevisionId).catch(() => null)
+        : null;
       if (cancelled) return;
       setLecture(loadedLecture);
-      setQuestions(loadedQuestions);
+      setQuestions(lockedSnapshot?.questions || lectureAnswerSheetQuestions(loadedLecture.sections, questionsById));
+      setSnapshot(lockedSnapshot);
     };
 
     load().catch((error) => {
@@ -97,6 +90,7 @@ export default function LectureAnswerSheetPage() {
       resourceType="lecture"
       resourceId={lecture.id}
       answerSheetRevisionId={lecture.answerSheetRevisionId}
+      snapshot={snapshot}
       resourceLabel="讲义"
       questions={questions}
       sourceLayoutMode={lecture.sections.some((section) => section.type === "chapter") ? "flat" : "grouped"}
@@ -113,15 +107,22 @@ export default function LectureAnswerSheetPage() {
           : "答题卡已下载，不能调整答题卡版面；请先撤销下载。"}
       onRevokeDownload={async () => {
         if (!window.confirm("撤销下载后可以重新调整答题卡版面；已打印的答题卡仍按原版面识别。确定撤销吗？")) return;
-        setLecture(await lectureService.revokeAnswerSheetDownload(lecture.id));
+        const updated = await lectureService.revokeAnswerSheetDownload(lecture.id);
+        setLecture(updated);
+        setSnapshot(updated.answerSheetScannedAt
+          ? await lectureService.getAnswerSheetSnapshot(lecture.id, updated.answerSheetRevisionId) : null);
       }}
       onRevokeScan={async () => {
         if (!window.confirm("撤销扫描后可以重新调整答题卡版面；已扫描的答题卡仍按原版面识别。确定撤销吗？")) return;
-        setLecture(await lectureService.revokeAnswerSheetScan(lecture.id));
-      }}
-      onExport={async (settings, recognition) => {
-        const updated = await lectureService.markAnswerSheetExported(lecture.id, settings, recognition || undefined);
+        const updated = await lectureService.revokeAnswerSheetScan(lecture.id);
         setLecture(updated);
+        setSnapshot(updated.answerSheetExportedAt
+          ? await lectureService.getAnswerSheetSnapshot(lecture.id, updated.answerSheetRevisionId) : null);
+      }}
+      onExport={async (settings, recognition, layout) => {
+        const updated = await lectureService.markAnswerSheetExported(lecture.id, settings, recognition || undefined, layout);
+        setLecture(updated);
+        setSnapshot(await lectureService.getAnswerSheetSnapshot(lecture.id, updated.answerSheetRevisionId));
       }}
       onPublicationChange={async (publish, settings) => {
         const updated = publish
