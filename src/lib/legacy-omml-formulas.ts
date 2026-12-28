@@ -32,9 +32,9 @@ function wrapUnmarkedCases(text: string): string {
 const LEGACY_REDUNDANT_CASES_DELIMITER_PATTERN =
   /\\left\\\{\s*(\\begin\{cases\}[\s\S]*?\\end\{cases\})\s*\\right\./g;
 const LEGACY_CROSSED_MATRIX_DELIMITER_PATTERN =
-  /\\left\\\{\s*\\begin\{matrix\}\s*\\begin\{matrix\}([\s\S]*?)\\end\{matrix\}\s*\\right\.\s*\\end\{matrix\}/g;
+  /\\left\\\{\s*\\begin\{matrix\}\s*\\begin\{matrix\}([\s\S]*?)\\end\{matrix\}\s*\\right\.(\s*(?:\\\\[\s\S]*?)?)\\end\{matrix\}/g;
 const BARE_LEGACY_MATH_PATTERN =
-  /\\left\\\{\s*\\begin\{matrix\}\s*\\begin\{matrix\}[\s\S]*?\\end\{matrix\}\s*\\right\.\s*\\end\{matrix\}|\\left\\\{\s*\\begin\{matrix\}[\s\S]*?\\end\{matrix\}\s*\\right\.|(?:\\left(?:\\\{)?\s*)?\\begin\{cases\}[\s\S]*?\\end\{cases\}(?:\s*\\right\.)?|[A-Za-z]\\overset\{\}\s*\\Rightarrow\s*\}[A-Za-z]|\\left\([^$\n，。；,;]*?\\right\)(?:\^\{[^{}]+\})?(?:\s*=[\w{}+-]+)?/g;
+  /\\left\\\{\s*\\begin\{matrix\}\s*\\begin\{matrix\}[\s\S]*?\\end\{matrix\}\s*\\right\.\s*(?:\\\\[\s\S]*?)?\\end\{matrix\}|\\left\\\{\s*\\begin\{matrix\}[\s\S]*?\\end\{matrix\}\s*\\right\.|(?:\\left(?:\\\{)?\s*)?\\begin\{cases\}[\s\S]*?\\end\{cases\}(?:\s*\\right\.)?|[A-Za-z]\\overset\{\}\s*\\Rightarrow\s*\}[A-Za-z]|\\left\([^$\n，。；,;]*?\\right\)(?:\^\{[^{}]+\})?(?:\s*=[\w{}+-]+)?/g;
 
 const LEGACY_ARC_VECTOR_PATTERN =
   /((?:圆弧|优弧|劣弧|弧)[^$\n]{0,12})\$(?:\\vec|\\over(?:right|left)arrow)\{([A-Za-z]{2,4})\}\$/g;
@@ -56,7 +56,7 @@ export function normalizeOmmlLatexStructures(latex: string): string {
     .replace(/(?<![A-Za-z\\])\{(?:\\)?(lim(?:sup|inf)?)\}\s*(?=_)/g, String.raw`\$1\limits`)
     .replace(/\\(lim(?:sup|inf)?)\s*(?=_)/g, String.raw`\$1\limits`)
     .replace(LEGACY_CROSSED_MATRIX_DELIMITER_PATTERN,
-      String.raw`\left\{\begin{matrix}$1\end{matrix}\right.`)
+      String.raw`\left\{\begin{matrix}$1$2\end{matrix}\right.`)
     .replace(LEGACY_REDUNDANT_CASES_DELIMITER_PATTERN, "$1")
     .replace(LEGACY_REDUNDANT_CASES_WRAPPER_PATTERN, "$1")
     // Some Word formulas omit the delimiter after \left. A cases environment

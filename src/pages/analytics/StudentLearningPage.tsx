@@ -1,12 +1,11 @@
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   BarChart3, Users, GraduationCap, ChevronDown, ChevronRight,
   CheckCircle2, XCircle, AlertCircle, Circle, TrendingUp,
   Award, FileText, Calendar, User, Clock, Network, BookOpen,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
-import { classService } from "@/services/class";
-import { settingsService } from "@/services/settings";
+import { useStudentRoster } from "@/hooks/useStudentRoster";
 import { knowledgeService } from "@/services/knowledge";
 import { homeworkRecordService } from "@/services/homeworkRecord";
 import { LearningTrackingPanel } from "./LearningTrackingPanel";
@@ -19,7 +18,7 @@ import { ResizableSplitPane } from "@/components/layout/ResizableSplitPane";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
 import { EmptyState } from "@/components/ui/EmptyState";
-import type { SchoolClass, PersonalClass, Student, AnyClass, ClassTypeCategory, Chapter, KnowledgePoint, NodePrerequisite, Question, HomeworkKnowledgeRecord } from "@/types";
+import type { SchoolClass, Student, AnyClass, Chapter, KnowledgePoint, NodePrerequisite, Question, HomeworkKnowledgeRecord } from "@/types";
 import { cn } from "@/lib/utils";
 import { findClassTypeByReference } from "@/lib/class-type";
 import {
@@ -33,6 +32,7 @@ import {
 import { applyChapterPlacement, buildChapterMastery, type ChapterPlacement } from "./student-learning-chapters";
 import { ChapterMasteryCard } from "./ChapterMasteryCard";
 import { StudentDirectoryQuestionsModal, type StudentQuestionDirectory } from "./StudentDirectoryQuestionsModal";
+import { StudentRosterSidebar } from "@/pages/students/StudentRosterSidebar";
 import { useSiblingClassRoster } from "@/hooks/useSiblingClassRoster";
 import { siblingStudentIdsFromRoster } from "@/lib/sibling-class-roster";
 import {
@@ -109,14 +109,41 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   const { teacher } = useAuthStore();
   const schoolId = teacher?.schoolId || "sch-1";
 
-  const [schoolClasses, setSchoolClasses] = useState<SchoolClass[]>([]);
-  const [personalClasses, setPersonalClasses] = useState<PersonalClass[]>([]);
-  const [classTypes, setClassTypes] = useState<ClassTypeCategory[]>([]);
-  const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
-  const [studentsByClass, setStudentsByClass] = useState<Record<string, Student[]>>({});
+  const roster = useStudentRoster();
+  const schoolClasses = useMemo(
+    () => roster.classes.filter((item): item is SchoolClass => item.type === "school"),
+    [roster.classes],
+  );
+
+  const classTypes = roster.classTypes;
   const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set());
   const [selection, setSelection] = useState<Selection | null>(null);
+
+
+
+
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      knowledgeService.listChapters(schoolId),
+      knowledgeService.listKnowledgePoints(schoolId),
+    ]).then(([chapterList, pointList]) => {
+      if (cancelled) return;
+      setChapters(chapterList);
+      setKnowledgePoints(pointList);
+    }).catch(() => {
+      if (!cancelled) {
+        setChapters([]);
+        setKnowledgePoints([]);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [schoolId]);
+
+
 
   const [mastery, setMastery] = useState<KnowledgeMastery[]>([]);
   const [trackingStudentIds, setTrackingStudentIds] = useState<string[]>([]);
@@ -126,7 +153,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
   const [answerDetails, setAnswerDetails] = useState<StudentAnswerDetail[]>([]);
   const [allQuestions, setAllQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(false);
-  const [loadingList, setLoadingList] = useState(true);
+
   const [loadingQuestions, setLoadingQuestions] = useState(true);
   const [masteryView, setMasteryView] = useState<MasteryView>("chapter");
 
@@ -253,26 +280,6 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     ));
   }, [knowledgePoints, selection?.type, selection?.classId, selection?.studentId]);
 
-  // 加载班级列表
-  useEffect(() => {
-    const load = async () => {
-      setLoadingList(true);
-      const [allClasses, ct, chapterList, knowledgePointList] = await Promise.all([
-        classService.listMyClasses(schoolId, teacher?.id || ""),
-        settingsService.listClassTypes(schoolId),
-        knowledgeService.listChapters(schoolId),
-        knowledgeService.listKnowledgePoints(schoolId),
-      ]);
-      setSchoolClasses(allClasses.filter((item): item is SchoolClass => item.type === "school"));
-      setPersonalClasses(allClasses.filter((item): item is PersonalClass => item.type === "personal"));
-      setClassTypes(ct);
-      setChapters(chapterList);
-      setKnowledgePoints(knowledgePointList);
-      setLoadingList(false);
-    };
-    load();
-  }, [schoolId, teacher?.id]);
-
   useEffect(() => {
     let cancelled = false;
     const loadQuestions = async () => {
@@ -292,19 +299,22 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     };
   }, [schoolId]);
 
-  // 展开班级时加载学生
-  const toggleClassExpand = useCallback(async (classId: string) => {
-    setExpandedClasses((prev) => {
-      const next = new Set(prev);
+  const toggleClassExpand = (classId: string) => {
+    setExpandedClasses((current) => {
+      const next = new Set(current);
       if (next.has(classId)) next.delete(classId);
       else next.add(classId);
       return next;
     });
-    if (!studentsByClass[classId]) {
-      const students = await classService.listStudentsByClass(classId);
-      setStudentsByClass((prev) => ({ ...prev, [classId]: students }));
-    }
-  }, [studentsByClass]);
+  };
+
+  useEffect(() => {
+    if (!roster.keyword.trim()) return;
+    setExpandedClasses((current) => new Set([
+      ...current,
+      ...roster.groups.map((group) => group.id),
+    ]));
+  }, [roster.groups, roster.keyword]);
 
   // 选中班级或学生时加载数据
   useEffect(() => {
@@ -316,12 +326,10 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       if (selection.type === "student" && selection.studentId) {
         studentIds = [selection.studentId];
       } else {
-        const students = studentsByClass[selection.classId] || [];
-        studentIds = students.map((s) => s.id);
-        if (studentIds.length === 0) {
-          const loaded = await classService.listStudentsByClass(selection.classId);
-          studentIds = loaded.map((s) => s.id);
-        }
+        const cls = roster.classes.find((item) => item.id === selection.classId);
+        studentIds = cls?.type === "personal"
+          ? cls.studentIds.filter((id) => roster.students.some((student) => student.id === id))
+          : roster.students.filter((student) => student.classId === selection.classId).map((student) => student.id);
       }
       if (cancelled) return;
       setTrackingStudentIds(studentIds);
@@ -357,7 +365,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
     };
     load();
     return () => { cancelled = true; };
-  }, [selection, schoolId, studentsByClass, dateRange]);
+  }, [selection, schoolId, roster.classes, roster.students, dateRange]);
 
   // 切换目录、重新打开弹窗或切换班级/学生时，“兄弟班级做过”回到默认不选。
   useEffect(() => {
@@ -381,9 +389,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       try {
         const roster = await loadSiblingRoster();
         if (cancelled) return;
-        const knownStudents = Object.values(studentsByClass)
-          .flat()
-          .map((student) => ({ id: student.id, classId: student.classId }));
+        const knownStudents = roster.students.map((student) => ({ id: student.id, classId: student.classId }));
         const siblingIds = siblingStudentIdsFromRoster(trackingStudentIds, knownStudents, roster);
         if (cancelled) return;
         if (siblingIds.length === 0) {
@@ -403,7 +409,7 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       }
     })();
     return () => { cancelled = true; };
-  }, [showSiblingClassDone, trackingStudentIds, studentsByClass, dateRange, loadSiblingRoster]);
+  }, [showSiblingClassDone, trackingStudentIds, roster.students, dateRange, loadSiblingRoster]);
 
   const trackingOpen = activeDirectory !== null;
   useEffect(() => {
@@ -511,91 +517,6 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
       ? chapterPlacements[activeDirectory.id] ?? "normal"
       : knowledgePointPlacements[activeDirectory.id] ?? "normal";
 
-  const renderClassItem = (cls: AnyClass, isPersonal: boolean) => {
-    const expanded = expandedClasses.has(cls.id);
-    const isClassSelected = selection?.type === "class" && selection.classId === cls.id;
-    const students = studentsByClass[cls.id] || [];
-    const ct = !isPersonal
-      ? findClassTypeByReference(classTypes, (cls as SchoolClass).classTypeId)
-      : null;
-
-    return (
-      <div key={cls.id}>
-        <div
-          className={cn(
-            "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm cursor-pointer transition-colors group",
-            isClassSelected
-              ? "bg-gold-400/10 text-gold-700"
-              : "text-ink-700 hover:bg-mist",
-          )}
-        >
-          <button
-            onClick={() => toggleClassExpand(cls.id)}
-            className="p-0.5 rounded hover:bg-ink-200 flex-shrink-0"
-          >
-            {expanded
-              ? <ChevronDown className="w-3.5 h-3.5 text-ink-400" />
-              : <ChevronRight className="w-3.5 h-3.5 text-ink-400" />}
-          </button>
-          <button
-            onClick={() => selectClass(cls)}
-            className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
-          >
-            {isPersonal
-              ? <User className="w-3.5 h-3.5 text-teal-500 flex-shrink-0" />
-              : <GraduationCap className="w-3.5 h-3.5 text-ink-400 flex-shrink-0" />}
-            <span className="truncate">{cls.name}</span>
-            {ct && (
-              <span
-                className="flex-shrink-0 text-[9px] px-1 py-0.5 rounded border"
-                style={{
-                  backgroundColor: ct.color + "15",
-                  color: ct.color,
-                  borderColor: ct.color + "40",
-                }}
-              >
-                {ct.name}
-              </span>
-            )}
-          </button>
-        </div>
-        {!isPersonal && (cls as SchoolClass).gradeYear && (
-          <div className="ml-7 text-[10px] text-ink-400 pb-1">
-            {(cls as SchoolClass).gradeYear}级 / {(cls as SchoolClass).gradYear}届
-          </div>
-        )}
-        {expanded && students.length > 0 && (
-          <div className="ml-4 border-l border-ink-100 pl-1.5 space-y-0.5">
-            {students.map((s) => {
-              const isStudentSelected =
-                selection?.type === "student" && selection.studentId === s.id;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => selectStudent(cls, s)}
-                  className={cn(
-                    "flex items-center gap-1.5 w-full px-2 py-1 rounded text-xs transition-colors text-left",
-                    isStudentSelected
-                      ? "bg-gold-400/10 text-gold-700 font-medium"
-                      : "text-ink-600 hover:bg-mist",
-                  )}
-                >
-                  <span className="w-5 h-5 rounded-full bg-ink-100 text-ink-600 flex items-center justify-center text-[10px] font-medium flex-shrink-0">
-                    {s.name.charAt(0)}
-                  </span>
-                  <span className="truncate">{s.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {expanded && students.length === 0 && (
-          <div className="ml-6 text-xs text-ink-400 py-1">暂无学生</div>
-        )}
-      </div>
-    );
-  };
-
   return (
     <div>
       {!embedded && (
@@ -612,33 +533,37 @@ export default function StudentLearningPage({ embedded = false }: { embedded?: b
         className="items-start"
         sidebarClassName="min-w-0"
         sidebar={
-          <Card className="p-3 sticky top-4 max-h-[calc(100vh-6rem)] overflow-y-auto">
-            <div className="text-xs font-semibold text-ink-500 uppercase tracking-wide mb-2 px-1">
-              班级列表
-            </div>
-            {loadingList ? (
-              <div className="flex justify-center py-8">
-                <Spinner size={20} />
-              </div>
-            ) : schoolClasses.length === 0 && personalClasses.length === 0 ? (
-              <div className="text-center py-8 text-sm text-ink-400">暂无班级</div>
-            ) : (
-              <div className="space-y-1">
-                {schoolClasses.length > 0 && (
-                  <>
-                    <div className="text-[10px] text-ink-400 font-medium px-2 pt-1 pb-0.5">学校班级</div>
-                    {schoolClasses.map((c) => renderClassItem(c, false))}
-                  </>
-                )}
-                {personalClasses.length > 0 && (
-                  <>
-                    <div className="text-[10px] text-ink-400 font-medium px-2 pt-3 pb-0.5">个人班级</div>
-                    {personalClasses.map((c) => renderClassItem(c, true))}
-                  </>
-                )}
-              </div>
-            )}
-          </Card>
+          <StudentRosterSidebar
+            className="sticky top-4 lg:min-h-0 lg:h-[calc(100vh-6rem)]"
+            listClassName="lg:overflow-y-auto"
+            groups={roster.groups}
+            loading={roster.loading}
+            keyword={roster.keyword}
+            selectedStudentId={selection?.studentId || null}
+            selectedGroupId={selection?.type === "class" ? selection.classId : null}
+            expandedGroupIds={expandedClasses}
+            followedStudentIds={roster.followedStudentIds}
+            ignoredStudentIds={roster.ignoredStudentIds}
+            followPendingStudentIds={roster.followPendingStudentIds}
+            ignorePendingStudentIds={roster.ignorePendingStudentIds}
+            lastInteractionMap={roster.lastInteractionMap}
+            onKeywordChange={roster.setKeyword}
+            onToggleGroup={toggleClassExpand}
+            onSelectGroup={(groupId) => {
+              const cls = roster.classes.find((item) => item.id === groupId);
+              if (cls) selectClass(cls);
+            }}
+            onSelectStudent={(studentId) => {
+              const cls = roster.classes.find((item) => item.type === "school"
+                ? roster.students.find((student) => student.id === studentId)?.classId === item.id
+                : item.studentIds.includes(studentId));
+              const student = roster.students.find((item) => item.id === studentId);
+              if (cls && student) selectStudent(cls, student);
+            }}
+            showFollowActions={false}
+            showInteractionTime={false}
+            renderStudentMeta={(student) => student.studentNo || "暂无学号"}
+          />
         }
       >
           {!selection ? (

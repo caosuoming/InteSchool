@@ -9,8 +9,21 @@ import type { StudentArchiveOverview, Teacher, TeacherAffiliation, TeacherRole }
 vi.mock("@/services/class", () => ({
   classService: {
     listMyStudentArchives: vi.fn(),
+    listMyStudents: vi.fn().mockResolvedValue([]),
+    listMyClasses: vi.fn().mockResolvedValue([]),
     updateStudentContacts: vi.fn(),
     updateStudentArchiveStatus: vi.fn(),
+  },
+}));
+
+vi.mock("@/services/settings", () => ({
+  settingsService: { listClassTypes: vi.fn().mockResolvedValue([]) },
+}));
+vi.mock("@/services/studentInteraction", () => ({
+  studentInteractionService: {
+    listFollowedStudentIds: vi.fn().mockResolvedValue([]),
+    listIgnoredStudentIds: vi.fn().mockResolvedValue([]),
+    listByTeacher: vi.fn().mockResolvedValue([]),
   },
 }));
 

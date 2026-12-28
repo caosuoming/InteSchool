@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MyResourcesPage from "@/pages/resources/MyResourcesPage";
 import { useAuthStore } from "@/stores/auth";
@@ -57,7 +58,17 @@ vi.mock("@/components/ui/MathHtml", () => ({
   ),
 }));
 vi.mock("@/pages/question-bank/QuestionBankPage", () => ({
-  default: () => <div>题库</div>,
+  default: ({ onToggleSelection }: { onToggleSelection?: (question: Question) => void }) => (
+    <div>
+      <span>题库</span>
+      {onToggleSelection && (
+        <>
+          <button type="button" onClick={() => onToggleSelection(basketQuestion)}>选择批量题一</button>
+          <button type="button" onClick={() => onToggleSelection({ ...basketQuestion, id: "question-2" })}>选择批量题二</button>
+        </>
+      )}
+    </div>
+  ),
 }));
 
 vi.mock("@/services/question", () => ({
@@ -127,6 +138,7 @@ vi.mock("@/services/basket", () => ({
     setDefaultBasket: vi.fn(),
     removeQuestion: vi.fn(),
     removeMaterial: vi.fn(),
+    addQuestionsToBasket: vi.fn(),
   },
 }));
 vi.mock("@/stores/ui", () => ({
@@ -694,4 +706,27 @@ describe("MyResourcesPage resource basket", () => {
       expect(screen.getAllByText("学生：张同学").length).toBeGreaterThan(0);
     });
   });
+  it("offers batch add-to-basket after create-album and refreshes after saving", async () => {
+    vi.mocked(basketService.listBaskets).mockResolvedValue([createdBasket]);
+    vi.mocked(basketService.addQuestionsToBasket).mockResolvedValue({
+      addedQuestionIds: ["question-1", "question-2"],
+      alreadyContainedQuestionIds: [],
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><MyResourcesPage initialTab="question" /></MemoryRouter>);
+
+    await user.click(await screen.findByRole("button", { name: "选择批量题一" }));
+    await user.click(screen.getByRole("button", { name: "选择批量题二" }));
+    const actions = await screen.findByRole("combobox", { name: "选择批量操作" });
+    const options = Array.from(actions.querySelectorAll("option")).map((option) => option.textContent);
+    expect(options.indexOf("批量添加到资源篮")).toBe(options.indexOf("创建专辑") + 1);
+    await user.selectOptions(actions, "basket");
+    await user.click(await screen.findByRole("button", { name: "确认添加" }));
+
+    await waitFor(() => expect(basketService.addQuestionsToBasket).toHaveBeenCalledWith(
+      "teacher-1", "basket-1", ["question-1", "question-2"],
+    ));
+    expect(screen.queryByRole("heading", { name: "批量添加到资源篮" })).not.toBeInTheDocument();
+  });
+
 });

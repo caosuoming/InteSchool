@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuthStore } from "@/stores/auth";
+import { useStudentRoster } from "@/hooks/useStudentRoster";
+import { settingsService } from "@/services/settings";
+import type { ClassTypeCategory } from "@/types";
+import { StudentRosterSidebar } from "./StudentRosterSidebar";
+import { ResizableSplitPane } from "@/components/layout/ResizableSplitPane";
+import { buildGradeRosterGroups } from "./grade-roster";
 import {
   BarChart3,
   CheckSquare,
   ExternalLink,
   LineChart,
-  Search,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -669,6 +675,25 @@ export default function StudentGradesPage() {
   const [classId, setClassId] = useState("");
   const [studentId, setStudentId] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
+  const { teacher } = useAuthStore();
+  const roster = useStudentRoster();
+  const [classTypes, setClassTypes] = useState<ClassTypeCategory[]>([]);
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!teacher?.schoolId) return;
+    let cancelled = false;
+    void settingsService.listClassTypes(teacher.schoolId).then((items) => {
+      if (!cancelled) setClassTypes(items);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [teacher?.schoolId]);
+  useEffect(() => {
+    if (!studentSearch.trim() || !data) return;
+    setExpandedGroupIds((current) => new Set([
+      ...current,
+      ...buildGradeRosterGroups(data, classTypes, studentSearch).map((group) => group.id),
+    ]));
+  }, [classTypes, data, studentSearch]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -720,16 +745,10 @@ export default function StudentGradesPage() {
     setStudentId(first?.studentId || "");
   };
 
-  const searchableStudents = useMemo(() => {
-    if (!data) return [];
-    const normalized = studentSearch.trim().toLowerCase();
-    const byId = new Map<string, GradeQueryRecord>();
-    data.exams.forEach((exam) => exam.records.forEach((record) => byId.set(record.studentId, record)));
-    return [...byId.values()].filter((record) => !normalized
-      || record.studentName.toLowerCase().includes(normalized)
-      || record.studentNo.toLowerCase().includes(normalized)
-      || record.className.toLowerCase().includes(normalized));
-  }, [data, studentSearch]);
+  const rosterGroups = useMemo(
+    () => data ? buildGradeRosterGroups(data, classTypes, studentSearch, roster.classes, roster.students) : [],
+    [classTypes, data, roster.classes, roster.students, studentSearch],
+  );
 
   if (loading) return <div className="flex justify-center py-28"><Spinner size={32} /></div>;
 
@@ -753,6 +772,46 @@ export default function StudentGradesPage() {
           />
         </Card>
       ) : (
+        <ResizableSplitPane
+          storageKey="inteschool:my-students-sidebar-width"
+          className="h-[calc(100vh-13rem)] lg:h-auto lg:items-start"
+          sidebarClassName="h-full lg:h-auto"
+          contentClassName="h-full lg:min-h-0 lg:overflow-y-auto"
+          sidebar={<StudentRosterSidebar
+            groups={rosterGroups}
+            loading={false}
+            keyword={studentSearch}
+            selectedStudentId={studentId || null}
+            selectedGroupId={classId || null}
+            expandedGroupIds={expandedGroupIds}
+            followedStudentIds={new Set()}
+            ignoredStudentIds={new Set()}
+            followPendingStudentIds={new Set()}
+            ignorePendingStudentIds={new Set()}
+            lastInteractionMap={{}}
+            onKeywordChange={setStudentSearch}
+            onToggleGroup={(groupId) => setExpandedGroupIds((current) => {
+              const next = new Set(current);
+              if (next.has(groupId)) next.delete(groupId);
+              else next.add(groupId);
+              return next;
+            })}
+            onSelectGroup={handleClassChange}
+            onSelectStudent={(nextStudentId) => {
+              const student = rosterGroups.flatMap((group) => group.students).find((item) => item.id === nextStudentId);
+              if (student) {
+                setClassId(student.classId);
+                const first = data.exams.flatMap((exam) => exam.records).find((record) => record.classId === student.classId);
+                if (!first) setStudentId("");
+              }
+              setStudentId(nextStudentId);
+              setView("studentTrend");
+            }}
+            showFollowActions={false}
+            showInteractionTime={false}
+            renderStudentMeta={(student) => student.studentNo || "暂无学号"}
+          />}
+        >
         <div className="space-y-4">
           <Card className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-3">
@@ -764,36 +823,6 @@ export default function StudentGradesPage() {
                 </div>
                 <div className="mt-1 text-xs text-ink-500">{scopeDescription(data)}</div>
               </div>
-            </div>
-            <div className="relative w-full md:w-64">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-              <input
-                value={studentSearch}
-                onChange={(event) => setStudentSearch(event.target.value)}
-                placeholder="搜索授权范围内学生"
-                className="input-base pl-9"
-              />
-              {studentSearch && (
-                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-lg border border-ink-200 bg-paper p-1 shadow-lg">
-                  {searchableStudents.slice(0, 20).map((record) => (
-                    <button
-                      key={record.studentId}
-                      type="button"
-                      onClick={() => {
-                        setClassId(record.classId);
-                        setStudentId(record.studentId);
-                        setView("studentTrend");
-                        setStudentSearch("");
-                      }}
-                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left hover:bg-ink-50"
-                    >
-                      <span className="text-sm font-medium text-ink-800">{record.studentName}</span>
-                      <span className="text-xs text-ink-400">{record.className} · {record.studentNo}</span>
-                    </button>
-                  ))}
-                  {searchableStudents.length === 0 && <div className="px-3 py-4 text-center text-xs text-ink-400">未找到学生</div>}
-                </div>
-              )}
             </div>
           </Card>
 
@@ -860,6 +889,7 @@ export default function StudentGradesPage() {
             <ScopeOverview data={data} exams={selectedExams} subject={subject} onSubjectChange={setSubject} />
           )}
         </div>
+        </ResizableSplitPane>
       )}
     </div>
   );

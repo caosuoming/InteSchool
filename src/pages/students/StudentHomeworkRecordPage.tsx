@@ -11,23 +11,19 @@ import {
   XCircle,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { useStudentRoster } from "@/hooks/useStudentRoster";
 import { toast } from "@/stores/ui";
-import { classService } from "@/services/class";
 import { homeworkRecordService } from "@/services/homeworkRecord";
-import { studentInteractionService } from "@/services/studentInteraction";
 import { knowledgeService } from "@/services/knowledge";
 import { HOMEWORK_ATTITUDE_KEYWORDS } from "@/types";
 import type {
-  AnyClass,
   HomeworkAttitudeKeyword,
   HomeworkKnowledgeStatus,
   KnowledgePoint,
-  Student,
   TreeNode,
 } from "@/types";
 import { ResizableSplitPane } from "@/components/layout/ResizableSplitPane";
 import { StudentRosterSidebar } from "./StudentRosterSidebar";
-import { buildStudentRosterGroups } from "./student-roster";
 import { ClassHomeworkOverview } from "./ClassHomeworkOverview";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -72,21 +68,31 @@ const statusOptions: Array<{
 
 export function StudentHomeworkRecordPage() {
   const { teacher } = useAuthStore();
-  const [students, setStudents] = useState<Student[]>([]);
-  const [classes, setClasses] = useState<AnyClass[]>([]);
+  const {
+    students,
+    classes,
+    loading,
+    keyword,
+    expandedGroupIds,
+    followedStudentIds,
+    ignoredStudentIds,
+    followPendingStudentIds,
+    ignorePendingStudentIds,
+    lastInteractionMap,
+    selectedStudentId,
+    groups: studentGroups,
+    setKeyword,
+    toggleGroup,
+    setSelectedStudentId,
+    toggleFollow,
+    toggleIgnore,
+  } = useStudentRoster("加载作业记录失败");
+  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [knowledgeTree, setKnowledgeTree] = useState<TreeNode | null>(null);
   const [knowledgePoints, setKnowledgePoints] = useState<KnowledgePoint[]>([]);
   const [pinnedKnowledgePointIds, setPinnedKnowledgePointIds] = useState<string[]>([]);
   const [draftPinnedIds, setDraftPinnedIds] = useState<string[]>([]);
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
-  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
-  const [keyword, setKeyword] = useState("");
-  const [followedStudentIds, setFollowedStudentIds] = useState<Set<string>>(() => new Set());
-  const [ignoredStudentIds, setIgnoredStudentIds] = useState<Set<string>>(() => new Set());
-  const [followPendingStudentIds, setFollowPendingStudentIds] = useState<Set<string>>(() => new Set());
-  const [ignorePendingStudentIds, setIgnorePendingStudentIds] = useState<Set<string>>(() => new Set());
-  const [lastInteractionMap, setLastInteractionMap] = useState<Record<string, string>>({});
+
   const [homeworkDate, setHomeworkDate] = useState(() => {
     const today = new Date();
     const local = new Date(today.getTime() - today.getTimezoneOffset() * 60_000);
@@ -99,50 +105,24 @@ export function StudentHomeworkRecordPage() {
   const [evaluationPending, setEvaluationPending] = useState(false);
   const [statusByKnowledgePointId, setStatusByKnowledgePointId] = useState<Record<string, HomeworkKnowledgeStatus>>({});
   const [pendingKnowledgePointIds, setPendingKnowledgePointIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
   const [recordLoading, setRecordLoading] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingPins, setSavingPins] = useState(false);
 
   const loadPage = useCallback(async () => {
     if (!teacher?.id || !teacher.schoolId) return;
-    setLoading(true);
     try {
-      const [studentList, classList, tree, points, pinnedIds, followedIds, ignoredIds, teacherInteractions] = await Promise.all([
-        classService.listMyStudents(teacher.schoolId, teacher.id),
-        classService.listMyClasses(teacher.schoolId, teacher.id),
+      const [tree, points, pinnedIds] = await Promise.all([
         knowledgeService.getKnowledgeTree(teacher.schoolId),
         knowledgeService.listKnowledgePoints(teacher.schoolId),
         homeworkRecordService.listPinnedKnowledgePointIds(),
-        studentInteractionService.listFollowedStudentIds(),
-        studentInteractionService.listIgnoredStudentIds(),
-        studentInteractionService.listByTeacher(teacher.id),
       ]);
-      const nextLastInteractionMap: Record<string, string> = {};
-      teacherInteractions.forEach((interaction) => {
-        const existing = nextLastInteractionMap[interaction.studentId];
-        if (!existing || new Date(interaction.createdAt) > new Date(existing)) {
-          nextLastInteractionMap[interaction.studentId] = interaction.createdAt;
-        }
-      });
-      setStudents(studentList);
-      setClasses(classList);
       setKnowledgeTree(tree);
       setKnowledgePoints(points);
       setPinnedKnowledgePointIds(pinnedIds);
       setDraftPinnedIds(pinnedIds);
-      setFollowedStudentIds(new Set(followedIds));
-      setIgnoredStudentIds(new Set(ignoredIds));
-      setLastInteractionMap(nextLastInteractionMap);
-      setSelectedStudentId((current) => (
-        current && studentList.some((student) => student.id === current)
-          ? current
-          : studentList[0]?.id ?? null
-      ));
     } catch (error) {
       toast.error("加载作业记录失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setLoading(false);
     }
   }, [teacher?.id, teacher?.schoolId]);
 
@@ -186,31 +166,6 @@ export function StudentHomeworkRecordPage() {
       cancelled = true;
     };
   }, [homeworkDate, selectedStudentId]);
-
-  const filteredStudents = useMemo(() => {
-    const normalized = keyword.trim().toLowerCase();
-    if (!normalized) return students;
-    return students.filter((student) =>
-      student.name.toLowerCase().includes(normalized)
-      || (student.studentNo || "").toLowerCase().includes(normalized));
-  }, [keyword, students]);
-
-  const studentGroups = useMemo(() => buildStudentRosterGroups(
-    filteredStudents,
-    classes,
-    followedStudentIds,
-    ignoredStudentIds,
-    lastInteractionMap,
-  ), [classes, filteredStudents, followedStudentIds, ignoredStudentIds, lastInteractionMap]);
-
-  const toggleGroup = (groupId: string) => {
-    setExpandedGroupIds((current) => {
-      const next = new Set(current);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
-  };
 
   const selectedStudent = students.find((student) => student.id === selectedStudentId) ?? null;
   const selectedClass = classes.find((classInfo) => classInfo.id === selectedClassId) ?? null;
@@ -321,94 +276,6 @@ export function StudentHomeworkRecordPage() {
       toast.error("保存作业评价失败", error instanceof Error ? error.message : undefined);
     } finally {
       setEvaluationPending(false);
-    }
-  };
-
-  const toggleFollow = async (studentId: string) => {
-    if (followPendingStudentIds.has(studentId) || ignorePendingStudentIds.has(studentId)) return;
-    const wasFollowed = followedStudentIds.has(studentId);
-    const wasIgnored = ignoredStudentIds.has(studentId);
-    const nextFollowed = !wasFollowed;
-    setFollowPendingStudentIds((current) => new Set(current).add(studentId));
-    setFollowedStudentIds((current) => {
-      const next = new Set(current);
-      if (nextFollowed) next.add(studentId);
-      else next.delete(studentId);
-      return next;
-    });
-    if (nextFollowed) {
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-    try {
-      await studentInteractionService.setStudentFollowed(studentId, nextFollowed);
-    } catch (error) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        if (wasFollowed) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        if (wasIgnored) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      toast.error("更新关注状态失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setFollowPendingStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-  };
-
-  const toggleIgnore = async (studentId: string) => {
-    if (followPendingStudentIds.has(studentId) || ignorePendingStudentIds.has(studentId)) return;
-    const wasFollowed = followedStudentIds.has(studentId);
-    const wasIgnored = ignoredStudentIds.has(studentId);
-    const nextIgnored = !wasIgnored;
-    setIgnorePendingStudentIds((current) => new Set(current).add(studentId));
-    setIgnoredStudentIds((current) => {
-      const next = new Set(current);
-      if (nextIgnored) next.add(studentId);
-      else next.delete(studentId);
-      return next;
-    });
-    if (nextIgnored) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-    try {
-      await studentInteractionService.setStudentIgnored(studentId, nextIgnored);
-    } catch (error) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        if (wasFollowed) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        if (wasIgnored) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      toast.error("更新不关注状态失败", error instanceof Error ? error.message : undefined);
-    } finally {
-      setIgnorePendingStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
     }
   };
 

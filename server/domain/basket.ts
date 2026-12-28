@@ -216,6 +216,42 @@ export const basketService = {
     return { addedBasketIds, removedBasketIds };
   },
 
+  async addQuestionsToBasket(
+    teacherId: string,
+    basketId: string,
+    questionIds: string[],
+  ): Promise<{ addedQuestionIds: string[]; alreadyContainedQuestionIds: string[] }> {
+    await delay(200);
+    maybeThrowError();
+    const ids = Array.isArray(questionIds)
+      ? Array.from(new Set(questionIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)))
+      : [];
+    if (typeof teacherId !== "string" || typeof basketId !== "string" || ids.length === 0) {
+      throw new Error("请至少选择一道题目和一个资源篮");
+    }
+    const basket = (db.read("baskets") as Basket[])
+      .find((item) => item.id === basketId && item.teacherId === teacherId);
+    if (!basket) throw new Error("资源篮不存在或无权操作");
+    const questions = (db.read("questions") as Question[] | undefined) || [];
+    for (const id of ids) {
+      const question = questions.find((item) => item.id === id);
+      if (!question) throw new Error("题目不存在");
+      if (question.teacherId !== teacherId && !question.isShared) {
+        throw new Error("无权访问该资源");
+      }
+    }
+    const currentIds = basket.questionIds || [];
+    const alreadyContainedQuestionIds = ids.filter((id) => currentIds.includes(id));
+    const addedQuestionIds = ids.filter((id) => !currentIds.includes(id));
+    if (addedQuestionIds.length > 0) {
+      const updatedAt = new Date().toISOString();
+      db.update("baskets", (list: Basket[]) => list.map((item) => item.id === basketId
+        ? { ...item, questionIds: [...currentIds, ...addedQuestionIds], updatedAt }
+        : item));
+    }
+    return { addedQuestionIds, alreadyContainedQuestionIds };
+  },
+
   async removeQuestion(basketId: string, questionId: string): Promise<void> {
     await delay(150);
     db.update("baskets", (list) =>

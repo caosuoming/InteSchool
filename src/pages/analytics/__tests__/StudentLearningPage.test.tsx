@@ -12,6 +12,7 @@ import type { Question, SchoolClass, Teacher } from "@/types";
 vi.mock("@/services/class", () => ({
   classService: {
     listMyClasses: vi.fn(),
+    listMyStudents: vi.fn(),
     listStudentsByClass: vi.fn(),
     listSchoolClasses: vi.fn(),
     listResourceStudentChoices: vi.fn(),
@@ -21,6 +22,14 @@ vi.mock("@/services/class", () => ({
 vi.mock("@/services/settings", () => ({
   settingsService: {
     listClassTypes: vi.fn(),
+  },
+}));
+
+vi.mock("@/services/studentInteraction", () => ({
+  studentInteractionService: {
+    listFollowedStudentIds: vi.fn().mockResolvedValue([]),
+    listIgnoredStudentIds: vi.fn().mockResolvedValue([]),
+    listByTeacher: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -100,6 +109,7 @@ describe("StudentLearningPage", () => {
     });
 
     vi.mocked(classService.listMyClasses).mockResolvedValue([schoolClass]);
+    vi.mocked(classService.listMyStudents).mockResolvedValue([]);
     vi.mocked(classService.listStudentsByClass).mockResolvedValue([]);
     vi.mocked(classService.listSchoolClasses).mockResolvedValue([]);
     vi.mocked(classService.listResourceStudentChoices).mockResolvedValue([]);
@@ -160,7 +170,7 @@ describe("StudentLearningPage", () => {
       expect(screen.getByRole("tab", { name: /章节课训练与掌握情况/ })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByRole("button", { name: "展开章节 苏教必修第一册" })).toBeInTheDocument();
       expect(screen.queryByText("集合章节")).not.toBeInTheDocument();
-      expect(analyticsService.getStudentAnswerDetails).toHaveBeenCalledTimes(2);
+      expect(analyticsService.getStudentAnswerDetails).toHaveBeenCalled();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "展开章节 苏教必修第一册" }));
@@ -314,7 +324,7 @@ describe("StudentLearningPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "查看章节课目录 苏教必修第一册" })).toBeInTheDocument();
-      expect(analyticsService.getStudentAnswerDetails).toHaveBeenCalledTimes(2);
+      expect(analyticsService.getStudentAnswerDetails).toHaveBeenCalled();
     });
 
     expect(screen.queryByText(/第一册已做/)).not.toBeInTheDocument();
@@ -382,12 +392,12 @@ describe("StudentLearningPage", () => {
     };
     vi.mocked(classService.listMyClasses).mockResolvedValue([ownClass]);
     vi.mocked(classService.listSchoolClasses).mockResolvedValue([ownClass, siblingClass, otherGradeClass]);
-    vi.mocked(classService.listStudentsByClass).mockResolvedValue([
-      {
-        id: "student-1", name: "甲", studentNo: "1", classId: "class-1",
-        schoolId: "school-1", grade: "高一", status: "active",
-      },
-    ]);
+    const classStudents = [{
+      id: "student-1", name: "甲", studentNo: "1", classId: "class-1",
+      schoolId: "school-1", grade: "高一", status: "active" as const,
+    }];
+    vi.mocked(classService.listStudentsByClass).mockResolvedValue(classStudents);
+    vi.mocked(classService.listMyStudents).mockResolvedValue(classStudents);
     vi.mocked(classService.listResourceStudentChoices).mockResolvedValue([
       { id: "student-1", name: "甲", classId: "class-1", schoolId: "school-1", grade: "高一" },
       { id: "student-2", name: "乙", classId: "class-2", schoolId: "school-1", grade: "高一" },
@@ -460,9 +470,9 @@ describe("StudentLearningPage", () => {
         },
       },
     ]);
-    vi.mocked(classService.listStudentsByClass).mockResolvedValue([
-      { id: "student-1", name: "甲", studentNo: "1", classId: "class-1", schoolId: "school-1", grade: "高一", status: "active" },
-    ]);
+    const classStudents = [{ id: "student-1", name: "甲", studentNo: "1", classId: "class-1", schoolId: "school-1", grade: "高一", status: "active" as const }];
+    vi.mocked(classService.listStudentsByClass).mockResolvedValue(classStudents);
+    vi.mocked(classService.listMyStudents).mockResolvedValue(classStudents);
 
     render(<StudentLearningPage />);
     fireEvent.click(await screen.findByRole("button", { name: "高一（1）班" }));

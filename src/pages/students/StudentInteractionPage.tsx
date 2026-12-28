@@ -5,8 +5,8 @@ import {
   Clock, MessageCircle, TrendingUp,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
+import { useStudentRoster } from "@/hooks/useStudentRoster";
 import { toast } from "@/stores/ui";
-import { classService } from "@/services/class";
 import { studentInteractionService } from "@/services/studentInteraction";
 import { homeworkRecordService } from "@/services/homeworkRecord";
 import { gradeService } from "@/services/grade";
@@ -15,7 +15,6 @@ import type {
   AnyClass,
   GradeQueryData,
   HomeworkAttitudeRecord,
-  Student,
   StudentMissingHomeworkRecord,
   StudentInteractionAttachment,
   StudentInteractionView,
@@ -23,7 +22,6 @@ import type {
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ResizableSplitPane } from "@/components/layout/ResizableSplitPane";
 import { StudentRosterSidebar } from "./StudentRosterSidebar";
-import { buildStudentRosterGroups } from "./student-roster";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { OtherSubjectRankTrends, RankTrendStrip } from "./StudentScoreTrends";
@@ -67,21 +65,29 @@ const statusTagOptions = [
 
 export function StudentInteractionPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { teacher } = useAuthStore();
-  const [allStudents, setAllStudents] = useState<Student[]>([]);
-  const [myClasses, setMyClasses] = useState<AnyClass[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const {
+    students: allStudents,
+    classes: myClasses,
+    loading,
+    keyword,
+    expandedGroupIds,
+    followedStudentIds,
+    ignoredStudentIds,
+    followPendingStudentIds,
+    ignorePendingStudentIds,
+    lastInteractionMap,
+    selectedStudentId,
+    groups: studentGroups,
+    setKeyword,
+    toggleGroup: toggleStudentGroup,
+    setSelectedStudentId,
+    toggleFollow: handleToggleFollow,
+    toggleIgnore: handleToggleIgnore,
+    recordInteraction,
+  } = useStudentRoster();
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [interactions, setInteractions] = useState<StudentInteractionView[]>([]);
-  const [keyword, setKeyword] = useState("");
-  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
-  const [followedStudentIds, setFollowedStudentIds] = useState<Set<string>>(() => new Set());
-  const [ignoredStudentIds, setIgnoredStudentIds] = useState<Set<string>>(() => new Set());
-  const [followPendingStudentIds, setFollowPendingStudentIds] = useState<Set<string>>(() => new Set());
-  const [ignorePendingStudentIds, setIgnorePendingStudentIds] = useState<Set<string>>(() => new Set());
-  // 每个学生的最近互动时间
-  const [lastInteractionMap, setLastInteractionMap] = useState<Record<string, string>>({});
   const [gradeQueryData, setGradeQueryData] = useState<GradeQueryData | null>(null);
   const [homeworkFeedbackRecords, setHomeworkFeedbackRecords] = useState<HomeworkAttitudeRecord[]>([]);
   const [missingHomeworkRecords, setMissingHomeworkRecords] = useState<StudentMissingHomeworkRecord[]>([]);
@@ -95,49 +101,6 @@ export function StudentInteractionPage({ embedded = false }: { embedded?: boolea
   const [newAttachments, setNewAttachments] = useState<StudentInteractionAttachment[]>([]);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const loadStudents = useCallback(async () => {
-    if (!teacher?.schoolId || !teacher?.id) return;
-    setLoading(true);
-    try {
-      const [all, classes, followed, ignored] = await Promise.all([
-        classService.listMyStudents(teacher.schoolId, teacher.id),
-        classService.listMyClasses(teacher.schoolId, teacher.id),
-        studentInteractionService.listFollowedStudentIds(),
-        studentInteractionService.listIgnoredStudentIds(),
-      ]);
-      setAllStudents(all);
-      setMyClasses(classes);
-      setFollowedStudentIds(new Set(followed));
-      setIgnoredStudentIds(new Set(ignored));
-      // 加载所有学生的最近互动时间
-      const teacherInteractions = await studentInteractionService.listByTeacher(teacher.id);
-      const lastMap: Record<string, string> = {};
-      teacherInteractions.forEach((it) => {
-        const existing = lastMap[it.studentId];
-        if (!existing || new Date(it.createdAt) > new Date(existing)) {
-          lastMap[it.studentId] = it.createdAt;
-        }
-      });
-      setLastInteractionMap(lastMap);
-      // 默认选中排序后第一名
-      setSelectedStudentId((current) => (
-        current && all.some((student) => student.id === current)
-          ? current
-          : all[0]?.id ?? null
-      ));
-    } catch (err) {
-      toast.error("加载学生列表失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [teacher]);
-
-  useEffect(() => {
-    if (teacher?.schoolId && teacher?.id) {
-      loadStudents();
-    }
-  }, [loadStudents, teacher]);
 
   useEffect(() => {
     if (!teacher?.schoolId || !teacher?.id) return;
@@ -175,54 +138,19 @@ export function StudentInteractionPage({ embedded = false }: { embedded?: boolea
         setMissingHomeworkRecords([]);
         toast.error("加载未交作业记录失败", missingHomeworkResult.reason instanceof Error ? missingHomeworkResult.reason.message : undefined);
       }
-      // 更新该学生最近互动时间缓存
-      if (list.length > 0) {
-        setLastInteractionMap((prev) => {
-          const latest = list[0].createdAt;
-          const existing = prev[selectedStudentId];
-          if (!existing || new Date(latest) > new Date(existing)) {
-            return { ...prev, [selectedStudentId]: latest };
-          }
-          return prev;
-        });
-      }
+      if (list.length > 0) recordInteraction(selectedStudentId, list[0].createdAt);
     } catch (err) {
       setHomeworkFeedbackRecords([]);
       setMissingHomeworkRecords([]);
       toast.error("加载互动记录失败");
     }
-  }, [selectedStudentId]);
+  }, [recordInteraction, selectedStudentId]);
 
   useEffect(() => {
     if (selectedStudentId) {
       loadInteractions();
     }
   }, [loadInteractions, selectedStudentId]);
-
-  const filteredStudents = useMemo(() => {
-    const normalizedKeyword = keyword.trim().toLowerCase();
-    if (!normalizedKeyword) return allStudents;
-    return allStudents.filter((student) =>
-      student.name.toLowerCase().includes(normalizedKeyword)
-      || (student.studentNo || "").toLowerCase().includes(normalizedKeyword));
-  }, [allStudents, keyword]);
-
-  const studentGroups = useMemo(() => buildStudentRosterGroups(
-    filteredStudents,
-    myClasses,
-    followedStudentIds,
-    ignoredStudentIds,
-    lastInteractionMap,
-  ), [filteredStudents, followedStudentIds, ignoredStudentIds, lastInteractionMap, myClasses]);
-
-  const toggleStudentGroup = useCallback((groupId: string) => {
-    setExpandedGroupIds((current) => {
-      const next = new Set(current);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
-  }, []);
 
   const classMap = useMemo(() => {
     const map: Record<string, AnyClass> = {};
@@ -247,94 +175,6 @@ export function StudentInteractionPage({ embedded = false }: { embedded?: boolea
     setSelectedStudentId(null);
     setHistoryOpen(false);
   };
-
-  const handleToggleFollow = useCallback(async (studentId: string) => {
-    if (followPendingStudentIds.has(studentId) || ignorePendingStudentIds.has(studentId)) return;
-    const wasFollowed = followedStudentIds.has(studentId);
-    const wasIgnored = ignoredStudentIds.has(studentId);
-    const nextFollowed = !wasFollowed;
-    setFollowPendingStudentIds((current) => new Set(current).add(studentId));
-    setFollowedStudentIds((current) => {
-      const next = new Set(current);
-      if (nextFollowed) next.add(studentId);
-      else next.delete(studentId);
-      return next;
-    });
-    if (nextFollowed) {
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-    try {
-      await studentInteractionService.setStudentFollowed(studentId, nextFollowed);
-    } catch (err) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        if (wasFollowed) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        if (wasIgnored) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      toast.error("更新关注状态失败", err instanceof Error ? err.message : undefined);
-    } finally {
-      setFollowPendingStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-  }, [followPendingStudentIds, followedStudentIds, ignorePendingStudentIds, ignoredStudentIds]);
-
-  const handleToggleIgnore = useCallback(async (studentId: string) => {
-    if (followPendingStudentIds.has(studentId) || ignorePendingStudentIds.has(studentId)) return;
-    const wasFollowed = followedStudentIds.has(studentId);
-    const wasIgnored = ignoredStudentIds.has(studentId);
-    const nextIgnored = !wasIgnored;
-    setIgnorePendingStudentIds((current) => new Set(current).add(studentId));
-    setIgnoredStudentIds((current) => {
-      const next = new Set(current);
-      if (nextIgnored) next.add(studentId);
-      else next.delete(studentId);
-      return next;
-    });
-    if (nextIgnored) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-    try {
-      await studentInteractionService.setStudentIgnored(studentId, nextIgnored);
-    } catch (err) {
-      setFollowedStudentIds((current) => {
-        const next = new Set(current);
-        if (wasFollowed) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      setIgnoredStudentIds((current) => {
-        const next = new Set(current);
-        if (wasIgnored) next.add(studentId);
-        else next.delete(studentId);
-        return next;
-      });
-      toast.error("更新不关注状态失败", err instanceof Error ? err.message : undefined);
-    } finally {
-      setIgnorePendingStudentIds((current) => {
-        const next = new Set(current);
-        next.delete(studentId);
-        return next;
-      });
-    }
-  }, [followPendingStudentIds, followedStudentIds, ignorePendingStudentIds, ignoredStudentIds]);
 
   const handlePasteImages = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const imageFiles = Array.from(event.clipboardData.items)

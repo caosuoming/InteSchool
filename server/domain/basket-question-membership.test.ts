@@ -130,6 +130,49 @@ describe("basket question membership", () => {
     });
   });
 
+  it("adds several questions to one owned basket and reports existing membership", async () => {
+    const appState = state();
+    await runWithState(appState, async () => {
+      const result = await basketService.addQuestionsToBasket(
+        "teacher-1", "basket-other", ["question-1", "shared-question", "question-1"],
+      );
+      expect(result).toEqual({
+        addedQuestionIds: ["question-1", "shared-question"],
+        alreadyContainedQuestionIds: [],
+      });
+      const basket = (appState.baskets as Array<{ id: string; questionIds: string[] }>)
+        .find((item) => item.id === "basket-other");
+      expect(basket?.questionIds).toEqual(["question-1", "shared-question"]);
+      expect((appState.baskets as Array<{ id: string; questionIds: string[] }>)
+        .find((item) => item.id === "basket-default")?.questionIds).toEqual(["question-1"]);
+      const existing = await basketService.addQuestionsToBasket(
+        "teacher-1", "basket-default", ["question-1", "shared-question"],
+      );
+      expect(existing).toEqual({ addedQuestionIds: ["shared-question"], alreadyContainedQuestionIds: ["question-1"] });
+      expect((appState.baskets as Array<{ id: string; questionIds: string[] }>)
+        .find((item) => item.id === "basket-default")?.questionIds).toEqual(["question-1", "shared-question"]);
+      await expect(basketService.addQuestionsToBasket(
+        "teacher-1", "basket-other", ["shared-question"],
+      )).resolves.toEqual({ addedQuestionIds: [], alreadyContainedQuestionIds: ["shared-question"] });
+    });
+  });
+
+  it("rejects an empty batch, another teacher's basket and an unreadable question atomically", async () => {
+    const appState = state();
+    await runWithState(appState, async () => {
+      await expect(basketService.addQuestionsToBasket("teacher-1", "basket-other", []))
+        .rejects.toThrow("请至少选择");
+      await expect(basketService.addQuestionsToBasket("teacher-1", "basket-foreign", ["question-1"]))
+        .rejects.toThrow("资源篮不存在或无权操作");
+      await expect(basketService.addQuestionsToBasket(
+        "teacher-1", "basket-other", ["shared-question", "foreign-question"],
+      )).rejects.toThrow("无权访问该资源");
+      const basket = (appState.baskets as Array<{ id: string; questionIds: string[] }>)
+        .find((item) => item.id === "basket-other");
+      expect(basket?.questionIds).toEqual([]);
+    });
+  });
+
   it("allows shared questions to be added to the teacher's own basket", async () => {
     const appState = state();
     await runWithState(appState, async () => {

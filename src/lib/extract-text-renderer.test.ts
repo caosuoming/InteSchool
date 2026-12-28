@@ -274,6 +274,17 @@ QM: y-y_{2}=\sqrt{3}(x-x_{2}),
     expect(container.textContent).toContain("QM");
   });
 
+  it("renders all three discriminant-system rows without red LaTeX from issue 1845", () => {
+    const source = String.raw`则\left\{\begin{matrix} \begin{matrix} \Delta ={(-8m)}^{2}-4\times 12({m}^{2}+4)=16{m}^{2}-192>0 \\ {y}_{1}+{y}_{2}=\frac{8m}{{m}^{2}+4}>0 \end{matrix}\right. \\ {y}_{1}{y}_{2}=\frac{12}{{m}^{2}+4}>0 \end{matrix}，解得`;
+    const container = asElement(renderExtractText(source, [], false));
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".formula-inline")).toHaveLength(1);
+    expect(container.querySelector(".katex-html")?.textContent).toContain("Δ");
+    expect(container.querySelector(".katex-html")?.textContent).toContain("12");
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelector(".katex-html")?.textContent).not.toContain(String.raw`\begin{matrix}`);
+  });
+
   it("renders stored formulas containing Unicode vertical delimiters", () => {
     const html = renderExtractText(
       "$S=\\left\\{y\\left| y=\\sqrt{{x}^{2}-5}\\right.\\right\\},"
