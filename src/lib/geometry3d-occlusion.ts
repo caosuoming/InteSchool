@@ -18,7 +18,11 @@ function triangleDepthAt(triangle: ProjectedPoint3[], x: number, y: number): num
   return first * a.depth + second * b.depth + third * c.depth;
 }
 
-/** 根据当前相机判断棱是否被实体面遮挡；端点共面不算遮挡。 */
+/**
+ * 根据当前相机判断棱是否被实体面遮挡；端点共面不算遮挡。
+ * 面的 visible 仅决定是否填充：隐藏面后仍保留立体边界，
+ * 因此几何面仍参与遮挡计算，背面棱不会因为关闭填充而误变实线。
+ */
 export function isEdgeOccluded3D(
   document: SolidDocument,
   edgeId: string,
@@ -34,7 +38,7 @@ export function isEdgeOccluded3D(
   const to = projectPoint3(second, camera, center);
   const triangles: OcclusionTriangle[] = [];
   for (const face of document.objects) {
-    if (!isFace3D(face) || !face.visible) continue;
+    if (!isFace3D(face)) continue;
     const points = solidPoints(document, face)
       .map((point) => projectPoint3(point, camera, center));
     for (let index = 1; index + 1 < points.length; index += 1) {

@@ -70,7 +70,7 @@ import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrat
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
 import { LessonEditorInspector } from "@/components/lessons/LessonEditorInspector";
 import { QuickEditModal } from "@/components/question/QuickEditModal";
-import { createLessonQuestionSlide } from "@/lib/lesson-courseware-create";
+import { createLessonQuestionSlides, getLessonSlideQuestions, mergeLessonQuestionSlides, type LessonQuestionPageMode } from "@/lib/lesson-slide-questions";
 import { detachLessonInlineImage } from "@/lib/lesson-inline-image";
 import {
   basketAudienceLabel,
@@ -148,13 +148,15 @@ interface SlideNavigatorItemProps {
   index: number;
   slideCount: number;
   isActive: boolean;
+  isChecked: boolean;
+  onToggleChecked: () => void;
   onSelect: () => void;
   onMove: (to: number) => void;
   onDelete: () => void;
 }
 
 function SortableSlideNavigatorItem({
-  slide, index, slideCount, isActive, onSelect, onMove, onDelete,
+  slide, index, slideCount, isActive, isChecked, onToggleChecked, onSelect, onMove, onDelete,
 }: SlideNavigatorItemProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
   const style: CSSProperties = {
@@ -165,6 +167,7 @@ function SortableSlideNavigatorItem({
     position: "relative",
   };
   const isQuestion = slide.type === "question";
+  const questionCount = getLessonSlideQuestions(slide).length;
 
   return (
     <div
@@ -178,6 +181,9 @@ function SortableSlideNavigatorItem({
       )}
     >
       <div className="flex items-start gap-2">
+        <input type="checkbox" checked={isChecked} aria-label={`选择第 ${index + 1} 页`}
+          onClick={(event) => event.stopPropagation()} onChange={onToggleChecked}
+          className="mt-1 h-4 w-4 shrink-0 accent-[#b8860b]" />
         <div className={cn(
           "flex h-6 w-6 flex-shrink-0 items-center justify-center rounded font-mono text-[10px]",
           isActive ? "bg-gold-200 text-gold-800" : "bg-mist text-ink-500",
@@ -190,7 +196,7 @@ function SortableSlideNavigatorItem({
             <MathHtml className="block truncate text-xs font-medium text-ink-700">{slide.title}</MathHtml>
           </div>
           <MathHtml className="line-clamp-2 text-[10px] text-ink-400">
-            {isQuestion ? slide.questionSnapshot?.stem || "题目" : slide.content || "知识块"}
+            {isQuestion ? slide.questionItems?.map((item) => item.snapshot.stem).join("；") || slide.questionSnapshot?.stem || "题目" : slide.content || "知识块"}
           </MathHtml>
         </div>
         <button
@@ -206,6 +212,7 @@ function SortableSlideNavigatorItem({
           <GripVertical className="h-4 w-4" />
         </button>
       </div>
+      {questionCount > 1 && <span className="mt-1 block pl-6 text-[10px] text-gold-700">同页 {questionCount} 题</span>}
       <div className="absolute bottom-1 right-1 hidden items-center gap-0.5 rounded bg-paper/95 group-hover:flex group-focus-within:flex">
         <button
           type="button"
@@ -245,6 +252,7 @@ export function LessonEditorPage() {
   const [courseware, setCourseware] = useState<LessonCourseware | null>(null);
   const [slides, setSlides] = useState<LessonSlide[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedSlideIds, setSelectedSlideIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedDraft, setSavedDraft] = useState<LessonSaveState | null>(null);
@@ -270,6 +278,8 @@ export function LessonEditorPage() {
   const [selectedQuestionBasketId, setSelectedQuestionBasketId] = useState<string | null>(null);
   const [basketQuestions, setBasketQuestions] = useState<Question[]>([]);
   const [basketQuestionsLoading, setBasketQuestionsLoading] = useState(false);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(() => new Set());
+  const [questionPageMode, setQuestionPageMode] = useState<LessonQuestionPageMode>("single");
   const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
   const [basketMaterials, setBasketMaterials] = useState<Material[]>([]);
   const [basketMaterialsLoading, setBasketMaterialsLoading] = useState(false);
@@ -778,6 +788,7 @@ export function LessonEditorPage() {
   const loadQuestionBasket = async (basket: Basket | null) => {
     const requestId = ++questionBasketLoadRef.current;
     setSelectedQuestionBasketId(basket?.id || null);
+    setSelectedQuestionIds(new Set());
     setBasketQuestions([]);
     if (!basket) {
       setBasketQuestionsLoading(false);
@@ -800,8 +811,28 @@ export function LessonEditorPage() {
     }
   };
 
+  const mergeSelectedSlides = () => {
+    const merged = mergeLessonQuestionSlides(slides, selectedSlideIds);
+    if (!merged.mergedSlideId) {
+      toast.error("请选择至少两个包含题目的课件页面");
+      return;
+    }
+    setSlides(merged.slides);
+    setCurrentIndex(merged.slides.findIndex((slide) => slide.id === merged.mergedSlideId));
+    setSelectedSlideIds(new Set());
+    setSelectedElementId(null);
+    setSelectedTextRegion(null);
+    toast.success(`已合并 ${merged.questionCount} 道题目到同一页`);
+  };
+
   const openQuestionPicker = async () => {
     if (!teacher) return;
+    if (selectedSlideIds.size >= 2) {
+      mergeSelectedSlides();
+      return;
+    }
+    setSelectedQuestionIds(new Set());
+    setQuestionPageMode("single");
     questionBasketLoadRef.current += 1;
     setQuestionPickerOpen(true);
     setQuestionBaskets([]);
@@ -825,22 +856,26 @@ export function LessonEditorPage() {
     void loadQuestionBasket(basket);
   };
 
-  const insertQuestionFromBasket = async (question: Question) => {
+  const insertQuestionsFromBasket = async (questions: Question[]) => {
+    if (questions.length === 0) {
+      toast.error("请先选择至少一道题目");
+      return;
+    }
     const sourceBasket = questionBaskets.find((basket) => basket.id === selectedQuestionBasketId) || null;
-    const slide = createLessonQuestionSlide(question);
+    const insertedSlides = createLessonQuestionSlides(questions, questionPageMode);
     const insertIndex = Math.min(currentIndex + 1, slides.length);
     setSlides((previous) => {
       const next = [...previous];
-      next.splice(insertIndex, 0, slide);
+      next.splice(insertIndex, 0, ...insertedSlides);
       return next;
     });
     setCurrentIndex(insertIndex);
     setSelectedElementId(null);
     setSelectedTextRegion(null);
     setQuestionPickerOpen(false);
-    toast.success("已插入题目");
+    toast.success(questionPageMode === "multiple" && questions.length > 1 ? `已将 ${questions.length} 道题目插入同一页` : `已插入 ${questions.length} 道题目`);
 
-    const removal = await promptToRemoveReferencedBasketQuestions(sourceBasket?.id, [question.id]);
+    const removal = await promptToRemoveReferencedBasketQuestions(sourceBasket?.id, questions.map((question) => question.id));
     if (removal.removedQuestionIds.length > 0 && sourceBasket) {
       const removedQuestionIds = new Set(removal.removedQuestionIds);
       setQuestionBaskets((current) => current.map((basket) => basket.id === sourceBasket.id
@@ -1312,6 +1347,7 @@ export function LessonEditorPage() {
     }
     const selectedSlideId = slides[currentIndex]?.id;
     const next = slides.filter((_, i) => i !== index);
+    setSelectedSlideIds((current) => new Set([...current].filter((id) => id !== slides[index].id)));
     setSlides(next);
     const selectedIndex = next.findIndex((slide) => slide.id === selectedSlideId);
     setCurrentIndex(selectedIndex >= 0 ? selectedIndex : Math.min(index, next.length - 1));
@@ -1728,6 +1764,12 @@ export function LessonEditorPage() {
                           index={index}
                           slideCount={slides.length}
                           isActive={index === currentIndex}
+                          isChecked={selectedSlideIds.has(slide.id)}
+                          onToggleChecked={() => setSelectedSlideIds((current) => {
+                            const next = new Set(current);
+                            if (next.has(slide.id)) next.delete(slide.id); else next.add(slide.id);
+                            return next;
+                          })}
                           onSelect={() => setCurrentIndex(index)}
                           onMove={(to) => moveSlide(index, to)}
                           onDelete={() => deleteSlide(index)}
@@ -1817,7 +1859,7 @@ export function LessonEditorPage() {
                       slide={currentSlide}
                       questionVisibility={{ options: true }}
                       questionNumber={currentSlide.type === "question"
-                        ? slides.slice(0, currentIndex + 1).filter((slide) => slide.type === "question").length
+                        ? 1 + slides.slice(0, currentIndex).reduce((count, slide) => count + (slide.type === "question" ? slide.questionItems?.length || 1 : 0), 0)
                         : undefined}
                       editable
                       selectedTextRegion={selectedTextRegion}
@@ -1941,6 +1983,7 @@ export function LessonEditorPage() {
                     onAddImage={addImageElement}
                     onAddLink={addLinkElement}
                     onAddMaterial={openMaterialPicker}
+                    multiSlideSelection={selectedSlideIds.size >= 2}
                     onAddQuestion={openQuestionPicker}
                     onAddSlide={addNewSlide}
                     onSplitSlide={splitSlide}
@@ -2023,9 +2066,22 @@ export function LessonEditorPage() {
         open={questionPickerOpen}
         onClose={() => setQuestionPickerOpen(false)}
         title="从资源篮插入题目"
-        description="先选择资源篮，再插入题目。课件已有授课班级时会优先选择使用对象一致的资源篮。"
+        description="选择资源篮和要插入的题目，再选择分页方式。"
         size="lg"
-        footer={null}
+        footer={<>
+          <fieldset className="mr-auto flex flex-wrap gap-3 text-sm" aria-label="题目分页方式">
+            {([["single", "一题一页"], ["multiple", "多题一页"]] as const).map(([mode, label]) => (
+              <label key={mode} className="flex items-center gap-1">
+                <input type="radio" name="question-page-mode" checked={questionPageMode === mode} onChange={() => setQuestionPageMode(mode)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <Button size="sm" variant="gold" disabled={basketQuestionsLoading || !selectedQuestionIds.size}
+            onClick={() => void insertQuestionsFromBasket(basketQuestions.filter((question) => selectedQuestionIds.has(question.id)))}>
+            插入所选题目（{selectedQuestionIds.size}）
+          </Button>
+        </>}
       >
         <div className="mb-4 rounded-lg border border-ink-100 bg-mist/30 p-3">
           <label htmlFor="lesson-question-basket" className="mb-1.5 block text-xs font-medium text-ink-600">
@@ -2062,9 +2118,15 @@ export function LessonEditorPage() {
           <div className="py-10 text-center text-sm text-ink-500">当前资源篮暂无题目</div>
         ) : (
           <div className="max-h-[60vh] space-y-2 overflow-auto pr-1">
-            {basketQuestions.map((question) => (
+            {basketQuestions.map((question, index) => (
               <div key={question.id} className="rounded-lg border border-ink-100 p-3">
                 <div className="mb-2 flex items-start gap-3">
+                  <input type="checkbox" aria-label={`选择第 ${index + 1} 道题`} className="mt-1 shrink-0"
+                    checked={selectedQuestionIds.has(question.id)} onChange={() => setSelectedQuestionIds((current) => {
+                      const next = new Set(current);
+                      if (next.has(question.id)) next.delete(question.id); else next.add(question.id);
+                      return next;
+                    })} />
                   <MathHtml className="min-w-0 flex-1 text-sm leading-6 text-ink-800">{question.stem}</MathHtml>
                   <Badge variant="ink">{question.type}</Badge>
                 </div>
@@ -2079,7 +2141,7 @@ export function LessonEditorPage() {
                   </div>
                 )}
                 <div className="flex justify-end">
-                  <Button size="sm" variant="gold" onClick={() => void insertQuestionFromBasket(question)}>
+                  <Button size="sm" variant="gold" onClick={() => void insertQuestionsFromBasket([question])}>
                     <Plus className="h-3.5 w-3.5" />插入
                   </Button>
                 </div>

@@ -124,6 +124,23 @@ export function offlineLessonFromLibraryCourseware(courseware: Courseware): Less
   return coursewareAsOfflineLesson(courseware);
 }
 
+async function prepareQuestionSnapshot(snapshot: NonNullable<LessonSlide["questionSnapshot"]>, renderRichText: (value: string | undefined) => Promise<string | undefined>, inlineAsset: (source: string | undefined) => Promise<string | undefined>): Promise<NonNullable<LessonSlide["questionSnapshot"]>> {
+  return {
+    ...snapshot,
+    stem: await renderRichText(snapshot.stem) || "",
+    options: snapshot.options ? await Promise.all(snapshot.options.map(async (option) => await renderRichText(option) || "")) : undefined,
+    answer: await renderRichText(snapshot.answer) || "",
+    analysis: await renderRichText(snapshot.analysis) || "",
+    summary: await renderRichText(snapshot.summary),
+    board: await renderRichText(snapshot.board),
+    boardImages: snapshot.boardImages ? await Promise.all(snapshot.boardImages.map(async (source) => await inlineAsset(source) || source)) : undefined,
+    explanationVideo: snapshot.explanationVideo ? {
+      ...snapshot.explanationVideo,
+      fileUrl: await inlineAsset(snapshot.explanationVideo.fileUrl),
+    } : snapshot.explanationVideo,
+  };
+}
+
 async function prepareOfflineCourseware(
   courseware: LessonCourseware,
 ): Promise<{ courseware: PreparedOfflineCourseware; warnings: string[] }> {
@@ -190,28 +207,11 @@ async function prepareOfflineCourseware(
   };
 
   const slides = await Promise.all(courseware.slides.map(async (slide): Promise<LessonSlide> => {
-    const questionSnapshot = slide.questionSnapshot
-      ? {
-          ...slide.questionSnapshot,
-          stem: await renderRichText(slide.questionSnapshot.stem) || "",
-          options: slide.questionSnapshot.options
-            ? await Promise.all(slide.questionSnapshot.options.map(async (option) => await renderRichText(option) || ""))
-            : undefined,
-          answer: await renderRichText(slide.questionSnapshot.answer) || "",
-          analysis: await renderRichText(slide.questionSnapshot.analysis) || "",
-          summary: await renderRichText(slide.questionSnapshot.summary),
-          board: await renderRichText(slide.questionSnapshot.board),
-          boardImages: slide.questionSnapshot.boardImages
-            ? await Promise.all(slide.questionSnapshot.boardImages.map(async (source) => await inlineAsset(source) || source))
-            : undefined,
-          explanationVideo: slide.questionSnapshot.explanationVideo
-            ? {
-                ...slide.questionSnapshot.explanationVideo,
-                fileUrl: await inlineAsset(slide.questionSnapshot.explanationVideo.fileUrl),
-              }
-            : slide.questionSnapshot.explanationVideo,
-        }
-      : undefined;
+    const questionSnapshot = slide.questionSnapshot ? await prepareQuestionSnapshot(slide.questionSnapshot, renderRichText, inlineAsset) : undefined;
+    const questionItems = slide.questionItems ? await Promise.all(slide.questionItems.map(async (item) => ({
+      ...item,
+      snapshot: await prepareQuestionSnapshot(item.snapshot, renderRichText, inlineAsset),
+    }))) : undefined;
 
     return {
       ...slide,
@@ -219,6 +219,7 @@ async function prepareOfflineCourseware(
       content: await renderRichText(slide.content),
       fileUrl: await inlineAsset(slide.fileUrl),
       questionSnapshot,
+      questionItems,
       elements: slide.elements
         ? await Promise.all(slide.elements.map(prepareElement))
         : undefined,
@@ -249,7 +250,7 @@ export async function buildOfflineLessonCoursewareHtml(
 <meta name="color-scheme" content="dark">
 <title>${title} · 研题台 · ItemLab 脱机课件</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eef1f5;color:#18212f;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}button,input,select{font:inherit}.app{height:100%;display:grid;grid-template-rows:50px minmax(0,1fr) 64px}.topbar,.bottombar{display:flex;align-items:center;gap:8px;padding:7px 12px;background:rgba(255,255,255,.96);border-color:#d8dee8;z-index:30;box-shadow:0 1px 10px rgba(15,23,42,.08)}.topbar{border-bottom:1px solid #d8dee8}.bottombar{border-top:1px solid #d8dee8;justify-content:center;overflow:visible}.brand{font-weight:800;white-space:nowrap;color:#111827}.title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#475569}.spacer{flex:1}.stage-shell{min-height:0;display:flex;position:relative}.sidebar{width:220px;min-width:220px;overflow:auto;border-right:1px solid #d8dee8;background:#f8fafc;padding:10px;transition:.18s;z-index:18}.sidebar.hidden{display:none}.thumb{display:block;width:100%;text-align:left;background:#fff;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer}.thumb:hover{border-color:#d6aa4b}.thumb.active{border-color:#d6aa4b;background:#fff8e7;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.thumb-number{font-size:11px;color:#94a3b8}.thumb-title{margin-top:3px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage{min-width:0;min-height:0;flex:1;display:flex;align-items:center;justify-content:center;padding:18px;position:relative;overflow:hidden}.slide{position:relative;width:min(100%,calc((100vh - 164px)*16/9));aspect-ratio:16/9;background:#fffef8;color:#111827;overflow:hidden;box-shadow:0 16px 50px rgba(15,23,42,.18)}.layer{position:absolute;inset:0}.element{position:absolute;overflow:hidden}.element.selected{outline:2px solid #d6aa4b;outline-offset:2px}.element.text{white-space:pre-wrap;line-height:1.45}.element.text a{color:#a16207}.element img,.element video{width:100%;height:100%;object-fit:contain}.element audio{width:100%}.rich img{max-width:100%;max-height:100%;object-fit:contain}.rich table{border-collapse:collapse;max-width:100%}.rich td,.rich th{border:1px solid #94a3b8;padding:.25em .45em}.katex-html{display:none!important}.katex-mathml{display:inline!important}.katex-formula-block .katex-mathml{display:block!important;text-align:center;margin:.35em 0}.courseware-file{position:absolute;inset:7%;border:1px solid #d7dce6;border-radius:18px;background:white;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:16px}.courseware-file iframe,.courseware-file img,.courseware-file video{width:100%;height:100%;border:0;object-fit:contain}.file-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.action,.tool{border:1px solid #d8dee8;background:#fff;color:#334155;border-radius:9px;padding:7px 10px;cursor:pointer;white-space:nowrap}.action:hover,.tool:hover{border-color:#d6aa4b;background:#fff8e7}.action.active,.tool.active{border-color:#d6aa4b;background:#fff1c9;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.action:disabled,.tool:disabled{opacity:.4;cursor:not-allowed}.page{min-width:72px;text-align:center;color:#64748b}.answer-controls,.drawing-tools,.tool-group{display:flex;align-items:center;gap:5px}.separator{width:1px;height:30px;background:#d8dee8;margin:0 2px}.annotation{position:absolute;inset:0;z-index:8;touch-action:none;pointer-events:none}.annotation.enabled{pointer-events:auto;cursor:crosshair}.empty{color:#94a3b8;text-align:center;padding:40px}.mathlab-dock{position:absolute;left:6px;top:50%;transform:translateY(-50%);z-index:95;display:none;flex-direction:column;align-items:center;gap:4px;width:44px;padding:4px;border-radius:12px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(15,23,42,.25)}.offline-badge{font-size:11px;color:#8a6518;border:1px solid #d6aa4b;border-radius:999px;padding:3px 8px;background:#fff8e7}.preset-wrap,.popup-wrap{position:relative}.swatch{display:inline-block;width:12px;height:12px;border-radius:999px;border:1px solid rgba(15,23,42,.18);vertical-align:-1px;margin-right:5px}.settings-toggle{position:absolute;right:-4px;top:-5px;width:16px;height:16px;border:0;border-radius:999px;background:#334155;color:#fff;font-size:10px;line-height:16px;padding:0;cursor:pointer}.popup{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);min-width:220px;border:1px solid #d8dee8;border-radius:12px;background:#fff;padding:10px;color:#334155;box-shadow:0 18px 40px rgba(15,23,42,.2);z-index:80}.popup.right{left:auto;right:0;transform:none}.popup.hidden{display:none}.popup-row{display:flex;align-items:center;gap:8px;margin-top:7px}.popup-row:first-child{margin-top:0}.popup label{font-size:11px;color:#64748b}.popup input[type=color]{width:34px;height:26px;padding:1px;border:1px solid #d8dee8;border-radius:6px;background:#fff}.popup input[type=range]{width:130px}.mini{font-size:11px;padding:5px 7px}.board-panel{position:absolute;z-index:22;right:2%;top:5%;width:min(42%,620px);height:80%;min-width:360px;min-height:260px;border:1px solid #cbd5e1;border-radius:16px;background:#fff;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden;resize:both}.board-panel.board-fullscreen{inset:1%!important;width:auto!important;height:auto!important;min-width:0;min-height:0;resize:none}.board-panel.hidden{display:none}.board-header{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid #e2e8f0;background:#f8fafc}.board-title{font-size:13px;font-weight:700}.board-tabs{display:flex;gap:4px;min-width:0;overflow:auto;flex:1}.board-tab{border:1px solid #d8dee8;background:#fff;border-radius:7px;padding:4px 7px;font-size:11px;cursor:pointer}.board-tab.active{border-color:#d6aa4b;background:#fff1c9}.board-area{position:relative;flex:1;min-height:0;background:#fffef8}.board-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}.color-grid{display:grid;grid-template-columns:auto auto;gap:8px;align-items:center}.font-control{display:flex;align-items:center;gap:4px;border:1px solid #d8dee8;border-radius:9px;padding:3px 6px;background:#fff;color:#64748b;font-size:11px}.font-control select{border:0;background:transparent;color:#334155;outline:none}.enter-fade{animation:fade .35s ease-out both}.enter-rise{animation:rise .4s cubic-bezier(.16,1,.3,1) both}.enter-zoom{animation:zoom .32s ease-out both}@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}@keyframes zoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media(max-width:1050px){.answer-controls{display:none}.bottombar{justify-content:flex-start;overflow-x:auto}.board-panel{left:4%;right:4%;width:auto;min-width:0}}@media(max-width:800px){.sidebar{position:absolute;z-index:25;left:0;top:0;bottom:0;width:190px}.stage{padding:8px}.topbar{padding:7px 9px}.brand{display:none}.action,.tool{padding:6px 8px}.bottombar{padding:7px;gap:5px}.drawing-tools{gap:4px}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eef1f5;color:#18212f;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}button,input,select{font:inherit}.app{height:100%;display:grid;grid-template-rows:50px minmax(0,1fr) 64px}.topbar,.bottombar{display:flex;align-items:center;gap:8px;padding:7px 12px;background:rgba(255,255,255,.96);border-color:#d8dee8;z-index:30;box-shadow:0 1px 10px rgba(15,23,42,.08)}.topbar{border-bottom:1px solid #d8dee8}.bottombar{border-top:1px solid #d8dee8;justify-content:center;overflow:visible}.brand{font-weight:800;white-space:nowrap;color:#111827}.title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#475569}.spacer{flex:1}.stage-shell{min-height:0;display:flex;position:relative}.sidebar{width:220px;min-width:220px;overflow:auto;border-right:1px solid #d8dee8;background:#f8fafc;padding:10px;transition:.18s;z-index:18}.sidebar.hidden{display:none}.thumb{display:block;width:100%;text-align:left;background:#fff;color:#475569;border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer}.thumb:hover{border-color:#d6aa4b}.thumb.active{border-color:#d6aa4b;background:#fff8e7;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.thumb-number{font-size:11px;color:#94a3b8}.thumb-title{margin-top:3px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage{min-width:0;min-height:0;flex:1;display:flex;align-items:center;justify-content:center;padding:18px;position:relative;overflow:hidden}.slide{position:relative;width:min(100%,calc((100vh - 164px)*16/9));aspect-ratio:16/9;background:#fffef8;color:#111827;overflow:hidden;box-shadow:0 16px 50px rgba(15,23,42,.18)}.slide.multi-question-scroll{overflow-y:auto;overflow-x:hidden}.layer{position:absolute;inset:0}.element{position:absolute;overflow:hidden}.element.selected{outline:2px solid #d6aa4b;outline-offset:2px}.element.text{white-space:pre-wrap;line-height:1.45}.element.text a{color:#a16207}.element img,.element video{width:100%;height:100%;object-fit:contain}.element audio{width:100%}.rich img{max-width:100%;max-height:100%;object-fit:contain}.rich table{border-collapse:collapse;max-width:100%}.rich td,.rich th{border:1px solid #94a3b8;padding:.25em .45em}.katex-html{display:none!important}.katex-mathml{display:inline!important}.katex-formula-block .katex-mathml{display:block!important;text-align:center;margin:.35em 0}.courseware-file{position:absolute;inset:7%;border:1px solid #d7dce6;border-radius:18px;background:white;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:16px}.courseware-file iframe,.courseware-file img,.courseware-file video{width:100%;height:100%;border:0;object-fit:contain}.file-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.action,.tool{border:1px solid #d8dee8;background:#fff;color:#334155;border-radius:9px;padding:7px 10px;cursor:pointer;white-space:nowrap}.action:hover,.tool:hover{border-color:#d6aa4b;background:#fff8e7}.action.active,.tool.active{border-color:#d6aa4b;background:#fff1c9;color:#111827;box-shadow:0 0 0 1px #d6aa4b inset}.action:disabled,.tool:disabled{opacity:.4;cursor:not-allowed}.page{min-width:72px;text-align:center;color:#64748b}.answer-controls,.drawing-tools,.tool-group{display:flex;align-items:center;gap:5px}.separator{width:1px;height:30px;background:#d8dee8;margin:0 2px}.annotation{position:absolute;inset:0;z-index:8;touch-action:none;pointer-events:none}.annotation.enabled{pointer-events:auto;cursor:crosshair}.empty{color:#94a3b8;text-align:center;padding:40px}.mathlab-dock{position:absolute;left:6px;top:50%;transform:translateY(-50%);z-index:95;display:none;flex-direction:column;align-items:center;gap:4px;width:44px;padding:4px;border-radius:12px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(15,23,42,.25)}.offline-badge{font-size:11px;color:#8a6518;border:1px solid #d6aa4b;border-radius:999px;padding:3px 8px;background:#fff8e7}.preset-wrap,.popup-wrap{position:relative}.swatch{display:inline-block;width:12px;height:12px;border-radius:999px;border:1px solid rgba(15,23,42,.18);vertical-align:-1px;margin-right:5px}.settings-toggle{position:absolute;right:-4px;top:-5px;width:16px;height:16px;border:0;border-radius:999px;background:#334155;color:#fff;font-size:10px;line-height:16px;padding:0;cursor:pointer}.popup{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);min-width:220px;border:1px solid #d8dee8;border-radius:12px;background:#fff;padding:10px;color:#334155;box-shadow:0 18px 40px rgba(15,23,42,.2);z-index:80}.popup.right{left:auto;right:0;transform:none}.popup.hidden{display:none}.popup-row{display:flex;align-items:center;gap:8px;margin-top:7px}.popup-row:first-child{margin-top:0}.popup label{font-size:11px;color:#64748b}.popup input[type=color]{width:34px;height:26px;padding:1px;border:1px solid #d8dee8;border-radius:6px;background:#fff}.popup input[type=range]{width:130px}.mini{font-size:11px;padding:5px 7px}.board-panel{position:absolute;z-index:22;right:2%;top:5%;width:min(42%,620px);height:80%;min-width:360px;min-height:260px;border:1px solid #cbd5e1;border-radius:16px;background:#fff;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden;resize:both}.board-panel.board-fullscreen{inset:1%!important;width:auto!important;height:auto!important;min-width:0;min-height:0;resize:none}.board-panel.hidden{display:none}.board-header{display:flex;align-items:center;gap:6px;padding:7px 9px;border-bottom:1px solid #e2e8f0;background:#f8fafc}.board-title{font-size:13px;font-weight:700}.board-tabs{display:flex;gap:4px;min-width:0;overflow:auto;flex:1}.board-tab{border:1px solid #d8dee8;background:#fff;border-radius:7px;padding:4px 7px;font-size:11px;cursor:pointer}.board-tab.active{border-color:#d6aa4b;background:#fff1c9}.board-area{position:relative;flex:1;min-height:0;background:#fffef8}.board-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}.color-grid{display:grid;grid-template-columns:auto auto;gap:8px;align-items:center}.font-control{display:flex;align-items:center;gap:4px;border:1px solid #d8dee8;border-radius:9px;padding:3px 6px;background:#fff;color:#64748b;font-size:11px}.font-control select{border:0;background:transparent;color:#334155;outline:none}.enter-fade{animation:fade .35s ease-out both}.enter-rise{animation:rise .4s cubic-bezier(.16,1,.3,1) both}.enter-zoom{animation:zoom .32s ease-out both}@keyframes fade{from{opacity:0}to{opacity:1}}@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}@keyframes zoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media(max-width:1050px){.answer-controls{display:none}.bottombar{justify-content:flex-start;overflow-x:auto}.board-panel{left:4%;right:4%;width:auto;min-width:0}}@media(max-width:800px){.sidebar{position:absolute;z-index:25;left:0;top:0;bottom:0;width:190px}.stage{padding:8px}.topbar{padding:7px 9px}.brand{display:none}.action,.tool{padding:6px 8px}.bottombar{padding:7px;gap:5px}.drawing-tools{gap:4px}}
 </style>
 </head>
 <body>
@@ -410,14 +411,36 @@ function animationOrder(element){
 }
 function presentationElements(slide){
   var existing=slide.elements||[];
-  if(slide.freeformLayout || slide.type==="courseware") return existing;
+  if(slide.freeformLayout || slide.type==="courseware"){
+    var multi=slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1?slide.questionItems:[];
+    if(!multi.length)return existing;
+    var items=[];
+    multi.forEach(function(item,i){var q=item.snapshot;
+      items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem"});
+      (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options"});});
+      if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer"});
+      if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis"});
+    });
+    return items.concat(existing.filter(function(e){return !e.questionSection;}));
+  }
   if(slide.type==="section"){
     var items=[{id:"built-title",kind:"text",content:slide.title||"",x:10,y:18,width:80,height:24,fontSize:(slide.textStyles&&slide.textStyles.title&&slide.textStyles.title.fontSize)||38,textAlign:"center"}];
     if(slide.content) items.push({id:"built-content",kind:"text",content:slide.content,x:14,y:48,width:72,height:28,fontSize:(slide.textStyles&&slide.textStyles.content&&slide.textStyles.content.fontSize)||22,textAlign:"center"});
     return items.concat(existing);
   }
   if(slide.type==="question" && slide.questionSnapshot){
-    var q=slide.questionSnapshot, items=[];
+    var questions=slide.questionItems&&slide.questionItems.length?slide.questionItems:[{questionId:slide.questionId,snapshot:slide.questionSnapshot}];
+    var items=[];
+    if(questions.length>1){
+      questions.forEach(function(item,i){var q=item.snapshot;
+        items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem"});
+        (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options"});});
+        if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer"});
+        if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis"});
+      });
+      return items.concat(existing);
+    }
+    var q=questions[0].snapshot;
     items.push({id:"built-stem",kind:"text",content:q.stem||"",x:5,y:5,width:90,height:23,fontSize:(slide.textStyles&&slide.textStyles.stem&&slide.textStyles.stem.fontSize)||26,questionSection:"stem"});
     (q.options||[]).forEach(function(option,i){
       items.push({id:"built-option-"+i,kind:"text",content:"<strong>"+String.fromCharCode(65+i)+".</strong> "+option,x:5+(i%2)*47,y:32+Math.floor(i/2)*15,width:(q.options&&q.options.length>1)?43:90,height:12,fontSize:(slide.textStyles&&slide.textStyles.options&&slide.textStyles.options.fontSize)||20,questionSection:"options"});
@@ -896,12 +919,12 @@ var MATH_LAB_MODELS=[
 ];
 /** 脱机课件的独立 2D / 3D 工具入口，与在线课堂保持相同分组和两点选轴语义。 */
 var MathLabDock=(function(){
-  var host=null,sessions=[],activeId=null,popup=null,showModels=false,popupTab="2d",expandedGroup=null;
+  var host=null,sessions=[],activeId=null,popup=null,showModels=false,popupTab="2d",expandedGroup=null,collapsed=false;
   var quick={"2d":["2d:move","2d:point","2d:segment","2d:circle"],"3d":["3d:move","3d:point","3d:edge","axis:x","axis:y","axis:z"]};
   function validQuick(id,tab){return MATH_LAB_TOOL2D.concat(MATH_LAB_TOOL3D).some(function(t){return tab+":"+t.id===id;})||id==="axis:x"||id==="axis:y"||tab==="3d"&&(id==="axis:z"||MATH_LAB_MODELS.some(function(m){return "model:"+m.id===id;}));}
   try{var saved=JSON.parse(localStorage.getItem("inteschool:classroom-math-lab-quick-actions:v1")||"null");["2d","3d"].forEach(function(tab){if(saved&&Array.isArray(saved[tab]))quick[tab]=saved[tab].filter(function(id,index,array){return validQuick(id,tab)&&array.indexOf(id)===index;});});}catch(error){}
   function active(){for(var i=0;i<sessions.length;i+=1)if(sessions[i].id===activeId)return sessions[i];return sessions.length?sessions[sessions.length-1]:null;}
-  function close(){if(popup){popup.remove();popup=null;}expandedGroup=null;render();}
+  function close(){if(popup){popup.remove();popup=null;}expandedGroup=null;collapsed=false;render();}
   function button(text,label,fn,activeState){var b=document.createElement("button");b.type="button";b.textContent=text;b.setAttribute("aria-label",label);b.title=label;b.style.cssText="min-height:36px;padding:7px 10px;border:1px solid #d8dee8;border-radius:8px;background:"+(activeState?"#172554":"#fff")+";color:"+(activeState?"#fde68a":"#334155")+";cursor:pointer";b.addEventListener("click",function(e){e.stopPropagation();fn();});return b;}
   function row(label){var wrap=document.createElement("section"),h=document.createElement("h4"),items=document.createElement("div");h.textContent=label;h.style.cssText="font-size:12px;color:#64748b;margin:0 0 7px";items.style.cssText="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start";wrap.appendChild(h);wrap.appendChild(items);return {wrap:wrap,items:items};}
   function dialog(title,description){if(popup)popup.remove();popup=null;popup=document.createElement("section");popup.setAttribute("role","dialog");popup.setAttribute("aria-label",title);popup.style.cssText="position:fixed;z-index:120;right:3%;top:6%;width:min(720px,90vw);max-height:84vh;overflow:auto;background:#fff;border:1px solid #d8dee8;border-radius:14px;padding:20px;box-shadow:0 24px 70px rgba(15,23,42,.3)";var h=document.createElement("h3");h.textContent=title;h.style.cssText="margin:0 0 5px;font-size:18px";popup.appendChild(h);var p=document.createElement("p");p.textContent=description;p.style.cssText="margin:0 0 14px;color:#64748b;font-size:13px";popup.appendChild(p);popup.appendChild(button("×","关闭弹窗",close));document.body.appendChild(popup);return popup;}
@@ -910,11 +933,6 @@ var MathLabDock=(function(){
     var slide=deck.slides[index];if(!slide)return;
     var existing=presentationElements(slide).filter(function(e){return e.kind==="mathLab";}),n=existing.length,id=mathLabNewId("experiment");
     slide.elements=slide.elements||[];slide.elements.push({id:id,kind:"mathLab",title:tab.toUpperCase()+" 数学实验 "+(n+1),content:JSON.stringify({version:1,kind:"mathLab",tab:tab,geometry2d:{objects:[]},geometry3d:{objects:[]}}),x:8+(n%2)*46,y:8+(Math.floor(n/2)%2)*46,width:44,height:44});selectedElementId=id;close();renderSlide();
-  }
-  function addSolidDisplay(){
-    var slide=deck.slides[index];if(!slide)return;var items=presentationElements(slide).filter(function(e){return e.kind==="mathLab"&&String(e.title||"").indexOf("立体展示区 ")===0;}),n=items.length,label=mathLabGroupLabel(n),id=mathLabNewId("display");
-    var snapshot=parseMathLabSnapshot(JSON.stringify({version:1,kind:"mathLab",tab:"3d",geometry3d:{objects:buildMathLabModel("cone",[]).objects}}));snapshot.objects3d=mathLabLabelGroup(snapshot.objects3d,n);
-    slide.elements=slide.elements||[];slide.elements.push({id:id,kind:"mathLab",title:"立体展示区 "+label,content:JSON.stringify({version:1,kind:"mathLab",tab:"3d",geometry2d:{objects:[]},geometry3d:{objects:snapshot.objects3d}}),x:8+(n%2)*46,y:8+(Math.floor(n/2)%2)*46,width:44,height:44});selectedElementId=id;close();renderSlide();
   }
   function toolItems(tab){return (tab==="3d"?MATH_LAB_TOOL3D:MATH_LAB_TOOL2D).map(function(item){return {id:tab+":"+item.id,label:item.label};});}
   function groupDefinitions(tab){
@@ -944,14 +962,17 @@ var MathLabDock=(function(){
     popupTab=tab;var s=active(),d=dialog(tab.toUpperCase()+"工具",s?"当前实验："+(s.title||"数学实验")+"；勾选加入快捷工具，取消勾选即移除。":"可添加新实验；已有实验请先点击素材区。"),layout=document.createElement("div"),vertical=document.createElement("div"),rows=document.createElement("div");
     layout.style.cssText="display:flex;gap:16px";vertical.textContent=tab.toUpperCase()+"工具";vertical.setAttribute("data-testid","math-lab-classroom-vertical-title");vertical.style.cssText="writing-mode:vertical-rl;letter-spacing:.3em;font-weight:700;color:#8a6518;background:#fff8e7;border:1px solid #ead39b;border-radius:8px;padding:12px 8px";rows.style.cssText="flex:1;min-width:0";layout.appendChild(vertical);layout.appendChild(rows);d.appendChild(layout);
     var quickRow=row("快捷工具");quickRow.items.setAttribute("role","toolbar");quickRow.items.setAttribute("aria-label","快捷工具");rows.appendChild(quickRow.wrap);
+    quickRow.wrap.appendChild(button(collapsed?"展开":"折叠",collapsed?"展开其他工具":"折叠",function(){collapsed=!collapsed;expandedGroup=null;openTools(tab);}));
+    if(tab==="3d"&&s)quickRow.wrap.appendChild(button(s.getShowAxes()?"隐藏坐标系":"显示坐标系",s.getShowAxes()?"隐藏坐标系":"显示坐标系",function(){s.toggleAxes();openTools(tab);}));
     quick[tab].forEach(function(id){quickRow.items.appendChild(button(labelFor(id),labelFor(id),function(){runQuick(id);},s&&s.getActiveAxis&&s.getActiveAxis()===id.slice(5)));});
+    if(collapsed)return;
     var groupsRow=row("工具组");groupsRow.items.setAttribute("role","group");groupsRow.items.setAttribute("aria-label","工具组");rows.appendChild(groupsRow.wrap);
     groupDefinitions(tab).forEach(function(group){
       var expanded=expandedGroup===group.id,container=document.createElement("div"),drop=document.createElement("div");container.style.cssText="position:relative";
       function renderDrop(){drop.innerHTML="";if(!expanded){drop.style.display="none";return;}drop.style.cssText="display:block;position:relative;z-index:2;min-width:180px;margin-top:5px;padding:7px;background:#fff;border:1px solid #d8dee8;border-radius:8px;box-shadow:0 12px 25px rgba(15,23,42,.15)";
         group.tools.forEach(function(item){var label=document.createElement("label");label.style.cssText="display:flex;gap:6px;padding:5px;font-size:12px";var input=document.createElement("input");input.type="checkbox";input.checked=quick[tab].indexOf(item.id)>=0;input.setAttribute("aria-label",item.label);input.disabled=tab==="3d"&&group.id==="components"&&!showModels;input.addEventListener("change",function(){if(input.checked)quick[tab].push(item.id);else quick[tab]=quick[tab].filter(function(id){return id!==item.id;});saveQuick();openTools(tab);});label.appendChild(input);label.appendChild(document.createTextNode(item.label));drop.appendChild(label);});
         if(group.id==="auxiliary")drop.appendChild(button("＋ 添加新实验","添加新实验",function(){addExperiment(tab);}));
-        if(group.id==="components"){drop.appendChild(button("＋ 添加立体几何展示区","添加立体几何展示区",addSolidDisplay));var list=document.createElement("div");list.setAttribute("data-testid","math-lab-embed-dock-models");drop.appendChild(list);var slide=deck.slides[index],items=slide?presentationElements(slide).filter(function(e){return e.kind==="mathLab"&&String(e.title||"").indexOf("立体展示区 ")===0;}):[];items.forEach(function(item){drop.appendChild(button(item.title,item.title,function(){selectedElementId=item.id;activeId=item.id;close();renderSlide();}));});}
+        if(group.id==="components"){var list=document.createElement("div");list.setAttribute("data-testid","math-lab-embed-dock-models");drop.appendChild(list);var slide=deck.slides[index],items=slide?presentationElements(slide).filter(function(e){return e.kind==="mathLab"&&String(e.title||"").indexOf("立体展示区 ")===0;}):[];items.forEach(function(item){drop.appendChild(button(item.title,item.title,function(){selectedElementId=item.id;activeId=item.id;close();renderSlide();}));});}
       }
       var toggle=button(group.label+" ▾",group.label,function(){expanded=!expanded;expandedGroup=expanded?group.id:null;toggle.setAttribute("aria-expanded",expanded?"true":"false");renderDrop();});toggle.setAttribute("aria-expanded",expanded?"true":"false");container.appendChild(toggle);container.appendChild(drop);groupsRow.items.appendChild(container);renderDrop();
     });
@@ -963,9 +984,12 @@ var MathLabDock=(function(){
 function mathLabGroupLabel(index){var value=Math.max(0,index),label="";do{label=String.fromCharCode(65+value%26)+label;value=Math.floor(value/26)-1;}while(value>=0);return label;}
 function mathLabLabelGroup(objects,group){var n=0,letters="₀₁₂₃₄₅₆₇₈₉";return objects.map(function(o){if(o.type!=="point3d")return o;n+=1;var suffix=String(n).split("").map(function(d){return letters[Number(d)];}).join("");return Object.assign({},o,{label:mathLabGroupLabel(group)+suffix});});}
 function mathLabProject(point,center){var yaw=-0.62,pitch=0.48,cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),x=point.x*cy-point.y*sy,y1=point.x*sy+point.y*cy,y=point.z*cp+y1*sp,z=y1*cp-point.z*sp,scale=44*22/Math.max(7.7,22+z);return {x:center.x+x*scale,y:center.y-y*scale,z:z};}
-function drawMathLab3D(canvas,objects){var ctx=canvas.getContext("2d");if(!ctx)return;var rect=canvas.getBoundingClientRect(),w=Math.max(1,Math.round(rect.width||640)),h=Math.max(1,Math.round(rect.height||360)),dpr=window.devicePixelRatio||1,center={x:w/2,y:h/2};canvas.width=w*dpr;canvas.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);var map={};objects.forEach(function(o){if(o.type==="point3d")map[o.id]=o;});var point3=function(id){var o=map[id];if(!o)return null;if(o.kind==="midpoint"){var a=point3(o.parents[0]),b=point3(o.parents[1]);return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2}:null;}return o;};
+function drawMathLab3D(canvas,objects,showAxes){var ctx=canvas.getContext("2d");if(!ctx)return;var rect=canvas.getBoundingClientRect(),w=Math.max(1,Math.round(rect.width||640)),h=Math.max(1,Math.round(rect.height||360)),dpr=window.devicePixelRatio||1,center={x:w/2,y:h/2};canvas.width=w*dpr;canvas.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);if(showAxes){ctx.strokeStyle="#94a3b8";ctx.lineWidth=1.4;[[{x:-6,y:0,z:0},{x:6,y:0,z:0},"x"],[{x:0,y:-6,z:0},{x:0,y:6,z:0},"y"],[{x:0,y:0,z:-6},{x:0,y:0,z:6},"z"]].forEach(function(axis){var a=mathLabProject(axis[0],center),b=mathLabProject(axis[1],center);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.fillStyle="#64748b";ctx.fillText(axis[2],b.x+4,b.y-4);});}var map={};objects.forEach(function(o){if(o.type==="point3d")map[o.id]=o;});var point3=function(id){var o=map[id];if(!o)return null;if(o.kind==="midpoint"){var a=point3(o.parents[0]),b=point3(o.parents[1]);return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2}:null;}return o;};
   objects.filter(function(o){return o.type==="face3d"&&o.visible!==false;}).forEach(function(o){var points=o.parents.map(function(id){return point3(id);}).filter(Boolean).map(function(p){return mathLabProject(p,center);});if(points.length<3)return;ctx.beginPath();points.forEach(function(p,i){if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});ctx.closePath();ctx.fillStyle="rgba(90,149,191,.25)";ctx.fill();ctx.strokeStyle="#5a95bf";ctx.stroke();});
-  objects.filter(function(o){return o.type==="edge3d"&&o.visible!==false;}).forEach(function(o){var a=point3(o.parents[0]),b=point3(o.parents[1]);if(!a||!b)return;var pa=mathLabProject(a,center),originalPb=mathLabProject(b,center),pb=o.style&&o.style.axis?mathLabExtendAxis(pa,originalPb,14):originalPb,hidden=(pa.z+pb.z)/2>1.1&&!(o.style&&o.style.axis);ctx.setLineDash(hidden?[6,4]:[]);ctx.strokeStyle="#243b53";ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();ctx.setLineDash([]);if(o.style&&o.style.arrow)mathLabDrawArrow(ctx,pa,pb,"#243b53");if(o.style&&o.style.axisName&&!hidden){var axisLabel=mathLabAxisLabel(pa,pb);ctx.fillStyle="#102a43";ctx.font="italic 14px Georgia,serif";ctx.fillText(o.style.axisName,axisLabel.x,axisLabel.y);}});
+  var triangles=[];objects.filter(function(o){return o.type==="face3d";}).forEach(function(o){var points=o.parents.map(function(id){return point3(id);}).filter(Boolean).map(function(p){return mathLabProject(p,center);});for(var i=1;i+1<points.length;i+=1)triangles.push([points[0],points[i],points[i+1]]);});
+  function depthAt(t,x,y){var a=t[0],b=t[1],c=t[2],d=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(Math.abs(d)<1e-8)return null;var u=((b.y-c.y)*(x-c.x)+(c.x-b.x)*(y-c.y))/d,v=((c.y-a.y)*(x-c.x)+(a.x-c.x)*(y-c.y))/d,w=1-u-v;return u<0||v<0||w<0?null:u*a.z+v*b.z+w*c.z;}
+  function edgeHidden(a,b){var hidden=0;for(var i=1;i<16;i+=1){var r=i/16,x=a.x+(b.x-a.x)*r,y=a.y+(b.y-a.y)*r,z=a.z+(b.z-a.z)*r;if(triangles.some(function(t){var d=depthAt(t,x,y);return d!==null&&d<z-.035;}))hidden+=1;}return hidden>=8;}
+  objects.filter(function(o){return o.type==="edge3d"&&o.visible!==false;}).forEach(function(o){var a=point3(o.parents[0]),b=point3(o.parents[1]);if(!a||!b)return;var pa=mathLabProject(a,center),originalPb=mathLabProject(b,center),pb=o.style&&o.style.axis?mathLabExtendAxis(pa,originalPb,32):originalPb,hidden=!(o.style&&o.style.axis)&&edgeHidden(pa,originalPb);ctx.setLineDash(hidden?[6,4]:[]);ctx.strokeStyle="#243b53";ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();ctx.setLineDash([]);if(o.style&&o.style.arrow)mathLabDrawArrow(ctx,pa,pb,"#243b53");if(o.style&&o.style.axisName&&!hidden){var axisLabel=mathLabAxisLabel(pa,pb);ctx.fillStyle="#102a43";ctx.font="italic 14px Georgia,serif";ctx.fillText(o.style.axisName,axisLabel.x,axisLabel.y);}});
   objects.filter(function(o){return o.type==="point3d"&&o.visible!==false&&!(o.style&&o.style.axisOrigin);}).forEach(function(o){var p=mathLabProject(o,center);ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fillStyle="#fff";ctx.fill();ctx.strokeStyle="#b8842f";ctx.stroke();ctx.fillStyle="#102a43";ctx.font="12px system-ui";ctx.fillText(o.label,p.x+7,p.y-7);});canvas.setAttribute("data-hidden-edges","true");}
 function renderMathLabEmbed(element){
   var snapshot=parseMathLabSnapshot(element.content);
@@ -989,6 +1013,7 @@ function renderMathLabEmbed(element){
   var pendingIds=[];
   var tool="move";
   var axisTool=null;
+  var showAxes=true;
   var hint="";
   // 画图工具由页面左侧的折叠工具栏统一提供，离线版与在线版保持一致。
   var applyToolClick=function(payload){
@@ -1020,7 +1045,7 @@ function renderMathLabEmbed(element){
     renderDock();
   };
   var draw=function(){
-    if(activeTab==="3d"){drawMathLab3D(canvas,snapshot.objects3d);canvas.setAttribute("data-axis-objects",snapshot.objects3d.filter(function(o){return o.style&&o.style.axis;}).map(function(o){return o.style.axisName+":"+o.parents.join(",");}).join("|"));return;}
+    if(activeTab==="3d"){drawMathLab3D(canvas,snapshot.objects3d,showAxes);canvas.setAttribute("data-axis-objects",snapshot.objects3d.filter(function(o){return o.style&&o.style.axis;}).map(function(o){return o.style.axisName+":"+o.parents.join(",");}).join("|"));return;}
     canvas.setAttribute("data-axis-objects",snapshot.objects2d.filter(function(o){return o.style&&o.style.axis;}).map(function(o){return o.style.axisName+":"+o.parents.join(",");}).join("|"));
     drawMathLab2D(canvas,snapshot,palette);
     if(selectedId){
@@ -1176,6 +1201,8 @@ function renderMathLabEmbed(element){
     getPendingIds:function(){return pendingIds;},
     getHint:function(){return hint;},
     getShowGrid:function(){return snapshot.gridVisible!==false;},
+    getShowAxes:function(){return showAxes;},
+    toggleAxes:function(){showAxes=!showAxes;draw();renderDock();},
     toggleGrid:function(){snapshot.gridVisible=snapshot.gridVisible===false;draw();renderDock();},
     zoomIn:function(){zoomBy(1.2);},
     zoomOut:function(){zoomBy(1/1.2);},
@@ -1238,12 +1265,14 @@ function renderSlide(){
   MathLabDock.reset();
   slideEl.innerHTML="";
   var slide=deck.slides[index];
+  slideEl.classList.toggle("multi-question-scroll",Boolean(slide&&slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1));
   if(!slide){slideEl.innerHTML='<div class="empty">暂无课件页面</div>';updateUi();resizeCanvas();return;}
   slideEl.style.background=colorPreferences.pageBackgroundColor||slide.backgroundColor||"#fffef8";
   if(slide.type==="courseware"){renderCoursewareSlide(slide);}
   else {
     shownElements(slide).forEach(function(element){
       var node=document.createElement("div");node.className="element "+element.kind+(selectedElementId===element.id?" selected":"");node.setAttribute("data-element-id",element.id||"");styleElement(node,element);
+      if(slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1&&element.questionSection){node.style.position="relative";node.style.left="4%";node.style.top="auto";node.style.width="92%";node.style.height="auto";node.style.minHeight=element.questionSection==="stem"?"70px":"45px";node.style.margin="12px 0";}
       if(element.kind==="text"){
         if(element.href){var a=document.createElement("a");a.href=element.href;a.target="_blank";a.rel="noopener";appendRich(a,element.content);node.appendChild(a);}
         else appendRich(node,element.content);
@@ -1264,7 +1293,7 @@ function renderSlide(){
       if(element.kind==="text")maskInlineAnswers(node,slide);
       slideEl.appendChild(node);
     });
-    appendSupplementary(slide);
+    if(!(slide.questionItems&&slide.questionItems.length>1))appendSupplementary(slide);
   }
   updateUi(); resizeCanvas(); redrawInk(); applyColors();
 }

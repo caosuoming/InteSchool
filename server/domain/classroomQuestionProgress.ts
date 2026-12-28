@@ -29,7 +29,8 @@ export function recordClassroomQuestionProgress(input: ClassroomQuestionProgress
   ));
   if (!classroom && !personalClass) throw new Error("班级不存在或已停用");
   if (!courseware.slides.some((slide) => slide.type === "question"
-    && slide.questionId === input.questionId
+    && (slide.questionId === input.questionId
+      || slide.questionItems?.some((item) => item.questionId === input.questionId))
     && !(slide.hiddenClassIds || []).includes(input.classId))) {
     throw new Error("当前课件没有向该班级展示这道题目");
   }

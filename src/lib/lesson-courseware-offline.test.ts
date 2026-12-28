@@ -70,6 +70,22 @@ describe("offline lesson courseware export", () => {
     expect(() => new Function(script!)).not.toThrow();
   });
 
+  it("prepares every question snapshot on a multi-question offline page", async () => {
+    const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+      slides: [{
+        id: "multi", type: "question", title: "多题页",
+        questionId: "q1",
+        questionSnapshot: { stem: "第一题干", type: "short", answer: "第一答案", analysis: "第一解析" },
+        questionItems: [
+          { questionId: "q1", snapshot: { stem: "第一题干", type: "short", answer: "第一答案", analysis: "第一解析" } },
+          { questionId: "q2", snapshot: { stem: "第二题干", type: "short", answer: "第二答案", analysis: "第二解析" } },
+        ],
+      }],
+    }));
+    for (const value of ["第一题干", "第二题干", "第一答案", "第二答案", "第二解析"]) expect(html).toContain(value);
+    expect(html).toContain("slide.questionItems&&slide.questionItems.length");
+  });
+
   it("inlines slide media so it remains available offline", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -232,18 +248,14 @@ describe("offline lesson courseware export", () => {
       expect(dock?.querySelector('button[aria-label="2D"]')).not.toBeNull();
       launcher3d?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("3D工具");
-      for (const expected of ["A", "B"]) {
-        const componentGroup = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "组件");
-        if (componentGroup?.getAttribute("aria-expanded") !== "true") componentGroup?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        document.querySelector('button[aria-label="添加立体几何展示区"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        const displays = document.querySelectorAll(".mathlab-embed");
-        expect(displays).toHaveLength(expected === "A" ? 2 : 3);
-        expect(displays[displays.length - 1].getAttribute("data-math-lab-tab")).toBe("3d");
-        dock?.querySelector('button[aria-label="3D"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        const nextGroup = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "组件");
-        if (nextGroup?.getAttribute("aria-expanded") !== "true") nextGroup?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        expect(document.querySelector(`button[aria-label="立体展示区 ${expected}"]`)).not.toBeNull();
-      }
+      const componentGroup = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "组件");
+      componentGroup?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('button[aria-label="添加立体几何展示区"]')).toBeNull();
+      document.querySelector('button[aria-label="隐藏坐标系"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('button[aria-label="显示坐标系"]')).not.toBeNull();
+      document.querySelector('button[aria-label="折叠"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.querySelector('[aria-label="工具组"]')).toBeNull();
+      document.querySelector('button[aria-label="展开其他工具"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
       const auxiliary = Array.from(document.querySelectorAll('[role="dialog"] button')).find((button) => button.getAttribute("aria-label") === "辅助");
       if (auxiliary?.getAttribute("aria-expanded") !== "true") auxiliary?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -264,9 +276,9 @@ describe("offline lesson courseware export", () => {
         document.querySelector('button[aria-label="添加新实验"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       }
       const addedExperiments = document.querySelectorAll(".mathlab-embed");
-      expect(addedExperiments).toHaveLength(5);
-      expect(addedExperiments[3].getAttribute("data-math-lab-tab")).toBe("2d");
-      expect(addedExperiments[4].getAttribute("data-math-lab-tab")).toBe("3d");
+      expect(addedExperiments).toHaveLength(3);
+      expect(addedExperiments[1].getAttribute("data-math-lab-tab")).toBe("2d");
+      expect(addedExperiments[2].getAttribute("data-math-lab-tab")).toBe("3d");
       // 画布支持滚轮缩放与指针操作
       expect(getContext).toHaveBeenCalled();
       expect(raf).toHaveBeenCalled();

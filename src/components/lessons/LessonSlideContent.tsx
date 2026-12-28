@@ -1,8 +1,9 @@
 import type { MouseEvent } from "react";
-import type { LessonSlide, LessonSlideTextRegion } from "@/types";
+import type { LessonSlide, LessonSlideQuestionItem, LessonSlideQuestionSnapshot, LessonSlideTextRegion } from "@/types";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { QuestionSupplementaryDetails } from "@/components/question/QuestionSupplementaryDetails";
+import { getLessonSlideQuestions } from "@/lib/lesson-slide-questions";
 import {
   STEM_ONLY_QUESTION_VISIBILITY,
   type LessonQuestionContentVisibility,
@@ -58,13 +59,15 @@ export function LessonSlideContent({
       : undefined,
   });
 
+  const questions = getLessonSlideQuestions(slide);
+
   if (slide.freeformLayout) {
-    if (slide.type === "question" && slide.questionSnapshot && visibility.supplementary) {
+    if (slide.type === "question" && questions.length > 0 && visibility.supplementary) {
       return (
         <div className={cn("absolute bottom-[4%] left-[4%] right-[4%]", className)}>
           <QuestionSupplementaryDetails
-            links={slide.questionSnapshot.links}
-            explanationVideo={slide.questionSnapshot.explanationVideo}
+            links={questions[0].snapshot.links}
+            explanationVideo={questions[0].snapshot.explanationVideo}
             compact
           />
         </div>
@@ -98,11 +101,71 @@ export function LessonSlideContent({
     );
   }
 
-  if (slide.type === "question" && slide.questionSnapshot) {
-    const question = slide.questionSnapshot;
+  if (slide.type === "question" && questions.length > 0) {
+    const multiple = questions.length > 1;
     return (
-      <div className={cn("h-full overflow-hidden px-[4%] pb-[4%] pt-[2.5%]", className)}>
-        <div className="w-full space-y-5">
+      <div className={cn("h-full overflow-auto px-[4%] pb-[4%] pt-[2.5%]", className)}
+        data-question-count={questions.length} data-multi-question-page={multiple ? "true" : "false"}>
+        {questions.map((item, index) => <LessonQuestionContent key={`${item.questionId}-${index}`}
+          slide={slide} item={item} questionNumber={questionNumber === undefined ? undefined : questionNumber + index}
+          visibility={visibility} editable={editable && !multiple} selectedTextRegion={selectedTextRegion}
+          onSelectTextRegion={onSelectTextRegion}
+          compact={multiple} />)}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("h-full overflow-hidden px-10 pb-10 pt-4", className)}>
+      <div
+        {...textRegionProps("title")}
+        className={cn(
+          "mb-5 border-b border-ink-100 pb-4 font-serif text-2xl font-bold text-ink-900",
+          textRegionProps("title").className,
+        )}
+      >
+        <MathHtml>{slide.title}</MathHtml>
+      </div>
+      <div
+        {...textRegionProps("content")}
+        className={cn("text-lg leading-relaxed text-ink-800", textRegionProps("content").className)}
+      >
+        <MathHtml>{slide.content || "暂无内容"}</MathHtml>
+      </div>
+    </div>
+  );
+}
+
+interface LessonQuestionContentProps extends Omit<LessonSlideContentProps, "questionVisibility" | "onExtractInlineImage"> {
+  item: LessonSlideQuestionItem;
+  visibility: LessonQuestionContentVisibility;
+  compact: boolean;
+}
+
+function LessonQuestionContent({
+  slide, item, visibility, questionNumber, editable = false,
+  selectedTextRegion, onSelectTextRegion, compact,
+}: LessonQuestionContentProps) {
+  const question: LessonSlideQuestionSnapshot = item.snapshot;
+  const textRegionProps = (region: LessonSlideTextRegion) => ({
+    onClick: editable ? (event: MouseEvent<HTMLElement>) => {
+      event.stopPropagation();
+      onSelectTextRegion?.(region);
+    } : undefined,
+    className: cn(
+      editable && "cursor-text select-text rounded outline-none transition-shadow [&_img]:cursor-move",
+      editable && selectedTextRegion === region && "ring-2 ring-gold-400 ring-offset-2",
+    ),
+    style: slide.textStyles?.[region]?.fontSize
+      ? { fontSize: `${slide.textStyles[region]?.fontSize}px` }
+      : undefined,
+  });
+
+  return (
+    <section aria-label={questionNumber ? `第 ${questionNumber} 题` : "课堂题目"}
+        data-question-id={item.questionId}
+        className={cn("h-full overflow-hidden px-[4%] pb-[4%] pt-[2.5%]", compact && "h-auto overflow-visible border-b border-ink-200 px-0 pb-4 pt-3 last:border-b-0")}>
+        <div className={cn("w-full space-y-5", compact && "space-y-3")}>
           <div className="flex w-full items-start gap-3">
             {questionNumber !== undefined && (
               <span
@@ -115,7 +178,7 @@ export function LessonSlideContent({
             )}
             <div
               {...textRegionProps("stem")}
-              className={cn("min-w-0 flex-1 text-2xl leading-relaxed text-ink-900", textRegionProps("stem").className)}
+              className={cn("min-w-0 flex-1 text-2xl leading-relaxed text-ink-900", compact && "text-lg", textRegionProps("stem").className)}
             >
               <MathHtml>{question.stem}</MathHtml>
             </div>
@@ -124,11 +187,11 @@ export function LessonSlideContent({
           {visibility.options && question.options && question.options.length > 0 && (
             <div
               {...textRegionProps("options")}
-              className={cn("grid w-full grid-cols-1 gap-2 sm:grid-cols-2", textRegionProps("options").className)}
+              className={cn("grid w-full grid-cols-1 gap-2 sm:grid-cols-2", compact && "text-sm", textRegionProps("options").className)}
             >
               {question.options.map((option, index) => (
                 <div
-                  key={`${slide.id}-option-${index}`}
+                  key={`${slide.id}-${item.questionId}-option-${index}`}
                   className="flex items-start gap-3 rounded-lg border border-ink-100 bg-mist/40 p-3"
                 >
                   <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 font-mono text-sm text-paper">
@@ -185,28 +248,7 @@ export function LessonSlideContent({
             />
           )}
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={cn("h-full overflow-hidden px-10 pb-10 pt-4", className)}>
-      <div
-        {...textRegionProps("title")}
-        className={cn(
-          "mb-5 border-b border-ink-100 pb-4 font-serif text-2xl font-bold text-ink-900",
-          textRegionProps("title").className,
-        )}
-      >
-        <MathHtml>{slide.title}</MathHtml>
-      </div>
-      <div
-        {...textRegionProps("content")}
-        className={cn("text-lg leading-relaxed text-ink-800", textRegionProps("content").className)}
-      >
-        <MathHtml>{slide.content || "暂无内容"}</MathHtml>
-      </div>
-    </div>
+    </section>
   );
 }
 
