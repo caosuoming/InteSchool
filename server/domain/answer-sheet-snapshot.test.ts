@@ -88,6 +88,59 @@ describe("答题卡版面快照：下载即固化", () => {
     });
   });
 
+  it("下载或扫描后不能绕过冻结改设置或清除锁定；完全撤销后才轮换版本", async () => {
+    await runWithState(state(), async () => {
+      const created = await paper();
+      const marked = (await examPaperService.markAnswerSheetCreated(created.id))!;
+      const exported = await examPaperService.markAnswerSheetExported(created.id, undefined, undefined, {
+        version: 1, flowKeys: ["question-item-1", "question-item-2"], columnKeys: [["question-item-1"], ["question-item-2"]],
+      });
+      const scanned = await examPaperService.markAnswerSheetScanned(created.id, exported.answerSheetRevisionId);
+      const revision = scanned.answerSheetRevisionId;
+      const snapshot = await examPaperService.getAnswerSheetSnapshot(created.id, revision);
+      expect(snapshot?.layout?.columnKeys).toEqual([["question-item-1"], ["question-item-2"]]);
+      await expect(examPaperService.updatePaper(created.id, { answerSheetSettings: { ...created.answerSheetSettings, paperSize: "A3" } })).rejects.toThrow("不能调整答题卡版面");
+      await expect(examPaperService.updatePaper(created.id, { answerSheetScannedAt: undefined })).resolves.toMatchObject({
+        answerSheetScannedAt: scanned.answerSheetScannedAt,
+      });
+      await examPaperService.revokeAnswerSheetDownload(created.id);
+      expect((await examPaperService.getPaper(created.id))?.answerSheetRevisionId).toBe(revision);
+      await expect(examPaperService.updatePaper(created.id, { title: "仍锁定" })).rejects.toThrow("扫描");
+      const revoked = await examPaperService.revokeAnswerSheetScan(created.id);
+      expect(revoked.answerSheetRevisionId).not.toBe(revision);
+      expect((await examPaperService.getAnswerSheetSnapshot(created.id, revision))?.layout).toEqual(snapshot?.layout);
+      expect(marked.answerSheetRevisionId).toBe(revision);
+    });
+  });
+
+  it("讲义引用的题库题目不能在下载/扫描后绕过冻结", async () => {
+    const shared = state();
+    await runWithState(shared, async () => {
+      const created = await lecture();
+      const marked = (await lectureService.markAnswerSheetCreated(created.id))!;
+      await lectureService.markAnswerSheetExported(created.id);
+      const { questionService } = await import("./question.js");
+      await expect(questionService.updateQuestion("bank-1", { stem: "新题干" })).rejects.toThrow("已下载或已扫描的答题卡");
+      await expect(questionService.updateQuestion("bank-1", { remark: "仅修改备注" })).resolves.toMatchObject({ remark: "仅修改备注" });
+      await lectureService.revokeAnswerSheetDownload(created.id);
+      await expect(questionService.updateQuestion("bank-1", { stem: "撤销后新题干" }, "add")).resolves.toMatchObject({ stem: "撤销后新题干" });
+      expect((await lectureService.getAnswerSheetSnapshot(created.id, marked.answerSheetRevisionId))?.questions[0].stem).toBe("题库题干");
+    });
+  });
+
+  it("历史快照没有分栏时不伪造新坐标，且非法分栏不写入", async () => {
+    await runWithState(state(), async () => {
+      const created = await paper();
+      await examPaperService.markAnswerSheetCreated(created.id);
+      const exported = await examPaperService.markAnswerSheetExported(created.id, undefined, undefined, {
+        version: 1, flowKeys: ["a"], columnKeys: [["b"]],
+      });
+      const snapshot = await examPaperService.getAnswerSheetSnapshot(created.id, exported.answerSheetRevisionId);
+      expect(snapshot?.layout).toBeUndefined();
+      expect(snapshotRecognition(snapshot!).regions).toEqual([]);
+    });
+  });
+
   it("撤销下载后可继续调整，并轮换版本号；旧二维码仍解析旧快照", async () => {
     await runWithState(state(), async () => {
       const created = await paper();

@@ -3,6 +3,7 @@ import type { UsageImportItem, UsageMetadataUpdate } from "@/lib/exam-usage-spre
 
 import type {
   AnswerSheetSnapshot,
+  AnswerSheetLayoutSnapshot,
   ExamPaper,
   ExamPaperQuestion,
   ExtractedDocumentBlock,
@@ -88,8 +89,8 @@ export const examPaperService = {
     return rpcCall("examPaper", "invalidatePaperDownload", [id]) as any;
   },
 
-  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure): Promise<ExamPaper> {
-    return rpcCall("examPaper", "markAnswerSheetExported", [id, settings, recognition]) as any;
+  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure, layout?: AnswerSheetLayoutSnapshot | null): Promise<ExamPaper> {
+    return rpcCall("examPaper", "markAnswerSheetExported", [id, settings, recognition, layout]) as any;
   },
 
   /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */

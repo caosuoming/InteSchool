@@ -74,7 +74,7 @@ export function scoreScanMark(
     }
     return { suggestedScore: null, reason: "未发现明确的红笔勾叉标记，不能据此判分" };
   }
-  // Right-bottom score box overrides any +N / -N annotation.
+  // 右下角分数框优先于红笔加减分：此模块仍只生成待教师复核的草稿，不读取手写图像。
   if (observedBox.trim()) {
     const score = parseScore(observedBox);
     return score !== null && withinScore(score, fullScore)
@@ -89,6 +89,11 @@ export function scoreScanMark(
   if (amount === null) return { suggestedScore: null, reason: "分值无法识别" };
   const score = delta[0] === "+" ? amount : fullScore - amount;
   return withinScore(score, fullScore)
-    ? { suggestedScore: Math.round(score * 100) / 100, reason: "按人工转录的红笔加减分计算（待复核）" }
+    ? {
+      suggestedScore: Math.round(score * 100) / 100,
+      reason: delta[0] === "+"
+        ? `按人工转录的红笔批注，在0分基础上加${amount}分（待复核）`
+        : `按人工转录的红笔批注，在满分${fullScore}分基础上扣${amount}分（待复核）`,
+    }
     : { suggestedScore: null, reason: "红笔加减分超出题目满分，须人工核对" };
 }

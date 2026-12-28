@@ -48,6 +48,13 @@ import { captureAnswerSheetRecognition } from "@/lib/answer-sheet-recognition";
 import type { AnswerSheetScanStructure } from "@/types/scanner";
 import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
+import { AnswerSheetFiducialMarkers, AnswerSheetOptionFiducial } from "./AnswerSheetFiducialMarkers";
+import {
+  captureAnswerSheetLayout,
+  matchingAnswerSheetLayout,
+  type AnswerSheetLayoutSnapshot,
+  type AnswerSheetSnapshotLayout,
+} from "@/lib/answer-sheet-layout";
 
 const PAGE_PADDING_MM = 8;
 const COLUMN_GAP_MM = 6;
@@ -343,12 +350,13 @@ function splitEssayStemContent(stem: string): EssayStemContent {
   };
 }
 
-function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped = false, questionId }: {
+function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped = false, questionId, optionFiducials = true }: {
   number: number | string;
   optionCount: number;
   direction?: AnswerSheetChoiceDirection;
   grouped?: boolean;
   questionId?: string;
+  optionFiducials?: boolean;
 }) {
   const count = Math.min(8, Math.max(2, optionCount || 4));
   const vertical = direction === "vertical";
@@ -373,10 +381,14 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
         {Array.from({ length: count }, (_, index) => (
           <span
             key={index}
+            data-answer-sheet-choice-option={String.fromCharCode(65 + index)}
+            data-option-index={index}
+            data-option-count={count}
             className={vertical
               ? "font-mono text-xs text-ink-900"
               : "min-w-0 flex-1 whitespace-nowrap text-center font-mono text-xs text-ink-900"}
           >
+            {optionFiducials && <AnswerSheetOptionFiducial />}
             [{String.fromCharCode(65 + index)}]
           </span>
         ))}
@@ -385,9 +397,10 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
   );
 }
 
-function ChoiceAnswerGroup({ items, direction }: {
+function ChoiceAnswerGroup({ items, direction, optionFiducials }: {
   items: NumberedQuestion[];
   direction: AnswerSheetChoiceDirection;
+  optionFiducials: boolean;
 }) {
   const width = choiceGroupWidthMm(items, direction);
   return (
@@ -407,6 +420,7 @@ function ChoiceAnswerGroup({ items, direction }: {
           direction={direction}
           grouped
           questionId={question.id}
+          optionFiducials={optionFiducials}
         />
       ))}
     </div>
@@ -426,6 +440,7 @@ function JudgeAnswer({ number, hideNumber = false }: { number: number | string; 
 function AnswerBox({
   number,
   hideNumber = false,
+  score,
   boxStyle,
   compact = false,
   lined = false,
@@ -441,6 +456,8 @@ function AnswerBox({
 }: {
   number: number | string;
   hideNumber?: boolean;
+  /** 解答题的满分说明；有、无题干时都显示在题号后。 */
+  score?: number;
   boxStyle: AnswerSheetBoxStyle;
   compact?: boolean;
   lined?: boolean;
@@ -551,7 +568,14 @@ function AnswerBox({
           }}
         />
       )}
-      {!hideNumber && <div className="font-mono text-xs font-semibold text-ink-800">{questionNumberText(number)}</div>}
+      {!hideNumber && (
+        <div className="flex items-baseline gap-1 font-mono text-xs font-semibold text-ink-800">
+          <span>{questionNumberText(number)}</span>
+          {typeof score === "number" && Number.isFinite(score) && (
+            <span className="font-sans font-normal" data-testid="essay-full-score">（本题满分{score}分）</span>
+          )}
+        </div>
+      )}
       {children && (
         <div className="min-h-0 flow-root pr-[14mm] pb-[9mm]" data-testid="answer-box-content">
           {children}
@@ -629,7 +653,8 @@ function ChoiceOptions({
   blankLayouts,
   onImageLayoutChange,
   onBlankLayoutChange,
-}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots" }) {
+  optionFiducials = false,
+}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots"; optionFiducials?: boolean }) {
   const options = useMemo(
     () => question.options?.length ? question.options : (labelStyle === "brackets" ? Array(4).fill("") as string[] : []),
     [question.options, labelStyle],
@@ -703,6 +728,7 @@ function ChoiceOptions({
                     data-answer-sheet-choice-option={label}
                     data-option-index={index}
                     data-option-count={options.length}>
+                    {optionFiducials && <AnswerSheetOptionFiducial />}
                     {labelStyle === "brackets" ? `[${label}]` : `${label}.`}
                   </span>
                   {options[index] && (
@@ -721,7 +747,7 @@ function ChoiceOptions({
   );
 }
 
-function InlineChoiceQuestion(props: ChoiceQuestionProps) {
+function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-2" data-testid="inline-choice-question" data-answer-sheet-question>
@@ -737,7 +763,7 @@ function InlineChoiceQuestion(props: ChoiceQuestionProps) {
   );
 }
 
-function ChoiceQuestionText(props: ChoiceQuestionProps) {
+function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-1.5" data-testid="concentrated-choice-question" data-answer-sheet-question>
@@ -794,7 +820,9 @@ function AnswerField({
   onWidthChange,
   imageLayouts,
   onImageLayoutChange,
+  enhancedPrint,
 }: NumberedQuestion & {
+  enhancedPrint: boolean;
   hideNumber?: boolean;
   boxStyle: AnswerSheetBoxStyle;
   editable: boolean;
@@ -806,7 +834,7 @@ function AnswerField({
   onImageLayoutChange: (index: number, layout: AnswerSheetImageLayout) => void;
 }) {
   if (isChoiceQuestion(question)) {
-    return <ChoiceAnswer number={question.label || number} optionCount={question.options?.length || 4} />;
+    return <ChoiceAnswer number={question.label || number} optionCount={question.options?.length || 4} optionFiducials={enhancedPrint} />;
   }
   if (question.type === "judge") return <JudgeAnswer number={question.label || number} hideNumber={hideNumber} />;
   const essayContent = question.type === "essay"
@@ -816,6 +844,7 @@ function AnswerField({
     <AnswerBox
       number={question.label || number}
       hideNumber={hideNumber}
+      score={question.type === "essay" && enhancedPrint ? question.score : undefined}
       boxStyle={boxStyle}
       compact={isFillQuestion(question)}
       lined={isFillQuestion(question)}
@@ -853,7 +882,9 @@ function QuestionWithAnswer({
   stemBlankLayouts,
   onStemImageLayoutChange,
   onStemBlankLayoutChange,
+  enhancedPrint,
 }: NumberedQuestion & {
+  enhancedPrint: boolean;
   boxStyle: AnswerSheetBoxStyle;
   editable: boolean;
   height?: number;
@@ -872,16 +903,23 @@ function QuestionWithAnswer({
 
   return (
     <div className="space-y-1.5" data-answer-sheet-question>
-      {displayStem && (
+      {(displayStem || question.type === "essay") && (
         <div
           className="flex items-start gap-0 text-xs text-ink-700"
           data-testid={question.type === "essay" ? "essay-question-stem" : undefined}
         >
-          <span className="answer-sheet-question-number shrink-0 font-mono font-semibold text-ink-800">{questionNumberText(question.label || number)}</span>
-          <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
-        number={question.label || number} part="stem" imageLayouts={stemImageLayouts} blankLayouts={stemBlankLayouts} onImageLayoutChange={onStemImageLayoutChange} onBlankLayoutChange={onStemBlankLayoutChange}>
-            {displayStem}
-          </DraggableQuestionContent>
+          <span className="answer-sheet-question-number shrink-0 font-mono font-semibold text-ink-800">
+            {questionNumberText(question.label || number)}
+            {question.type === "essay" && enhancedPrint && typeof question.score === "number" && Number.isFinite(question.score) && (
+              <span className="ml-1 font-sans font-normal" data-testid="essay-full-score">（本题满分{question.score}分）</span>
+            )}
+          </span>
+          {displayStem && (
+            <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
+              number={question.label || number} part="stem" imageLayouts={stemImageLayouts} blankLayouts={stemBlankLayouts} onImageLayoutChange={onStemImageLayoutChange} onBlankLayoutChange={onStemBlankLayoutChange}>
+              {displayStem}
+            </DraggableQuestionContent>
+          )}
         </div>
       )}
       {question.type === "judge" ? (
@@ -892,7 +930,8 @@ function QuestionWithAnswer({
         <div className={displayStem && question.type !== "essay" ? "pl-7" : undefined}>
           <AnswerBox
             number={question.label || number}
-            hideNumber={Boolean(displayStem)}
+            hideNumber={Boolean(displayStem) || question.type === "essay"}
+            score={question.type === "essay" && enhancedPrint ? question.score : undefined}
             boxStyle={boxStyle}
             compact={isFillQuestion(question)}
             lined={isFillQuestion(question)}
@@ -922,6 +961,8 @@ interface AnswerSheetComposerProps {
   resourceType: AnswerSheetResourceType;
   resourceId: string;
   answerSheetRevisionId?: string;
+  /** 当前已锁定版本的快照；锁定预览不得改用文档最新题目或重新分页。 */
+  snapshot?: AnswerSheetSnapshotLayout | null;
   resourceLabel: "试卷" | "讲义";
   questions: AnswerSheetQuestion[];
   sourceLayoutMode?: "grouped" | "flat";
@@ -933,7 +974,7 @@ interface AnswerSheetComposerProps {
   published?: boolean;
   onPublicationChange?: (publish: boolean, settings: AnswerSheetSettings) => Promise<void>;
   onSettingsChange?: (settings: AnswerSheetSettings) => void;
-  onExport?: (settings: AnswerSheetSettings, recognition: AnswerSheetScanStructure | null) => Promise<void>;
+  onExport?: (settings: AnswerSheetSettings, recognition: AnswerSheetScanStructure | null, layout: AnswerSheetLayoutSnapshot | null) => Promise<void>;
   onInvalidate?: () => Promise<void>;
   exported?: boolean;
   /** 答题卡已下载或已扫描：锁定版面编辑，只有撤销后才能调整。 */
@@ -978,8 +1019,9 @@ export function AnswerSheetComposer({
   resourceType,
   resourceId,
   answerSheetRevisionId,
+  snapshot,
   resourceLabel,
-  questions,
+  questions: sourceQuestions,
   sourceLayoutMode,
   questionTypeLabels,
   projects = EMPTY_PROJECTS,
@@ -999,7 +1041,16 @@ export function AnswerSheetComposer({
   onBack,
   thumbnail = false,
 }: AnswerSheetComposerProps) {
-  const [settings, setSettings] = useState<AnswerSheetSettings>(() => buildInitialSettings(initialSettings));
+  const lockedSnapshot = locked && snapshot ? snapshot : null;
+  const [settings, setSettings] = useState<AnswerSheetSettings>(() => buildInitialSettings(
+    lockedSnapshot?.settings || initialSettings,
+  ));
+  const questions = lockedSnapshot?.questions || sourceQuestions;
+  const displayTitle = lockedSnapshot?.title || title;
+  const displayProjects = lockedSnapshot?.projects || projects;
+  const displayLayoutMode = lockedSnapshot?.sourceLayoutMode || sourceLayoutMode;
+  const displayTypeLabels = lockedSnapshot?.questionTypeLabels || questionTypeLabels;
+  const displayTotalScore = lockedSnapshot?.totalScore ?? totalScore;
   const currentYantiSchoolCode = useYantiSchoolCode();
   const numberLayout = yantiNumberLayout(settings.studentNumberMode, settings.yantiSchoolCode, settings.studentNumberDigits);
   const [viewMode, setViewMode] = useState<"edit" | "preview">(initialViewMode);
@@ -1017,8 +1068,8 @@ export function AnswerSheetComposer({
     return { ...question, label, stem: stripMatchingStemNumber(question.stem, label) };
   }), [questions]);
   const groups = useMemo(
-    () => sourceLayoutMode === "flat" ? groupProjectQuestions(displayQuestions, projects) : groupQuestions(displayQuestions, questionTypeLabels),
-    [displayQuestions, projects, questionTypeLabels, sourceLayoutMode],
+    () => displayLayoutMode === "flat" ? groupProjectQuestions(displayQuestions, displayProjects) : groupQuestions(displayQuestions, displayTypeLabels),
+    [displayQuestions, displayProjects, displayTypeLabels, displayLayoutMode],
   );
   const numberedQuestions = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const choiceItems = useMemo(
@@ -1103,8 +1154,9 @@ export function AnswerSheetComposer({
 
   const printSheet = () => {
     try {
-      printAnswerSheet(previewPages(), settings.paperSize);
-      void Promise.resolve(onExport?.(settings, measuredRecognition(previewPages())))
+      const pages = previewPages();
+      printAnswerSheet(pages, settings.paperSize);
+      void Promise.resolve(onExport?.(settings, measuredRecognition(pages), captureAnswerSheetLayout(pages)))
         .then(() => publishAfterExport())
         .catch((error) => toast.error("记录答题卡打印失败", error instanceof Error ? error.message : undefined));
     } catch (error) {
@@ -1118,7 +1170,7 @@ export function AnswerSheetComposer({
     setExporting(true);
     try {
       await downloadAnswerSheetPdf(pages, `${title}_答题卡`, settings.paperSize);
-      await onExport?.(settings, measuredRecognition(pages));
+      await onExport?.(settings, measuredRecognition(pages), captureAnswerSheetLayout(pages));
       toast.success("答题卡 PDF 已下载");
       await publishAfterExport();
     } catch (error) {
@@ -1275,7 +1327,7 @@ export function AnswerSheetComposer({
     }
 
     groups.forEach((group, groupIndex) => {
-      if (sourceLayoutMode !== "flat" || projects.length > 0) {
+      if (displayLayoutMode !== "flat" || displayProjects.length > 0) {
         items.push({
           key: `group-heading-${groupIndex}`,
           kind: "group-heading",
@@ -1315,10 +1367,13 @@ export function AnswerSheetComposer({
 
     items.push({ key: "footer", kind: "footer" });
     return items;
-  }, [choiceItems, choiceRows, fillItems, fillRows, groups, projects.length, settings.choiceLayout, settings.mode, settings.concentratedChoiceDirection, columnWidthMm, sourceLayoutMode]);
+  }, [choiceItems, choiceRows, fillItems, fillRows, groups, displayProjects.length, settings.choiceLayout, settings.mode, settings.concentratedChoiceDirection, columnWidthMm, displayLayoutMode]);
+
+  const frozenLayout = matchingAnswerSheetLayout(lockedSnapshot?.layout, flowItems.map((item) => item.key));
+  const enhancedPrint = !lockedSnapshot || Boolean(frozenLayout);
 
   const recalculatePagination = useCallback(() => {
-    if (flowItems.length === 0 || pageContentHeightPx <= 0) return;
+    if (frozenLayout || flowItems.length === 0 || pageContentHeightPx <= 0) return;
 
     const heights = flowItems.map((_, index) => {
       const node = flowItemRefs.current.get(index);
@@ -1354,7 +1409,7 @@ export function AnswerSheetComposer({
     }
 
     setPageStarts((current) => sameNumberArray(current, nextStarts) ? current : nextStarts);
-  }, [flowItems, isWidePaper, pageContentHeightPx, paperColumns, thumbnail]);
+  }, [flowItems, frozenLayout, isWidePaper, pageContentHeightPx, paperColumns, thumbnail]);
 
   useLayoutEffect(() => {
     recalculatePagination();
@@ -1367,14 +1422,18 @@ export function AnswerSheetComposer({
   ]);
 
   useEffect(() => {
-    if (typeof ResizeObserver === "undefined") return undefined;
+    if (frozenLayout || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(() => recalculatePagination());
     flowItemRefs.current.forEach((node) => observer.observe(node));
     if (headerRef.current) observer.observe(headerRef.current);
     return () => observer.disconnect();
-  }, [flowItems.length, pageStarts, recalculatePagination]);
+  }, [flowItems.length, frozenLayout, pageStarts, recalculatePagination]);
 
   const logicalPages = useMemo(() => {
+    if (frozenLayout) {
+      const indices = new Map(flowItems.map((item, index) => [item.key, index]));
+      return frozenLayout.columnKeys.map((columnKeys) => columnKeys.map((key) => indices.get(key)!));
+    }
     const normalizedStarts = Array.from(new Set([
       0,
       ...pageStarts.filter((start) => start > 0 && start < flowItems.length),
@@ -1384,15 +1443,23 @@ export function AnswerSheetComposer({
       const end = normalizedStarts[pageIndex + 1] ?? flowItems.length;
       return Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset);
     });
-  }, [flowItems.length, pageStarts]);
+  }, [flowItems, frozenLayout, pageStarts]);
 
   const sheets = useMemo(() => {
+    if (frozenLayout?.sheetColumnCounts) {
+      let columnIndex = 0;
+      return frozenLayout.sheetColumnCounts.map((count) => {
+        const sheet = logicalPages.slice(columnIndex, columnIndex + count);
+        columnIndex += count;
+        return sheet;
+      });
+    }
     const sheets: number[][][] = [];
     for (let index = 0; index < logicalPages.length; index += paperColumns) {
       sheets.push(logicalPages.slice(index, index + paperColumns));
     }
     return sheets;
-  }, [logicalPages, paperColumns]);
+  }, [frozenLayout, logicalPages, paperColumns]);
 
   const renderHeader = () => (
     <header
@@ -1400,7 +1467,7 @@ export function AnswerSheetComposer({
       ref={headerRef}
       data-testid="answer-sheet-page-header"
     >
-      <h1 className="mb-1 text-center font-serif text-xl font-bold">{title}</h1>
+      <h1 className="mb-1 text-center font-serif text-xl font-bold">{displayTitle}</h1>
 
       <div
         className="flex min-w-0 items-stretch gap-[1.5mm]"
@@ -1459,6 +1526,7 @@ export function AnswerSheetComposer({
       return (
         <AnswerField
           {...item}
+          enhancedPrint={enhancedPrint}
           boxStyle={settings.answerBoxStyle}
           editable={!isPreview && !locked}
           height={settings.answerBoxHeights?.[question.id]}
@@ -1478,14 +1546,14 @@ export function AnswerSheetComposer({
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
           onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)}
-          breaks={settings.choiceOptionBreaks?.[question.id]} />;
+          breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={enhancedPrint} />;
       }
       return <ChoiceQuestionText {...item} editable={!isPreview && !locked}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
         onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)}
-        breaks={settings.choiceOptionBreaks?.[question.id]} />;
+        breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={enhancedPrint} />;
     }
 
     if (isFillQuestion(question)) {
@@ -1506,6 +1574,7 @@ export function AnswerSheetComposer({
     return (
       <QuestionWithAnswer
         {...item}
+        enhancedPrint={enhancedPrint}
         boxStyle={settings.answerBoxStyle}
         editable={!isPreview && !locked}
         height={settings.answerBoxHeights?.[question.id]}
@@ -1541,6 +1610,7 @@ export function AnswerSheetComposer({
               key={items[0].question.id}
               items={items}
               direction={settings.concentratedChoiceDirection ?? "horizontal"}
+              optionFiducials={enhancedPrint}
             />
           ))}
         </div>
@@ -1607,7 +1677,7 @@ export function AnswerSheetComposer({
 
     return (
       <footer className="pt-2 text-center text-[10px] text-ink-500 border-t border-ink-300">
-        {typeof totalScore === "number" ? `总分：${totalScore}分` : "答题结束后请检查学号与作答内容"}
+        {typeof displayTotalScore === "number" ? `总分：${displayTotalScore}分` : "答题结束后请检查学号与作答内容"}
       </footer>
     );
   };
@@ -1617,6 +1687,7 @@ export function AnswerSheetComposer({
       {indices.map((flowIndex) => (
         <div
           key={flowItems[flowIndex].key}
+          data-flow-key={flowItems[flowIndex].key}
           ref={(node) => {
             if (node) {
               flowItemRefs.current.set(flowIndex, node);
@@ -1669,6 +1740,7 @@ export function AnswerSheetComposer({
                 data-layout-columns={paperColumns}
                 data-editor-page={columnIndex + 1}
               >
+                {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={columnIndex === 0} />}
                 {renderColumn(indices, columnIndex)}
               </article>
             )) : sheets.map((sheetColumns, sheetIndex) => (
@@ -1684,6 +1756,7 @@ export function AnswerSheetComposer({
                 data-paper-columns={paperColumns}
                 data-paper-page={sheetIndex + 1}
               >
+                {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={sheetIndex === 0} />}
                 {!isWidePaper && sheetIndex === 0 && renderHeader()}
                 <div
                   className="answer-sheet-preview-grid grid min-h-0 flex-1"
@@ -1720,7 +1793,7 @@ export function AnswerSheetComposer({
         <div className="no-print">
           <PageHeader
             title={isPreview ? "预览答题卡" : "制作答题卡"}
-            description={`${resourceLabel}：${title}`}
+            description={`${resourceLabel}：${displayTitle}`}
             icon={<FileSpreadsheet className="h-5 w-5" />}
             action={
               <div className="flex flex-wrap items-center gap-2">

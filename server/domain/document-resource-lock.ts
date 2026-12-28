@@ -114,6 +114,7 @@ export function sanitizeExamPaperPatch(
   delete metadataSafePatch.answerSheetRevisionId;
   delete metadataSafePatch.paperDownloadedAt;
   delete metadataSafePatch.answerSheetExportedAt;
+  delete metadataSafePatch.answerSheetScannedAt;
   const used = Boolean(current.answerSheetPublishedAt) || hasDocumentAnswerRecords(current.id);
   if (!isExamPaperStructureLocked(current) && !used) return metadataSafePatch;
   if (used) {
@@ -190,6 +191,8 @@ export function sanitizeLecturePatch(
   delete metadataSafePatch.answerSheetPublishedAt;
   delete metadataSafePatch.answerSheetSettings;
   delete metadataSafePatch.answerSheetRevisionId;
+  delete metadataSafePatch.answerSheetScannedAt;
+  delete metadataSafePatch.answerSheetExportedAt;
   const used = Boolean(current.answerSheetPublishedAt) || hasDocumentAnswerRecords(current.id);
   if (!isDocumentStructureLocked(current) && !used) return metadataSafePatch;
   if (used) {

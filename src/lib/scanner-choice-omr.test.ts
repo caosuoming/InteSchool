@@ -60,6 +60,20 @@ describe("scanner candidate OMR", () => {
     expect(cells(["C", "D"]).candidate).toBe("CD");
     expect(cells([]).candidate).toBeNull();
   });
+  it("选项定位黑块位于裁剪窗外，不会被误报为学生填涂", () => {
+    const before = strip([1]);
+    const withFiducials = strip([1]);
+    // 每个选项的定位块在其左上外侧；不进入选项窗及 23%–77% 的墨迹样本。
+    for (let option = 0; option < 4; option++) {
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+        const offset = (y * withFiducials.width + option * 28 + x) * 4;
+        withFiducials.data[offset] = withFiducials.data[offset + 1] = withFiducials.data[offset + 2] = 0;
+      }
+    }
+    expect(analyzeChoiceStrip(withFiducials, full, 4, "horizontal")).toEqual(analyzeChoiceStrip(before, full, 4, "horizontal"));
+    expect(analyzeChoiceStrip(withFiducials, full, 4, "horizontal").candidate).toBe("B");
+  });
+
   it("rejects invalid and tiny crop regions", () => {
     expect(analyzeChoiceStrip(strip([1]), { x: -0.1, y: 0, width: 1, height: 1 }, 4, "horizontal").candidate).toBeNull();
     expect(analyzeChoiceStrip(strip([1]), { x: 0, y: 0, width: 0.05, height: 0.05 }, 4, "horizontal").candidate).toBeNull();

@@ -2,6 +2,7 @@ import { rpcCall } from "./api";
 
 import type {
   AnswerSheetSnapshot,
+  AnswerSheetLayoutSnapshot,
   ExtractedDocumentBlock,
   Lecture,
   LectureColumnTemplate,
@@ -94,8 +95,8 @@ export const lectureService = {
   },
 
   /** 下载/打印即固化：此后该版本版面锁定，扫描按此快照识别。 */
-  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure): Promise<Lecture> {
-    return rpcCall("lecture", "markAnswerSheetExported", [id, settings, recognition]) as any;
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../types/scanner").AnswerSheetScanStructure, layout?: AnswerSheetLayoutSnapshot | null): Promise<Lecture> {
+    return rpcCall("lecture", "markAnswerSheetExported", [id, settings, recognition, layout]) as any;
   },
 
   /** 撤销下载/打印：解除版面锁定；已打印的答题卡仍按原版面识别。 */

@@ -1,5 +1,6 @@
 import type {
   AnswerSheetSnapshot,
+  AnswerSheetLayoutSnapshot,
   ExamPaper,
   ExtractedDocumentBlock,
   Lecture,
@@ -250,6 +251,7 @@ export const lectureService = {
     db.update("lectures", (list) => list.map((item) => {
       if (item.id !== id) return item;
       if (!item.hasAnswerSheet) throw new Error("请先制作答题卡");
+      if (settings) assertAnswerSheetEditable(item, { answerSheetSettings: settings }, "lecture");
       updated = item.answerSheetPublishedAt ? item : {
         ...item,
         ...(settings ? { answerSheetSettings: settings } : {}),
@@ -301,7 +303,7 @@ export const lectureService = {
   },
 
   /** 下载/打印即固化：此后该版本的版面不得调整，扫描按此快照识别。 */
-  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure): Promise<Lecture> {
+  async markAnswerSheetExported(id: string, settings?: Lecture["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure, layout?: AnswerSheetLayoutSnapshot | null): Promise<Lecture> {
     let updated: Lecture | undefined;
     db.update("lectures", (list) => list.map((item) => {
       if (item.id !== id) return item;
@@ -317,7 +319,7 @@ export const lectureService = {
       return updated;
     }));
     if (!updated) throw new Error("讲义不存在");
-    captureAnswerSheetSnapshot(updated, "lecture", "download", undefined, recognition);
+    captureAnswerSheetSnapshot(updated, "lecture", "download", undefined, recognition, layout);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -334,12 +336,14 @@ export const lectureService = {
       updated = {
         ...item,
         answerSheetExportedAt: undefined,
-        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+        answerSheetRevisionId: item.answerSheetScannedAt
+          ? item.answerSheetRevisionId
+          : rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
       };
       return updated;
     }));
     if (!updated) throw new Error("讲义不存在");
-    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    if (!updated.answerSheetScannedAt) markAnswerSheetSnapshotRevoked(id, previousRevisionId);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -353,12 +357,14 @@ export const lectureService = {
       updated = {
         ...item,
         answerSheetScannedAt: undefined,
-        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+        answerSheetRevisionId: item.answerSheetExportedAt
+          ? item.answerSheetRevisionId
+          : rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
       };
       return updated;
     }));
     if (!updated) throw new Error("讲义不存在");
-    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    if (!updated.answerSheetExportedAt) markAnswerSheetSnapshotRevoked(id, previousRevisionId);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -501,9 +507,9 @@ export const lectureService = {
     db.update("lectures", (list) =>
       list.map((l) => {
         if (l.id === id) {
+          // 在 patch 清洗前校验，防止通用编辑器改变已固化的设置。
+          assertAnswerSheetEditable(l, patch, "lecture");
           const safePatch = sanitizeLecturePatch(l, patch);
-          // 已下载/已扫描的答题卡不得调整版面；撤销后才允许继续调整。
-          assertAnswerSheetEditable(l, safePatch, "lecture");
           delete safePatch.knowledgePointIds;
           updated = {
             ...l,

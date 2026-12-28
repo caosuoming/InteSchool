@@ -50,6 +50,7 @@ describe("exam-paper export locks", () => {
       expect(exported.answerSheetExportedAt).toBeTruthy();
       await examPaperService.invalidatePaperDownload(created.id);
       await expect(examPaperService.updatePaper(created.id, { layoutMode: "flat" })).rejects.toThrow();
+      await examPaperService.revokeAnswerSheetDownload(created.id);
       const voided = await examPaperService.invalidateAnswerSheet(created.id);
       expect(voided.answerSheetExportedAt).toBeUndefined();
       expect(voided.hasAnswerSheet).toBeUndefined();
@@ -71,7 +72,7 @@ describe("exam-paper export locks", () => {
       await examPaperService.markAnswerSheetExported(created.id);
       await expect(examPaperService.updatePaper(created.id, {
         questionTypeLabels: { single: "选择题" },
-      })).rejects.toThrow("不能修改题型标题");
+      })).rejects.toThrow("不能调整答题卡版面");
     });
   });
 
@@ -83,6 +84,8 @@ describe("exam-paper export locks", () => {
       await examPaperService.publishAnswerSheet(created.id);
       await expect(examPaperService.invalidateAnswerSheet(created.id)).rejects.toThrow("先撤回发布");
       await examPaperService.unpublishAnswerSheet(created.id);
+      await expect(examPaperService.invalidateAnswerSheet(created.id)).rejects.toThrow("撤销下载或撤销扫描");
+      await examPaperService.revokeAnswerSheetDownload(created.id);
       await expect(examPaperService.invalidateAnswerSheet(created.id)).resolves.toMatchObject({ answerSheetExportedAt: undefined });
     });
   });

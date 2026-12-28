@@ -11,6 +11,7 @@ import type {
 } from "../../src/types/index.js";
 import type { AnswerSheetScanRegion, AnswerSheetScanStructure } from "../../src/types/scanner.js";
 import { yantiNumberLayout } from "../../src/lib/yanti-number.js";
+import { validAnswerSheetLayout, type AnswerSheetLayoutSnapshot } from "../../src/lib/answer-sheet-layout.js";
 import {
   examPaperProjects,
   lectureAnswerSheetLayoutMode,
@@ -204,6 +205,7 @@ export function captureAnswerSheetSnapshot(
   reason: AnswerSheetSnapshotReason,
   state?: AppState,
   recognition?: AnswerSheetScanStructure,
+  layout?: AnswerSheetLayoutSnapshot | null,
 ): AnswerSheetSnapshot {
   const existing = resolveAnswerSheetSnapshot(document.id, document.answerSheetRevisionId, state);
   if (existing) return existing;
@@ -241,6 +243,7 @@ export function captureAnswerSheetSnapshot(
   const frozen = structuredClone(snapshot);
   const measured = sanitizeAnswerSheetRecognition(recognition, document, documentType);
   if (measured) frozen.recognition = measured;
+  if (validAnswerSheetLayout(layout)) frozen.layout = structuredClone(layout);
   writeSnapshots([...readSnapshots(state), frozen], state);
   return frozen;
 }
@@ -311,9 +314,10 @@ export function snapshotGradingQuestions(snapshot: AnswerSheetSnapshot): Array<{
 const PAPER_FROZEN_FIELDS = [
   "title", "grade", "schoolYear", "duration", "totalScore", "questions",
   "contentBlocks", "layoutMode", "questionTypeOrder", "questionTypeLabels", "projects",
+  "answerSheetSettings",
 ] as const;
 const LECTURE_FROZEN_FIELDS = [
-  "title", "grade", "schoolYear", "sections", "contentBlocks",
+  "title", "grade", "schoolYear", "sections", "contentBlocks", "answerSheetSettings",
 ] as const;
 
 function changedKeys(

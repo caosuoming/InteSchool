@@ -5,9 +5,10 @@ import { lectureService } from "@/services/lecture";
 import { questionService } from "@/services/question";
 import { getProjectSections } from "@/pages/exam-papers/project-sections";
 import { getQuestionTypeSections } from "@/pages/exam-papers/question-type-sections";
-import { ANSWER_SHEET_PAPER_MM, type AnswerSheetQuestion } from "@/lib/answer-sheet";
+import { ANSWER_SHEET_PAPER_MM } from "@/lib/answer-sheet";
 import type { ComponentProps } from "react";
 import type { LectureSection } from "@/types";
+import { lectureAnswerSheetQuestions } from "@/lib/answer-sheet-structure";
 
 export interface AnswerSheetCoverSource {
   type: "examPaper" | "lecture";
@@ -24,35 +25,41 @@ function flatten(sections: LectureSection[], projectId?: string): { section: Lec
   ]);
 }
 
-async function loadSheet(type: AnswerSheetCoverSource["type"], id: string): Promise<SheetProps> {
+async function loadSheet(type: AnswerSheetCoverSource["type"], id: string, revisionId?: string): Promise<SheetProps> {
   if (type === "examPaper") {
     const paper = await examPaperService.getPaper(id);
     if (!paper) throw new Error("试卷不存在");
+    const snapshot = revisionId || paper.answerSheetExportedAt || paper.answerSheetScannedAt
+      ? await examPaperService.getAnswerSheetSnapshot(id, revisionId || paper.answerSheetRevisionId).catch(() => null) : null;
     const labels = new Map(paper.contentBlocks?.filter((block) => block.type === "question" && block.examPaperQuestionId)
       .map((block) => [block.examPaperQuestionId!, block.customLabel]));
     const questions = paper.layoutMode === "flat"
       ? getProjectSections(paper.questions, paper.projects || []).flatMap((section) => section.questions)
       : getQuestionTypeSections(paper.questions, {}, paper.questionTypeOrder).flatMap((section) => section.questions);
     return {
-      title: paper.title, resourceType: "exam-paper", resourceId: id, resourceLabel: "试卷",
-      answerSheetRevisionId: paper.answerSheetRevisionId, questions: questions.map((question) => ({ ...question, label: labels.get(question.id) })),
-      sourceLayoutMode: paper.layoutMode, questionTypeLabels: paper.questionTypeLabels, projects: paper.projects,
-      totalScore: paper.totalScore, initialSettings: paper.answerSheetSettings, onBack: noop,
+      title: snapshot?.title || paper.title, resourceType: "exam-paper", resourceId: id, resourceLabel: "试卷",
+      locked: Boolean(snapshot), snapshot,
+      answerSheetRevisionId: snapshot?.revisionId || paper.answerSheetRevisionId, questions: snapshot?.questions || questions.map((question) => ({ ...question, label: labels.get(question.id) })),
+      sourceLayoutMode: snapshot?.sourceLayoutMode || paper.layoutMode, questionTypeLabels: snapshot?.questionTypeLabels || paper.questionTypeLabels,
+      projects: snapshot?.projects || paper.projects,
+      totalScore: snapshot?.totalScore ?? paper.totalScore, initialSettings: snapshot?.settings || paper.answerSheetSettings, onBack: noop,
     };
   }
   const lecture = await lectureService.getLecture(id);
   if (!lecture) throw new Error("讲义不存在");
-  const questions = await Promise.all(flatten(lecture.sections).map(async ({ section, projectId }): Promise<AnswerSheetQuestion> => {
-    const question = section.questionId ? await questionService.getQuestion(section.questionId).catch(() => null) : null;
-    return { id: section.id, projectId, label: section.customLabel, type: question?.type || "essay",
-      stem: question?.stem || section.content || section.title, options: question?.options };
-  }));
+  const snapshot = revisionId || lecture.answerSheetExportedAt || lecture.answerSheetScannedAt
+    ? await lectureService.getAnswerSheetSnapshot(id, revisionId || lecture.answerSheetRevisionId).catch(() => null) : null;
+  const bankQuestions = await Promise.all(flatten(lecture.sections).map(({ section }) =>
+    section.questionId ? questionService.getQuestion(section.questionId).catch(() => null) : Promise.resolve(null)));
+  const questionsById = new Map(bankQuestions.flatMap((question) => question ? [[question.id, question] as const] : []));
   return {
-    title: lecture.title, resourceType: "lecture", resourceId: id, resourceLabel: "讲义",
-    answerSheetRevisionId: lecture.answerSheetRevisionId, questions,
+    title: snapshot?.title || lecture.title, resourceType: "lecture", resourceId: id, resourceLabel: "讲义",
+    locked: Boolean(snapshot), snapshot,
+    answerSheetRevisionId: snapshot?.revisionId || lecture.answerSheetRevisionId,
+    questions: snapshot?.questions || lectureAnswerSheetQuestions(lecture.sections, questionsById),
     sourceLayoutMode: lecture.sections.some((section) => section.type === "chapter") ? "flat" : "grouped",
     projects: lecture.sections.filter((section) => section.type === "chapter").map((section) => ({ id: section.id, name: section.title })),
-    initialSettings: lecture.answerSheetSettings, onBack: noop,
+    initialSettings: snapshot?.settings || lecture.answerSheetSettings, onBack: noop,
   };
 }
 
@@ -63,7 +70,7 @@ export default function AnswerSheetCover({ type, id, revisionId }: AnswerSheetCo
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
-    loadSheet(type, id).then((value) => { if (active) setSheet(value); })
+    loadSheet(type, id, revisionId).then((value) => { if (active) setSheet(value); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [type, id, revisionId]);

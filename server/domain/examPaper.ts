@@ -1,6 +1,7 @@
 import type {
   AnswerRecord,
   AnswerSheetSnapshot,
+  AnswerSheetLayoutSnapshot,
   ExamPaper,
   ExamPaperQuestion,
   ExtractedDocumentBlock,
@@ -391,6 +392,7 @@ export const examPaperService = {
     db.update("examPapers", (list) => list.map((item) => {
       if (item.id !== id) return item;
       if (!item.hasAnswerSheet) throw new Error("请先制作答题卡");
+      if (settings) assertAnswerSheetEditable(item, { answerSheetSettings: settings }, "paper");
       updated = item.answerSheetPublishedAt ? item : {
         ...item,
         ...(settings ? { answerSheetSettings: settings } : {}),
@@ -436,7 +438,7 @@ export const examPaperService = {
     return withDerivedKnowledgePoints(updated);
   },
 
-  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure): Promise<ExamPaper> {
+  async markAnswerSheetExported(id: string, settings?: ExamPaper["answerSheetSettings"], recognition?: import("../../src/types/scanner.js").AnswerSheetScanStructure, layout?: AnswerSheetLayoutSnapshot | null): Promise<ExamPaper> {
     let updated: ExamPaper | undefined;
     db.update("examPapers", (list) => list.map((item) => {
       if (item.id !== id) return item;
@@ -453,7 +455,7 @@ export const examPaperService = {
     }));
     if (!updated) throw new Error("试卷不存在");
     // 下载即固化：此后该版本的版面不得调整，扫描按此快照识别。
-    captureAnswerSheetSnapshot(updated, "paper", "download", undefined, recognition);
+    captureAnswerSheetSnapshot(updated, "paper", "download", undefined, recognition, layout);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -470,12 +472,14 @@ export const examPaperService = {
       updated = {
         ...item,
         answerSheetExportedAt: undefined,
-        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+        answerSheetRevisionId: item.answerSheetScannedAt
+          ? item.answerSheetRevisionId
+          : rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
       };
       return updated;
     }));
     if (!updated) throw new Error("试卷不存在");
-    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    if (!updated.answerSheetScannedAt) markAnswerSheetSnapshotRevoked(id, previousRevisionId);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -489,12 +493,14 @@ export const examPaperService = {
       updated = {
         ...item,
         answerSheetScannedAt: undefined,
-        answerSheetRevisionId: rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
+        answerSheetRevisionId: item.answerSheetExportedAt
+          ? item.answerSheetRevisionId
+          : rotateAnswerSheetRevisionId(item.id, item.answerSheetRevisionId) || item.answerSheetRevisionId,
       };
       return updated;
     }));
     if (!updated) throw new Error("试卷不存在");
-    markAnswerSheetSnapshotRevoked(id, previousRevisionId);
+    if (!updated.answerSheetExportedAt) markAnswerSheetSnapshotRevoked(id, previousRevisionId);
     return withDerivedKnowledgePoints(updated);
   },
 
@@ -534,6 +540,7 @@ export const examPaperService = {
     db.update("examPapers", (list) => list.map((item) => {
       if (item.id !== id) return item;
       if (item.answerSheetPublishedAt) throw new Error("请先撤回发布答题卡再作废");
+      if (isAnswerSheetFrozen(item)) throw new Error("答题卡已下载或已扫描，不能作废；请先撤销下载或撤销扫描");
       updated = {
         ...item,
         hasAnswerSheet: undefined,
@@ -633,9 +640,9 @@ export const examPaperService = {
     db.update("examPapers", (list) =>
       list.map((p) => {
         if (p.id === id) {
+          // 冻结校验必须先于 patch 清洗，否则被删除的设置字段可绕过锁定。
+          assertAnswerSheetEditable(p, patch, "paper");
           const safePatch = sanitizeExamPaperPatch(p, patch);
-          // 现有结构锁先给出更具体的提示，再补上“已下载/已扫描后不得调整版面”的锁定。
-          assertAnswerSheetEditable(p, safePatch, "paper");
           validateManagementFields({ ...p, ...safePatch });
           delete safePatch.knowledgePointIds;
           if (safePatch.questions) {
@@ -736,6 +743,7 @@ export const examPaperService = {
       extractStatus: undefined,
       paperDownloadedAt: undefined,
       answerSheetExportedAt: undefined,
+      answerSheetScannedAt: undefined,
       hasAnswerSheet: undefined,
       answerSheetCreatedAt: undefined,
       answerSheetRevisionId: undefined,
@@ -877,6 +885,7 @@ export const examPaperService = {
       originalFileSize: undefined,
       paperDownloadedAt: undefined,
       answerSheetExportedAt: undefined,
+      answerSheetScannedAt: undefined,
       hasAnswerSheet: undefined,
       answerSheetCreatedAt: undefined,
       answerSheetRevisionId: undefined,

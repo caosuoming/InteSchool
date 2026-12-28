@@ -26,6 +26,7 @@ import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 import { assertResourceCapacity } from "./quota.js";
 import { linkSameQuestions } from "./sameQuestion.js";
 import { activeRecords } from "./resource-recycle-bin.js";
+import { assertQuestionBankItemEditable } from "./answer-sheet-question-lock.js";
 import {
   HIGH_SIMILARITY_THRESHOLD,
   questionContentSimilarity,
@@ -641,6 +642,7 @@ export const questionService = {
     maybeThrowError();
     const existing = db.read("questions").find((question) => question.id === id);
     if (!existing) throw new Error("题目不存在");
+    assertQuestionBankItemEditable(id, patch);
     if ((patch.stem !== undefined && patch.stem !== existing.stem)
       || (patch.options !== undefined && JSON.stringify(patch.options) !== JSON.stringify(existing.options))) {
       const similar = similarQuestionCandidates({ stem: patch.stem ?? existing.stem, options: patch.options ?? existing.options }, existing.schoolId, [id]);

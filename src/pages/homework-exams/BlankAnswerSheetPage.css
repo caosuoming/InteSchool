@@ -180,6 +180,7 @@
   line-height: 1;
   flex: none;
 }
+.blank-sheet-choice > .answer-sheet-option-fiducial { position: absolute; left: -1.5mm; top: 1mm; width: 1mm; height: 1mm; margin: 0; }
 .blank-sheet-bubble::before, .blank-sheet-bubble::after,
 .blank-sheet-choice::before, .blank-sheet-choice::after {
   content: "";
