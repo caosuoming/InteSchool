@@ -12,6 +12,7 @@ export interface MathLabEmbedActions {
   zoomOut: () => void;
   resetView: () => void;
   toggleGrid: () => void;
+  toggleAxes: () => void;
   resetExperiment: () => void;
   finishPending: () => void;
   insertModel: (id: MathModelId) => void;
@@ -35,6 +36,7 @@ export interface MathLabEmbedState {
   canFinish: boolean;
   finishLabel: string;
   showGrid: boolean;
+  showAxes: boolean;
   objectCount: number;
   selectedObjectLabel: string;
   selectedObjectVisible: boolean;

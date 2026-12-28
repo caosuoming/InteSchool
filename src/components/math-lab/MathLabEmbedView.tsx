@@ -92,6 +92,7 @@ export function MathLabEmbedView({
   const [pending3d, setPending3d] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGrid, setShowGrid] = useState(true);
+  const [showAxes, setShowAxes] = useState(true);
   const [hint, setHint] = useState("");
   const [viewVersion, setViewVersion] = useState(0);
   const dragBaseRef = useRef<GeoDocument | null>(null);
@@ -114,6 +115,7 @@ export function MathLabEmbedView({
     setHistory3d(createHistory(snapshot.geometry3d));
     setSelectedId(null);
     setShowGrid(true);
+    setShowAxes(true);
     setPending2d([]);
     setPending3d([]);
     setHint("");
@@ -142,6 +144,7 @@ export function MathLabEmbedView({
     setHistory3d(createHistory(original.geometry3d));
     setSelectedId(null);
     setShowGrid(true);
+    setShowAxes(true);
     setPending2d([]);
     setPending3d([]);
     setHint("");
@@ -407,6 +410,7 @@ export function MathLabEmbedView({
       canFinish,
       finishLabel,
       showGrid,
+      showAxes,
       objectCount: activeTab === "3d" ? document3d.objects.length : document2d.objects.length,
       selectedObjectLabel: (activeTab === "3d" ? document3d.objects : document2d.objects).find((item) => item.id === selectedId)?.label ?? "",
       selectedObjectVisible: (activeTab === "3d" ? document3d.objects : document2d.objects).find((item) => item.id === selectedId)?.visible ?? true,
@@ -421,6 +425,7 @@ export function MathLabEmbedView({
         zoomOut,
         resetView,
         toggleGrid: () => setShowGrid((current) => !current),
+        toggleAxes: () => setShowAxes((current) => !current),
         resetExperiment,
         finishPending,
         insertModel,
@@ -464,6 +469,7 @@ export function MathLabEmbedView({
     selectAxis,
     selectedId,
     showGrid,
+    showAxes,
     snapshot,
     switchTab,
     unregister,
@@ -503,6 +509,7 @@ export function MathLabEmbedView({
       data-active-tool={activeAxis?.dimension === activeTab ? `axis-${activeAxis.axis}` : activeTab === "3d" ? tool3d : tool2d}
       aria-label={title || "数学实验"}
       data-active-session={active ? "true" : "false"}
+      data-show-axes={activeTab === "3d" ? String(showAxes) : "not-applicable"}
       onPointerDownCapture={() => { onActivate?.(); selectSession(sessionId); }}
       onFocusCapture={() => { onActivate?.(); selectSession(sessionId); }}
     >
@@ -517,6 +524,7 @@ export function MathLabEmbedView({
             selectedId={selectedId}
             palette={palette}
             showGrid={showGrid}
+            showAxes={showAxes}
             fill
             hideControls={dockMode}
             hideHint

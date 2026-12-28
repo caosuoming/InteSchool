@@ -202,11 +202,12 @@ function drawGrid3D(
   camera: Camera3D,
   center: { x: number; y: number },
   palette: MathLabPalette,
+  showGrid: boolean,
   showAxes: boolean,
 ) {
   const extent = 6;
   ctx.lineWidth = 1;
-  for (let value = -extent; value <= extent; value += 1) {
+  if (showGrid) for (let value = -extent; value <= extent; value += 1) {
     ctx.strokeStyle = value === 0 ? palette.gridMajor : palette.gridMinor;
     const horizontalStart = projectPoint3({ x: -extent, y: value, z: 0 }, camera, center);
     const horizontalEnd = projectPoint3({ x: extent, y: value, z: 0 }, camera, center);
@@ -270,7 +271,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
   ctx.clearRect(0, 0, viewport.width, viewport.height);
   ctx.fillStyle = palette.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
-  if (showGrid || showAxes) drawGrid3D(ctx, camera, center, palette, showAxes);
+  if (showGrid || showAxes) drawGrid3D(ctx, camera, center, palette, showGrid, showAxes);
 
   const lightDirection = normalize3({ x: 0.4, y: 0.6, z: 0.7 }) || { x: 0, y: 0, z: 1 };
   const faces: {
@@ -344,7 +345,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
         depth: (from.depth + to.depth) / 2,
         color: object.style?.color,
         lineWidth: object.style?.lineWidth,
-        hidden: isEdgeOccluded3D(document, object.id, camera, center),
+        hidden: !object.style?.axis && isEdgeOccluded3D(document, object.id, camera, center),
         arrow: object.style?.arrow === true,
         axisName: object.style?.axisName,
       });

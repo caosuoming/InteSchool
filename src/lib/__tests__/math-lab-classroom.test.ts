@@ -32,8 +32,15 @@ describe("课堂数学实验几何辅助", () => {
     const bounds = axis && axis.type === "segment" ? linearBounds(created!.document, axis, { width: 960, height: 580 }, { scale: 48, originX: 480, originY: 290 }) : null;
     expect(bounds).toMatchObject({ x1: 432, y1: 194, x2: 638, y2: 194 });
     expect(addCoordinateAxis2D(second.document, "y", first.id, first.id)).toBeNull();
-    expect(extendScreenAxis({ x: 10, y: 10 }, { x: 110, y: 10 })).toEqual({ x: 124, y: 10 });
-    expect(axisLabelScreenPoint({ x: 10, y: 100 }, { x: 110, y: 100 })).toEqual({ x: 124, y: 88 });
+    expect(extendScreenAxis({ x: 10, y: 10 }, { x: 110, y: 10 })).toEqual({ x: 142, y: 10 });
+    expect(axisLabelScreenPoint({ x: 10, y: 100 }, { x: 110, y: 100 })).toEqual({ x: 142, y: 88 });
+  });
+
+  it("xyz 轴按各自屏幕方向延长 32 像素", () => {
+    for (const to of [{ x: 110, y: 10 }, { x: 10, y: 110 }, { x: 110, y: 110 }]) {
+      const tip = extendScreenAxis({ x: 10, y: 10 }, to);
+      expect(Math.hypot(tip.x - to.x, tip.y - to.y)).toBeCloseTo(32);
+    }
   });
 
   it("xyz 空间轴均使用两个真实点且样式可快照往返", () => {
@@ -71,6 +78,17 @@ describe("课堂数学实验几何辅助", () => {
     const reversed = { ...DEFAULT_CAMERA, yaw: DEFAULT_CAMERA.yaw + Math.PI };
     const changed = created.document.objects.filter(isEdge3D).map((edge) => isEdgeOccluded3D(created.document, edge.id, reversed, { x: 480, y: 280 }));
     expect(changed).not.toEqual(statuses);
+  });
+
+  it("隐藏全部面后，仍依据立体面显示背棱虚线", () => {
+    const created = addCuboid({ objects: [] });
+    const wireframe = {
+      objects: created.document.objects.map((object) => object.type === "face3d" ? { ...object, visible: false } : object),
+    };
+    const visibleStatuses = created.document.objects.filter(isEdge3D).map((edge) => isEdgeOccluded3D(created.document, edge.id, DEFAULT_CAMERA, { x: 480, y: 280 }));
+    const wireframeStatuses = created.document.objects.filter(isEdge3D).map((edge) => isEdgeOccluded3D(wireframe, edge.id, DEFAULT_CAMERA, { x: 480, y: 280 }));
+    expect(wireframeStatuses).toEqual(visibleStatuses);
+    expect(wireframeStatuses.some(Boolean)).toBe(true);
   });
 
   it("快捷工具按维度过滤非法项、去重，并在存储损坏时回退默认", () => {

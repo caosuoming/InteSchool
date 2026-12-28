@@ -43,7 +43,7 @@ import {
   hasLessonElementAnimation,
 } from "@/lib/lesson-animation";
 import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
-import { createMathLabSolidDisplay, mathLabGroupLabel, type MathLabDimension } from "@/lib/math-lab-classroom";
+import type { MathLabDimension } from "@/lib/math-lab-classroom";
 import { createMathLabSnapshot, serializeMathLabExperiment } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
 import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
@@ -51,6 +51,7 @@ import { CoursewareEmbed } from "@/components/courseware/CoursewareEmbed";
 import { LessonSlideCanvas } from "@/components/lessons/LessonSlideCanvas";
 import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrations";
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
+import { getLessonSlideQuestionIds, getLessonSlideQuestions } from "@/lib/lesson-slide-questions";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { uploadFile } from "@/services/api";
 import { boardService } from "@/services/board";
@@ -474,44 +475,24 @@ function getPresentationElements(slide: LessonSlide): LessonSlideElement[] {
   }
 
   if (slide.type === "question" && slide.questionSnapshot) {
-    const question = slide.questionSnapshot;
+    const questions = getLessonSlideQuestions(slide);
+    if (questions.length > 1) return existing;
+    if (!questions.length) return [];
+    const question = questions[0].snapshot;
     const optionWidth = question.options && question.options.length > 1 ? 43 : 90;
-    const optionElements = (question.options || []).map((option, index) => asPresentationText(
-      slide,
-      `option-${index}`,
-      `<strong>${String.fromCharCode(65 + index)}.</strong> ${option}`,
-      {
-        x: 5 + (index % 2) * 47,
-        y: 32 + Math.floor(index / 2) * 15,
-        width: optionWidth,
-        height: 12,
-      },
-      { fontSize: slide.textStyles?.options?.fontSize || 20, questionSection: "options" },
-    ));
-    return [
-      asPresentationText(
-        slide,
-        "stem",
-        question.stem,
-        { x: 5, y: 5, width: 90, height: 23 },
-        { fontSize: slide.textStyles?.stem?.fontSize || 26, questionSection: "stem" },
-      ),
-      ...optionElements,
-      asPresentationText(
-        slide,
-        "answer",
-        `<strong>参考答案</strong><br />${question.answer || "暂无答案"}`,
-        { x: 5, y: 68, width: 42, height: 24 },
-        { fontSize: 18, questionSection: "answer" },
-      ),
-      asPresentationText(
-        slide,
-        "analysis",
-        `<strong>解析</strong><br />${question.analysis || "暂无解析"}${question.summary ? `<br /><strong>总结</strong><br />${question.summary}` : ""}`,
-        { x: 53, y: 68, width: 42, height: 24 },
-        { fontSize: 18, questionSection: "analysis" },
-      ),
-      ...existing,
+      return [
+        asPresentationText(slide, "stem", question.stem, { x: 5, y: 5, width: 90, height: 23 },
+          { fontSize: slide.textStyles?.stem?.fontSize || 26, questionSection: "stem" }),
+        ...(question.options || []).map((option, index) => asPresentationText(
+          slide, `option-${index}`, `<strong>${String.fromCharCode(65 + index)}.</strong> ${option}`,
+          { x: 5 + (index % 2) * 47, y: 32 + Math.floor(index / 2) * 15, width: optionWidth, height: 12 },
+          { fontSize: slide.textStyles?.options?.fontSize || 20, questionSection: "options" },
+        )),
+        asPresentationText(slide, "answer", `<strong>参考答案</strong><br />${question.answer || "暂无答案"}`,
+          { x: 5, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "answer" }),
+        asPresentationText(slide, "analysis", `<strong>解析</strong><br />${question.analysis || "暂无解析"}${question.summary ? `<br /><strong>总结</strong><br />${question.summary}` : ""}`,
+          { x: 53, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "analysis" }),
+        ...existing,
     ];
   }
 
@@ -1159,21 +1140,24 @@ export function PresentationMode({
     return recordQueueRef.current;
   }, [coursewareId, classId, deviceToken]);
 
+  const currentQuestionIdsKey = getLessonSlideQuestionIds(currentSlide).join(",");
   useEffect(() => {
-    if (!coursewareId || !classId || currentSlide?.type !== "question" || !currentSlide.questionId) return;
-    const questionId = currentSlide.questionId;
-    const key = `${coursewareId}:${classId}:${questionId}`;
-    if (completedQuestionsRef.current.has(key)) return;
+    const currentQuestionIds = currentQuestionIdsKey ? currentQuestionIdsKey.split(",") : [];
+    if (!coursewareId || !classId || currentQuestionIds.length === 0) return;
+    const keys = currentQuestionIds.map((questionId) => `${coursewareId}:${classId}:${questionId}`);
+    if (keys.every((key) => completedQuestionsRef.current.has(key))) return;
     let timeout: number | undefined;
     let active = true;
     const schedule = () => {
       if (timeout !== undefined) window.clearTimeout(timeout);
-      if (document.visibilityState === "hidden" || completedQuestionsRef.current.has(key)) return;
+      if (document.visibilityState === "hidden") return;
       timeout = window.setTimeout(() => {
         timeout = undefined;
-        void recordQuestionProgress(questionId)?.then(() => {
-          completedQuestionsRef.current.add(key);
-        }).catch((error: unknown) => {
+        void Promise.all(currentQuestionIds.map(async (questionId, index) => {
+          const key = keys[index];
+          if (completedQuestionsRef.current.has(key)) return;
+          await recordQuestionProgress(questionId)?.then(() => completedQuestionsRef.current.add(key));
+        })).catch((error: unknown) => {
           if (active) toast.error("课堂例题记录失败", error instanceof Error ? error.message : undefined);
         });
       }, CLASSROOM_QUESTION_DONE_MS);
@@ -1185,7 +1169,7 @@ export function PresentationMode({
       if (timeout !== undefined) window.clearTimeout(timeout);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [classId, coursewareId, currentSlide?.id, currentSlide?.questionId, currentSlide?.type, recordQuestionProgress]);
+  }, [classId, coursewareId, currentSlide?.id, currentQuestionIdsKey, recordQuestionProgress]);
   const boards = boardsBySlide[currentSlideStateKey] || [];
   const activeBoardId = activeBoardIdsBySlide[currentSlideStateKey] || null;
   const availableStructureBoards = linkedBoards.length ? linkedBoards : [defaultBoard];
@@ -1312,8 +1296,9 @@ export function PresentationMode({
   }, [askableStudents, clearStudentLotteryTimers, currentSlideStateKey, eligibleStudents, followedStudentIds]);
 
   const markStudentMastery = (studentId: string, mastery: StudentMastery) => {
-    if (currentSlide?.type === "question" && currentSlide.questionId) {
-      void recordQuestionProgress(currentSlide.questionId, studentId, mastery)?.catch((error: unknown) => {
+    const questionIds = getLessonSlideQuestionIds(currentSlide);
+    if (questionIds.length > 0) {
+      void Promise.all(questionIds.map((questionId) => recordQuestionProgress(questionId, studentId, mastery)))?.catch((error: unknown) => {
         toast.error("学生掌握情况保存失败", error instanceof Error ? error.message : undefined);
       });
     }
@@ -1356,28 +1341,26 @@ export function PresentationMode({
     ? [{ id: element.id, label: element.title.slice("立体展示区 ".length) }] : []);
   const mathCourseware = (coursewareSubject || "").trim() === "数学";
 
-  const questionContentControls = currentSlide?.questionSnapshot
+  const currentQuestionItems = getLessonSlideQuestions(currentSlide);
+  const questionContentControls = currentQuestionItems.length > 0
     ? [
         {
           key: "answer" as const,
           label: "答案",
-          available: Boolean(currentSlide.questionSnapshot.answer),
+          available: currentQuestionItems.some((item) => Boolean(item.snapshot.answer)),
         },
         {
           key: "analysis" as const,
           label: "解析",
           available: Boolean(
-            currentSlide.questionSnapshot.analysis
-            || currentSlide.questionSnapshot.summary
-            || currentSlide.questionSnapshot.board,
+            currentQuestionItems.some((item) => item.snapshot.analysis || item.snapshot.summary || item.snapshot.board),
           ),
         },
         {
           key: "supplementary" as const,
           label: "补充",
           available: Boolean(
-            currentSlide.questionSnapshot.links?.length
-            || currentSlide.questionSnapshot.explanationVideo,
+            currentQuestionItems.some((item) => item.snapshot.links?.length || item.snapshot.explanationVideo),
           ),
         },
       ].filter((item) => item.available)
@@ -1559,24 +1542,6 @@ export function PresentationMode({
       y: 8 + (Math.floor(experimentCount / 2) % 2) * 46,
       width: 44,
       height: 44,
-    };
-    setElementOverrides((current) => {
-      const source = current[currentSlide.id] ?? currentElements;
-      return { ...current, [currentSlide.id]: [...source, element] };
-    });
-    setMathLabToolsAvailable(true);
-    setSelectedElementId(id);
-  };
-
-  const addSolidDisplay = () => {
-    if (!currentSlide) return;
-    const groupIndex = currentElements.filter((element) => element.kind === "mathLab" && element.title.startsWith("立体展示区 ")).length;
-    const label = mathLabGroupLabel(groupIndex);
-    const id = genId("math-lab-display");
-    const element: LessonSlideElement = {
-      id, kind: "mathLab", title: `立体展示区 ${label}`,
-      content: serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: createMathLabSolidDisplay(groupIndex) })),
-      x: 8 + (groupIndex % 2) * 46, y: 8 + (Math.floor(groupIndex / 2) % 2) * 46, width: 44, height: 44,
     };
     setElementOverrides((current) => {
       const source = current[currentSlide.id] ?? currentElements;
@@ -2893,7 +2858,7 @@ export function PresentationMode({
               </div>
             ) : displayedSlide ? (
               <div data-testid="presentation-slide-page" className="relative flex h-full w-full">
-                <div className="relative min-w-0 flex-1">
+                <div className={cn("relative min-w-0 flex-1", getLessonSlideQuestions(displayedSlide).length > 1 && "flex flex-col")}>
                 <LessonSlideCanvas
                   key={displayedSlide.id}
                   elements={regularVisibleSlideElements}
@@ -2912,19 +2877,22 @@ export function PresentationMode({
                   onSelectElement={setSelectedElementId}
                   onMathLabElementChange={updateMathLabElement}
                   onElementsChange={updateVisibleElements}
-                  className="h-full w-full aspect-auto rounded-none shadow-none"
+                  className={cn("w-full aspect-auto rounded-none shadow-none", getLessonSlideQuestions(displayedSlide).length > 1 ? "h-auto flex-1" : "h-full")}
                   canvasStyle={{ backgroundColor: effectivePageBackgroundColor }}
                   textColor={effectiveTextColor}
                   textBackgroundColor="transparent"
                   textFontSizeScale={presentationFontSize / DEFAULT_PRESENTATION_FONT_SIZE}
                 >
-                  <LessonSlideContent slide={displayedSlide} questionVisibility={questionVisibility} />
+                  {getLessonSlideQuestions(displayedSlide).length > 1
+                    ? <LessonSlideContent slide={{ ...displayedSlide, freeformLayout: false }} questionVisibility={questionVisibility}
+                      questionNumber={1 + presentationSlides.slice(0, currentIndex).reduce((count, slide) => count + getLessonSlideQuestions(slide).length, 0)} />
+                    : <LessonSlideContent slide={displayedSlide} questionVisibility={questionVisibility} />}
                 </LessonSlideCanvas>
                 {questionRevealElements.map(renderQuestionRevealPanel)}
                 </div>
-                {!!displayedSlide.questionSnapshot?.demonstrations?.length && (
+                {!!getLessonSlideQuestions(displayedSlide).flatMap((item) => item.snapshot.demonstrations || []).length && (
                   <div className="relative z-20 h-full w-[45%] shrink-0 bg-paper p-2">
-                    <QuestionDemonstrations key={displayedSlide.id} items={displayedSlide.questionSnapshot.demonstrations} />
+                    <QuestionDemonstrations key={displayedSlide.id} items={getLessonSlideQuestions(displayedSlide).flatMap((item) => item.snapshot.demonstrations || [])} />
                   </div>
                 )}
               </div>
@@ -2964,13 +2932,12 @@ export function PresentationMode({
         {!hasMathLabElement && <div className="pointer-events-auto absolute left-1 top-1/2 z-[95] -translate-y-1/2">
           <MathLabEmbedDock showModels={mathCourseware} solidDisplays={[]} activeDisplayId={null}
             onAddExperiment={addMathLabExperiment}
-            onAddSolidDisplay={addSolidDisplay} onSelectSolidDisplay={() => undefined} />
+            onSelectSolidDisplay={() => undefined} />
         </div>}
         {hasMathLabElement && (
           <MathLabEmbedDock showModels={mathCourseware} solidDisplays={solidDisplays}
             activeDisplayId={solidDisplays.some((item) => item.id === selectedElementId) ? selectedElementId : null}
             onAddExperiment={addMathLabExperiment}
-            onAddSolidDisplay={addSolidDisplay}
             onSelectSolidDisplay={(id) => { setSelectedElementId(id); useMathLabEmbedStore.getState().selectSession(id); }} />
         )}
 

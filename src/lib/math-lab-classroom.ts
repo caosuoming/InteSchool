@@ -177,8 +177,11 @@ export function addCoordinateAxis3D(
   };
 }
 
-/** 屏幕上沿两点方向延长一小段，避免缩放后箭头过长。 */
-export function extendScreenAxis(from: Vec2, to: Vec2, extension = 14): Vec2 {
+/** 空间与平面轴统一适当延长，使方向和字母不再紧贴几何顶点。 */
+export const MATH_LAB_AXIS_EXTENSION = 32;
+
+/** 屏幕上沿两点方向延长箭头，只改变显示长度，不改变几何点坐标。 */
+export function extendScreenAxis(from: Vec2, to: Vec2, extension = MATH_LAB_AXIS_EXTENSION): Vec2 {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);

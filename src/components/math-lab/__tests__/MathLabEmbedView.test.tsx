@@ -127,11 +127,34 @@ describe("MathLabEmbedView", () => {
     fireEvent.click(screen.getByRole("button", { name: "3D" }));
     expect(screen.getByRole("dialog", { name: "3D工具" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "组件" }));
-    expect(screen.getByRole("button", { name: "添加立体几何展示区" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "添加立体几何展示区" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "折叠" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "隐藏坐标系" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "3D" }));
     fireEvent.click(screen.getByRole("button", { name: "2D" }));
     expect(screen.getByRole("dialog", { name: "2D工具" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "添加立体几何展示区" })).not.toBeInTheDocument();
+  });
+
+  it("collapses every region except quick tools and toggles the original 3D coordinate axes", () => {
+    const content = serializeMathLabExperiment(createMathLabSnapshot({ tab: "3d", geometry3d: document3d }));
+    renderWithDock(content);
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    fireEvent.click(screen.getByRole("button", { name: "隐藏坐标系" }));
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-show-axes", "false");
+    expect(useMathLabEmbedStore.getState().session?.showAxes).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "显示坐标系" }));
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-show-axes", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "更多编辑与视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "折叠" }));
+    expect(screen.getByRole("toolbar", { name: "快捷工具" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "工具组" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("math-lab-classroom-advanced")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("math-lab-embed-dock-status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "展开其他工具" }));
+    expect(screen.getByRole("group", { name: "工具组" })).toBeInTheDocument();
+    expect(screen.queryByTestId("math-lab-classroom-advanced")).not.toBeInTheDocument();
   });
 
   it("draws with the 2D tools selected from the dock", () => {

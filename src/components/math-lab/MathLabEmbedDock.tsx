@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight, Blocks, Box, ChevronDown, Cone,
+  ArrowUpRight, Blocks, Box, ChevronDown, ChevronUp, Cone,
   Cuboid, Cylinder, Eye, EyeOff, FlaskConical, Grid2x2,
   Layers, LocateFixed, Minus, Package,
   Plus, Pyramid, Redo2, RotateCcw, Slash,
@@ -120,7 +120,6 @@ export interface MathLabEmbedDockProps {
   className?: string;
   solidDisplays?: { id: string; label: string }[];
   activeDisplayId?: string | null;
-  onAddSolidDisplay?: () => void;
   onSelectSolidDisplay?: (id: string) => void;
   /** 在当前课堂页面添加独立、可编辑的空白数学实验窗口。 */
   onAddExperiment?: (dimension: MathLabDimension) => void;
@@ -132,7 +131,6 @@ export function MathLabEmbedDock({
   className,
   solidDisplays = [],
   activeDisplayId = null,
-  onAddSolidDisplay = () => undefined,
   onSelectSolidDisplay = () => undefined,
   onAddExperiment = () => undefined,
 }: MathLabEmbedDockProps) {
@@ -140,6 +138,7 @@ export function MathLabEmbedDock({
   const [open, setOpen] = useState<MathLabDimension | null>(null);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [toolsCollapsed, setToolsCollapsed] = useState(false);
   const [expression, setExpression] = useState("");
   const [quickActions, setQuickActions] = useState(() => loadMathLabQuickActions(typeof window === "undefined" ? null : window.localStorage));
   const dimension: MathLabDimension = open ?? session?.tab ?? "2d";
@@ -150,6 +149,7 @@ export function MathLabEmbedDock({
   useEffect(() => {
     setActiveGroup(null);
     setAdvancedOpen(false);
+    setToolsCollapsed(false);
   }, [open]);
 
   const saveQuickActions = (next: Record<MathLabDimension, MathLabQuickAction[]>) => {
@@ -214,8 +214,18 @@ export function MathLabEmbedDock({
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <h4 className="text-xs font-semibold text-ink-600">快捷工具</h4>
               <div className="flex items-center gap-1">
-                <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-500 hover:bg-paper" disabled={!actions}
-                  aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)}>更多编辑与视图</button>
+                <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper"
+                  aria-label={toolsCollapsed ? "展开其他工具" : "折叠"} title={toolsCollapsed ? "展开快捷工具以外的内容" : "折叠快捷工具以外的全部内容"}
+                  aria-expanded={!toolsCollapsed}
+                  onClick={() => { setToolsCollapsed((current) => !current); setActiveGroup(null); setAdvancedOpen(false); }}>
+                  {toolsCollapsed ? <ChevronDown className="mr-0.5 inline h-3.5 w-3.5" /> : <ChevronUp className="mr-0.5 inline h-3.5 w-3.5" />}{toolsCollapsed ? "展开" : "折叠"}
+                </button>
+                {dimension === "3d" && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
+                  aria-label={session?.showAxes ? "隐藏坐标系" : "显示坐标系"} aria-pressed={session?.showAxes ?? true}
+                  title="一键隐藏或显示原来的三维坐标系，不影响网格与作图坐标轴"
+                  onClick={() => actions?.toggleAxes()}>{session?.showAxes ? <EyeOff className="mr-0.5 inline h-3.5 w-3.5" /> : <Eye className="mr-0.5 inline h-3.5 w-3.5" />}{session?.showAxes ? "隐藏坐标系" : "显示坐标系"}</button>}
+                {!toolsCollapsed && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-500 hover:bg-paper" disabled={!actions}
+                  aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)}>更多编辑与视图</button>}
                 <button type="button" className="rounded p-1 text-ink-500 hover:bg-paper" aria-label="恢复默认快捷工具" title="恢复默认快捷工具"
                   onClick={() => saveQuickActions({ ...quickActions, [dimension]: [...DEFAULT_MATH_LAB_QUICK_ACTIONS[dimension]] })}>
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -236,7 +246,7 @@ export function MathLabEmbedDock({
             </div>
           </section>
 
-          <section aria-label="工具组区域">
+          {!toolsCollapsed && <section aria-label="工具组区域">
             <h4 className="sr-only">工具组</h4>
             <div role="group" aria-label="工具组" className="flex flex-wrap items-start gap-2">
               {groups.map((group) => {
@@ -262,8 +272,6 @@ export function MathLabEmbedDock({
                       <FlaskConical className="h-4 w-4" />添加新实验
                     </button>}
                     {group.id === "components" && <>
-                      <button type="button" className="mt-1 flex items-center gap-2 rounded border-t border-ink-100 px-2 py-2 text-left text-xs font-semibold text-gold-800 hover:bg-gold-50"
-                        onClick={onAddSolidDisplay}><Plus className="h-4 w-4" />添加立体几何展示区</button>
                       {solidDisplays.map((display) => <button key={display.id} type="button" aria-pressed={activeDisplayId === display.id}
                         className="rounded px-2 py-1 text-left text-xs text-ink-600 hover:bg-mist" onClick={() => { onSelectSolidDisplay(display.id); setOpen(null); }}>
                         立体展示区 {display.label}
@@ -274,9 +282,9 @@ export function MathLabEmbedDock({
                 </div>;
               })}
             </div>
-          </section>
+          </section>}
 
-          {advancedOpen && session && actions && <div className="space-y-3 border-t border-ink-100 pt-3" data-testid="math-lab-classroom-advanced">
+          {!toolsCollapsed && advancedOpen && session && actions && <div className="space-y-3 border-t border-ink-100 pt-3" data-testid="math-lab-classroom-advanced">
             {dimension === "2d" && <section aria-label="函数工具" className="flex flex-wrap items-end gap-2 rounded-lg bg-mist p-3">
               <label className="min-w-52 flex-1 text-xs text-ink-600">函数表达式<input value={expression} onChange={(event) => setExpression(event.target.value)} placeholder="例如 y = x^2" className="input-base mt-1 w-full py-2" /></label>
               <ToolButton label="绘制函数" onClick={() => { if (actions.addExpression(expression)) setExpression(""); }}><Plus className="h-4 w-4" /></ToolButton>
@@ -295,7 +303,7 @@ export function MathLabEmbedDock({
               {session.canFinish && <ToolButton label={session.finishLabel} onClick={actions.finishPending}><Waypoints className="h-4 w-4" /></ToolButton>}
             </section>
           </div>}
-          {session && <p role="status" data-testid="math-lab-embed-dock-status" className="text-xs text-ink-500">{session.hint || "在画布上直接作图、选择和拖动对象；修改仅保留在本次课堂。"}</p>}
+          {!toolsCollapsed && session && <p role="status" data-testid="math-lab-embed-dock-status" className="text-xs text-ink-500">{session.hint || "在画布上直接作图、选择和拖动对象；修改仅保留在本次课堂。"}</p>}
         </div>
       </div>
     </Modal>

@@ -181,6 +181,30 @@ describe("PresentationMode", () => {
     }
   });
 
+  it("marks every question on a multi-question page done and renders each item", async () => {
+    vi.useFakeTimers();
+    try {
+      const multiQuestionSlide: LessonSlide = {
+        ...questionSlide,
+        id: "multi-question-slide",
+        questionItems: [
+          { questionId: "question-1", snapshot: questionSlide.questionSnapshot! },
+          { questionId: "question-2", snapshot: { ...questionSlide.questionSnapshot!, stem: "第二道题干" } },
+        ],
+      };
+      render(<PresentationMode slides={[multiQuestionSlide]} initialIndex={0} students={[]}
+        coursewareId="course-1" classId="class-1" relatedQuestionsById={{}} onExit={vi.fn()} />);
+      expect(screen.getByText("题干内容")).toBeInTheDocument();
+      expect(screen.getByText("第二道题干")).toBeInTheDocument();
+      expect(screen.getAllByTestId("lesson-question-number").map((node) => node.textContent)).toEqual(["1.", "2."]);
+      await act(async () => vi.advanceTimersByTime(120_000));
+      expect(serviceMocks.recordClassroomQuestionProgress).toHaveBeenCalledTimes(2);
+      expect(serviceMocks.recordClassroomQuestionProgress.mock.calls.map(([input]) => input.questionId).sort()).toEqual(["question-1", "question-2"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shares the blank structure board across slides with a coordinate grid and pans it in selection mode", () => {
     render(<PresentationMode slides={slides} initialIndex={0} students={[]}
       relatedQuestionsById={{}} onExit={vi.fn()} />);
@@ -1922,11 +1946,7 @@ describe("PresentationMode", () => {
     expect(screen.queryByRole("checkbox", { name: "正方体" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "3D" }));
     await user.click(screen.getByRole("button", { name: "组件" }));
-    await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
-    expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: "添加立体几何展示区" }));
-    expect(screen.getAllByTestId("math-lab-embed")).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "立体展示区 B" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "添加立体几何展示区" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "圆柱" }));
     await user.click(screen.getByRole("button", { name: "圆柱" }));
     expect(screen.getAllByTestId("math-lab-embed").at(-1)).toHaveAttribute("data-math-lab-tab", "3d");
