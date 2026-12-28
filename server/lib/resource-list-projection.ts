@@ -9,7 +9,8 @@ import type {
 /** 列表只保留卡片需要的短文本；原始正文仍由详情接口返回。 */
 export const RESOURCE_CONTENT_PREVIEW_LENGTH = 240;
 
-function preview(value: string): string {
+function preview(value: string | undefined): string {
+  if (typeof value !== "string") return "";
   return value.length > RESOURCE_CONTENT_PREVIEW_LENGTH
     ? `${value.slice(0, RESOURCE_CONTENT_PREVIEW_LENGTH)}…`
     : value;

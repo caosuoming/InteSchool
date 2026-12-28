@@ -80,6 +80,11 @@ export const questionService = {
     };
   },
 
+  async getQuestionsByIds(ids: string[], options: { signal?: AbortSignal } = {}): Promise<Question[]> {
+    const questions = await rpcCall("question", "getQuestionsByIds", [ids, null], options) as Question[];
+    return questions.map(normalizeLegacyQuestionMeanNotation);
+  },
+
   async getQuestion(id: string): Promise<Question | null> {
     const question = await rpcCall("question", "getQuestion", [id]) as Question | null;
     return question ? normalizeLegacyQuestionMeanNotation(question) : null;

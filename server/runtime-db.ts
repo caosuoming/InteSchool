@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Question, QuestionDirectoryFacet, QuestionFilter, QuestionPageCriteria, ResourceFilter, ResourceSortKey } from "../src/types/index.js";
 import type { ResourceCollection, ResourcePageResult } from "./resource-page.js";
 import type { TeacherRecord } from "./types.js";
-import type { AppState } from "./types.js";
+import type { AppState, StoredFile } from "./types.js";
 
 export type QuestionSortKey = "usage" | "weakness" | "recommendation" | "newest" | "recentUse";
 
@@ -38,6 +38,7 @@ interface DatabaseQueryBackend {
   ): Promise<ResourcePageResult>;
   getDashboardQuestionCounts?(teacher: TeacherRecord, weekStartIso: string): Promise<{ total: number; weekly: number }>;
   getDashboardLectureSummary?(teacher: TeacherRecord, weekStartIso: string): Promise<import("../src/types/index.js").DashboardLectureSummary>;
+  saveGeneratedCover?(file: StoredFile, png: Buffer): Promise<void>;
   getSchoolQuestionStats?(
     schoolId: string,
     questionIds: string[],
@@ -135,6 +136,12 @@ export const db = {
   async getDashboardLectureSummary(teacher: TeacherRecord, weekStartIso: string): Promise<import("../src/types/index.js").DashboardLectureSummary | null> {
     return currentContext().backend?.getDashboardLectureSummary?.(teacher, weekStartIso) || null;
   },
+  async saveGeneratedCover(file: StoredFile, png: Buffer): Promise<void> {
+    const backend = currentContext().backend;
+    if (!backend?.saveGeneratedCover) throw new Error("封面存储未配置");
+    return backend.saveGeneratedCover(file, png);
+  },
+
   async getSchoolQuestionStats(
     schoolId: string,
     questionIds: string[],

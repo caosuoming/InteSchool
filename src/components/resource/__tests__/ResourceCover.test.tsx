@@ -1,9 +1,24 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResourceCover } from "../ResourceCover";
+import { clearAnswerSheetCoverCache } from "@/lib/answer-sheet-cover-cache";
+import { lectureService } from "@/services/lecture";
+
+vi.mock("@/services/lecture", () => ({ lectureService: { getLecture: vi.fn(), getAnswerSheetSnapshot: vi.fn() } }));
+vi.mock("@/services/examPaper", () => ({ examPaperService: { getPaper: vi.fn(), getAnswerSheetSnapshot: vi.fn() } }));
+vi.mock("@/services/question", () => ({ questionService: { getQuestionsByIds: vi.fn(), getQuestion: vi.fn() } }));
 import { buildWebpageCoverDocument, buildDynamicWebpageCoverDocument, readWebpageCoverSnapshot } from "@/lib/webpage-cover";
 
 describe("resource covers", () => {
+  afterEach(() => clearAnswerSheetCoverCache());
+
+  it("never starts answer-sheet rendering when a stored cover URL exists", async () => {
+    render(<ResourceCover title="已发布答题卡" type="answerSheet" coverUrl="/api/files/cover"
+      answerSheet={{ type: "lecture", id: "lecture-1" }} onSave={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "已发布答题卡的封面" })).toHaveAttribute("src", "/api/files/cover");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(lectureService.getLecture).not.toHaveBeenCalled();
+  });
   it("uses a custom cover and allows restoring the default", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(<ResourceCover title="教学图片" type="image" fileUrl="/api/files/original" coverUrl="/api/files/cover" onSave={onSave} />);

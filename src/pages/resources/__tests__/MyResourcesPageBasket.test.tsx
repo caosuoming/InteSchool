@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearResourceCache } from "@/lib/resource-cache";
 import MyResourcesPage from "@/pages/resources/MyResourcesPage";
 import { useAuthStore } from "@/stores/auth";
 import { analyticsService } from "@/services/analytics";
@@ -271,6 +272,7 @@ const answerRecord: AnswerRecord = {
 
 describe("MyResourcesPage resource basket", () => {
   beforeEach(() => {
+    clearResourceCache();
     vi.clearAllMocks();
     vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
     vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
@@ -459,7 +461,7 @@ describe("MyResourcesPage resource basket", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "编辑题目属性" }));
     expect(await screen.findByRole("heading", { name: "编辑资源属性" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "取消勾选原章节" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "取消勾选原章节" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "取消勾选原章节" }));
     fireEvent.click(screen.getByRole("button", { name: "勾选新章节" }));
     fireEvent.click(screen.getByRole("tab", { name: /思想方法/ }));

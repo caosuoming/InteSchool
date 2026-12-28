@@ -21,7 +21,7 @@ import type {
 import type { TeacherRecord } from "../types.js";
 import { db, computeDuplicateHash, type QuestionSortKey } from "../runtime-db.js";
 import { delay, genId, maybeThrowError } from "../domain-shared.js";
-import { resourceSubject, selectedSubject } from "../lib/resource-subject.js";
+import { isSubjectScopedResource, resourceSubject, selectedSubject } from "../lib/resource-subject.js";
 import { knowledgeService, questionDirectoryNames } from "./knowledge.js";
 import { assertResourceCapacity } from "./quota.js";
 import { linkSameQuestions } from "./sameQuestion.js";
@@ -217,9 +217,13 @@ function expandKnowledgePointAliases(
   return Array.from(expanded);
 }
 
-function matchFilter(q: Question, filter: QuestionFilter): boolean {
-  if (filter.subject && resourceSubject({ teachers: db.read("teachers") } as unknown as import("../types.js").AppState,
-    q as unknown as Record<string, unknown>) !== filter.subject
+function matchFilter(q: Question, filter: QuestionFilter, viewerTeacherId?: string): boolean {
+  const state = { teachers: db.read("teachers"), currentTeacherId: viewerTeacherId || filter.teacherId || null } as import("../types.js").AppState;
+  const viewerId = viewerTeacherId || filter.teacherId;
+  const viewer = viewerId ? state.teachers.find((teacher) => teacher.id === viewerId) : undefined;
+  if (filter.subject && !(viewer
+    ? isSubjectScopedResource(state, viewer, q as unknown as Record<string, unknown>)
+    : resourceSubject(state, q as unknown as Record<string, unknown>) === filter.subject)
     && !(filter.ownerSubjectSchoolId !== undefined && q.teacherId === filter.teacherId
       && q.schoolId !== filter.ownerSubjectSchoolId)) return false;
   if (filter.keyword) {
@@ -443,7 +447,9 @@ export const questionService = {
       }
     }
 
-    const data = await this.listQuestions(filter);
+    const data = filter.subject && !filter.ids?.length
+      ? (db.read("questions") as Question[]).filter((question) => matchFilter(question, filter, teacher.id))
+      : await this.listQuestions(filter);
     const answered = Array.isArray(criteria?.answeredOnlyIds) ? new Set(criteria.answeredOnlyIds) : null;
     const only = Array.isArray(criteria?.onlyQuestionIds) ? new Set(criteria.onlyQuestionIds) : null;
     let visible = data.filter((question) => (question.teacherId === teacher.id || question.isShared)
@@ -509,6 +515,22 @@ export const questionService = {
       directoryNames: questionDirectoryNames(teacher.id, directoryFacets ? sorted : items),
       ...(directoryFacets ? { directoryFacets } : {}),
     };
+  },
+
+  async getQuestionsByIds(ids: string[], teacher: TeacherRecord): Promise<Question[]> {
+    if (!Array.isArray(ids) || ids.length > 200 || ids.some((id) => typeof id !== "string" || !id)) throw new Error("批量题目 ID 无效");
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length) return [];
+    const indexed = await db.searchQuestions({ ids: uniqueIds });
+    const questions = (indexed || db.read("questions").filter((question: Question) => uniqueIds.includes(question.id))) as Question[];
+    const state = { teachers: db.read("teachers"), currentTeacherId: teacher.id } as import("../types.js").AppState;
+    const byId = new Map(questions.filter((question) => (question.teacherId === teacher.id
+      ? isSubjectScopedResource(state, teacher, question as unknown as Record<string, unknown>)
+      : question.isShared === true)).map((question) => [question.id, question]));
+    return withCurrentUsageCounts(uniqueIds.flatMap((id) => {
+      const question = byId.get(id);
+      return question ? [question] : [];
+    }));
   },
 
   async getQuestion(id: string): Promise<Question | null> {

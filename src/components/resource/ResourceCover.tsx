@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { FileImage, ImagePlus, RotateCcw } from "lucide-react";
 import { toast } from "@/stores/ui";
 import { MathHtml } from "@/components/ui/MathHtml";
-import type { AnswerSheetCoverSource } from "./AnswerSheetCover";
+import type { AnswerSheetCoverSource } from "@/lib/answer-sheet-cover-cache";
 
 const AnswerSheetCover = lazy(() => import("./AnswerSheetCover"));
 const WebpageCover = lazy(() => import("./WebpageCover"));

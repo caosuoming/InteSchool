@@ -23,6 +23,7 @@ import { schoolBackupService } from "./schoolBackup.js";
 import { classService } from "./class.js";
 import { answerSheetInvalidationPatch, hasDocumentAnswerRecords, withUsagePublishedAnswerSheet, sanitizeLecturePatch } from "./document-resource-lock.js";
 import { assertResourceCapacity } from "./quota.js";
+import { generateAnswerSheetCover } from "./answer-sheet-cover.js";
 import {
   assertAnswerSheetEditable,
   captureAnswerSheetSnapshot,
@@ -260,6 +261,13 @@ export const lectureService = {
       return updated;
     }));
     if (!updated) throw new Error("讲义不存在");
+    if (updated.answerSheetPublishedAt && !updated.answerSheetCoverUrl) {
+      const answerSheetCoverUrl = await generateAnswerSheetCover(updated, "lecture");
+      if (answerSheetCoverUrl) {
+        db.update("lectures", (list) => list.map((item) => item.id === id ? { ...item, answerSheetCoverUrl } : item));
+        updated = { ...updated, answerSheetCoverUrl };
+      }
+    }
     return withDerivedKnowledgePoints(updated);
   },
 

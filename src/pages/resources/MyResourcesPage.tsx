@@ -20,12 +20,14 @@ import { toast } from "@/stores/ui";
 import { lessonCoursewareService, loadEditableCoursewarePptSlides } from "@/services/lessonCourseware";
 import { questionService } from "@/services/question";
 import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
+import { loadQuestionDirectory, useQuestionDirectory, writeQuestionDirectory } from "@/lib/question-directory";
 import { prepService } from "@/services/prep";
 import { examPaperService } from "@/services/examPaper";
 import { scannerService, type ScannerPageRecord } from "@/services/scanner";
 import { scannerSheetStatistics } from "@/lib/scanner-statistics";
 import { coursewareService } from "@/services/courseware";
 import { ResourceCover } from "@/components/resource/ResourceCover";
+import { clearAnswerSheetCoverCache } from "@/lib/answer-sheet-cover-cache";
 import {
   MATH_LAB_MATERIAL_TYPE,
   mathLabExperimentSummary,
@@ -552,10 +554,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
 
   const [leftTab, setLeftTab] = useState<LeftTab>("chapter");
-  const [chapterTree, setChapterTree] = useState<TreeNode | null>(null);
-  const [knowledgeTree, setKnowledgeTree] = useState<TreeNode | null>(null);
-  const [methodTree, setMethodTree] = useState<TreeNode | null>(null);
-  const [errorTree, setErrorTree] = useState<TreeNode | null>(null);
+
   const [checkedChapters, setCheckedChapters] = useState<string[]>([]);
   const [checkedKnowledge, setCheckedKnowledge] = useState<string[]>([]);
   const [checkedMethods, setCheckedMethods] = useState<string[]>([]);
@@ -914,6 +913,34 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   } = useDocumentTypeOptions(resourceOptionsSchoolId);
   const questionTypeConfig = useQuestionTypeOptions(resourceOptionsSchoolId, teacher?.subject);
   const getQuestionTypeLabel = questionTypeConfig.getLabel;
+  const [directoryRetry, setDirectoryRetry] = useState(0);
+  const directoryTeacherId = teacher?.id || schoolId;
+  const directorySubject = activeSubject;
+  const directoryScope = useMemo(() => directoryTeacherId ? {
+    teacherId: directoryTeacherId, schoolId: schoolId || undefined, subject: directorySubject || undefined,
+  } : null, [directoryTeacherId, schoolId, directorySubject]);
+  const directoryKind = activeTab === "question" || activeTab === "basket"
+    ? (isTreeEnabled(leftTab) ? leftTab : enabledTreeKinds[0] || null)
+    : activeTab === "answerSheet" ? (isTreeEnabled("chapter") ? "chapter" : null)
+    : isTreeEnabled(leftTab) ? leftTab : enabledTreeKinds[0] || null;
+  const needsChapterTree = isTreeEnabled("chapter") && activeTab !== "board";
+  const { tree: chapterTree } = useQuestionDirectory(directoryScope, needsChapterTree ? "chapter" : null, directoryRetry, directoryKind !== "chapter");
+  const { error: directoryError } = useQuestionDirectory(directoryScope, directoryKind === "chapter" ? null : directoryKind, directoryRetry);
+  const setChapterTree = useCallback((tree: TreeNode) => {
+    if (directoryScope) writeQuestionDirectory(directoryScope, "chapter", tree);
+  }, [directoryScope]);
+  const setKnowledgeTree = useCallback((tree: TreeNode) => {
+    if (directoryScope) writeQuestionDirectory(directoryScope, "knowledge", tree);
+  }, [directoryScope]);
+  const setMethodTree = useCallback((tree: TreeNode) => {
+    if (directoryScope) writeQuestionDirectory(directoryScope, "method", tree);
+  }, [directoryScope]);
+  const setErrorTree = useCallback((tree: TreeNode) => {
+    if (directoryScope) writeQuestionDirectory(directoryScope, "error", tree);
+  }, [directoryScope]);
+  const { tree: knowledgeTree } = useQuestionDirectory(directoryScope, (isTreeEnabled("knowledge") || activeTab === "basket") ? "knowledge" : null, directoryRetry, directoryKind !== "knowledge");
+  const { tree: methodTree } = useQuestionDirectory(directoryScope, (isTreeEnabled("method") || activeTab === "basket") ? "method" : null, directoryRetry, directoryKind !== "method");
+  const { tree: errorTree } = useQuestionDirectory(directoryScope, isTreeEnabled("error") ? "error" : null, directoryRetry, directoryKind !== "error");
   const questionTypeOptions = questionTypeConfig.options ?? [];
   const selectedBasket = useMemo(
     () => baskets.find((basket) => basket.id === selectedBasketId) || null,
@@ -1220,49 +1247,6 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     selectedDocumentCategory, onlyPendingDocuments, onlyUncategorized, schoolId,
   ]);
 
-  const directoryKind = activeTab === "question" || activeTab === "basket" ? null
-    : activeTab === "answerSheet" ? (isTreeEnabled("chapter") ? "chapter" : null)
-    : isTreeEnabled(leftTab) ? leftTab : enabledTreeKinds[0] || null;
-  const [directoryError, setDirectoryError] = useState<string | null>(null);
-  const [directoryRetry, setDirectoryRetry] = useState(0);
-  const directoryTeacherId = teacher?.id || schoolId;
-  const directorySubject = activeSubject;
-  useEffect(() => {
-    setChapterTree(null);
-    setKnowledgeTree(null);
-    setMethodTree(null);
-    setErrorTree(null);
-  }, [directoryTeacherId, schoolId, directorySubject]);
-
-  useEffect(() => {
-    if (!directoryKind || !directoryTeacherId) return;
-    setDirectoryError(null);
-    let cancelled = false;
-    const requests = {
-      chapter: [knowledgeService.getChapterTree, setChapterTree],
-      knowledge: [knowledgeService.getKnowledgeTree, setKnowledgeTree],
-      method: [knowledgeService.getMethodTree, setMethodTree],
-      error: [knowledgeService.getErrorReasonTree, setErrorTree],
-    } as const;
-    const [request, update] = requests[directoryKind];
-    const key = resourceCacheKey("question-directory", {
-      teacherId: directoryTeacherId, schoolId: schoolId || undefined, subject: directorySubject || undefined,
-    }, directoryKind);
-    const cached = readResourceCache<TreeNode>(key, 5 * 60 * 1000);
-    if (cached) {
-      update(cached);
-      return;
-    }
-    void request(directoryTeacherId, false).then((tree) => {
-      if (cancelled) return;
-      writeResourceCache(key, tree);
-      update(tree);
-    }).catch(() => {
-      if (!cancelled) setDirectoryError("目录加载失败");
-    });
-    return () => { cancelled = true; };
-  }, [directoryKind, directoryTeacherId, schoolId, directorySubject, directoryRetry]);
-
   useEffect(() => {
     if (!isTreeEnabled(leftTab)) setLeftTab(enabledTreeKinds[0] || "chapter");
     if (!isTreeEnabled("chapter")) setCheckedChapters((current) => current.length ? [] : current);
@@ -1300,7 +1284,11 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       void loadAll();
     };
     window.addEventListener("extract-task-confirmed", handleExtractConfirmed);
-    return () => window.removeEventListener("extract-task-confirmed", handleExtractConfirmed);
+    window.addEventListener("inteschool:resources-reclassified", handleExtractConfirmed);
+    return () => {
+      window.removeEventListener("extract-task-confirmed", handleExtractConfirmed);
+      window.removeEventListener("inteschool:resources-reclassified", handleExtractConfirmed);
+    };
   }, [loadAll]);
 
   const handleResourceStudentsLoaded = useCallback((incoming: ResourceStudentChoice[]) => {
@@ -1472,11 +1460,12 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     setBasketEditMethodIds([...(resource.thoughtMethodIds || [])]);
     setBasketEditLoading(true);
     const scope = teacher?.id || schoolId;
+    const sharedScope = { teacherId: scope, schoolId: schoolId || undefined, subject: activeSubject || undefined };
     try {
       const [chapters, knowledge, methods] = await Promise.all([
-        chapterTree ? Promise.resolve(chapterTree) : knowledgeService.getChapterTree(scope, false),
-        knowledgeTree ? Promise.resolve(knowledgeTree) : knowledgeService.getKnowledgeTree(scope, false),
-        methodTree ? Promise.resolve(methodTree) : knowledgeService.getMethodTree(scope, false),
+        chapterTree ? Promise.resolve(chapterTree) : loadQuestionDirectory(sharedScope, "chapter"),
+        knowledgeTree ? Promise.resolve(knowledgeTree) : loadQuestionDirectory(sharedScope, "knowledge"),
+        methodTree ? Promise.resolve(methodTree) : loadQuestionDirectory(sharedScope, "method"),
       ]);
       setChapterTree(chapters);
       setKnowledgeTree(knowledge);
@@ -2104,6 +2093,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const activeResourceQuota = activeTab === "basket" || activeTab === "answerSheet"
     ? null
     : quota?.resources[activeTab] || null;
+  const hiddenResourceCount = activeResourceQuota && !loading
+    ? Math.max(0, activeResourceQuota.used - resourceTotal) : 0;
   const hasCompletedLesson = (resourceType: "examPaper" | "lecture", resourceId: string) => (
     completedLessonSourceKeys.has(`${resourceType}:${resourceId}`)
   );
@@ -2217,6 +2208,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const totalResourcePages = Math.max(1, Math.ceil(resourceTotal / resourcePageSize));
   const safeResourcePage = Math.min(resourcePage, totalResourcePages);
   const paginatedResourceData = useMemo(() => resourceListData, [resourceListData]);
+  const firstDynamicAnswerSheetIndex = cardMode && activeTab === "answerSheet"
+    ? (paginatedResourceData as AnswerSheetLibraryItem[]).findIndex((item) => !item.coverUrl) : -1;
 
   useEffect(() => {
     setResourcePage(1);
@@ -2862,33 +2855,14 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   };
 
   const openBatchDirectoryPicker = (mode: LeftTab) => {
-    if (!isTreeEnabled(mode)) return;
+    if (!isTreeEnabled(mode) || !directoryScope) return;
     setBatchDirectoryIds([]);
     setBatchDirectoryMode(mode);
-
-    if (mode === "chapter") {
-      if (chapterTree) return;
-      void knowledgeService.getChapterTree(teacher?.id || schoolId, false)
-        .then(setChapterTree)
-        .catch((error) => {
-          toast.error("加载章节课目录失败", error instanceof Error ? error.message : undefined);
-        });
-      return;
-    }
-
-    if (mode === "method") {
-      if (methodTree) return;
-      void knowledgeService.getMethodTree(teacher?.id || schoolId, false)
-        .then(setMethodTree)
-        .catch((error) => toast.error("加载思想方法目录失败", error instanceof Error ? error.message : undefined));
-      return;
-    }
-    if (knowledgeTree) return;
-    void knowledgeService.getKnowledgeTree(teacher?.id || schoolId, false)
-      .then(setKnowledgeTree)
-      .catch((error) => {
-        toast.error("加载知识点目录失败", error instanceof Error ? error.message : undefined);
-      });
+    const current = mode === "chapter" ? chapterTree : mode === "knowledge" ? knowledgeTree : methodTree;
+    if (current) return;
+    void loadQuestionDirectory(directoryScope, mode)
+      .then((tree) => writeQuestionDirectory(directoryScope, mode, tree))
+      .catch((error) => toast.error("目录加载失败", error instanceof Error ? error.message : undefined));
   };
 
   const handleApplyBatchDirectory = async () => {
@@ -3222,6 +3196,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const saveCover = async (item: Material | Courseware | AnswerSheetLibraryItem, file?: File) => {
     const coverUrl = file ? (await uploadFile(file)).url : "";
     if ("sourceType" in item) {
+      clearAnswerSheetCoverCache({ type: item.sourceType, id: item.sourceId, revisionId: item.answerSheetRevisionId });
       if (item.sourceType === "examPaper") {
         const updated = await examPaperService.updatePaper(item.sourceId, { answerSheetCoverUrl: coverUrl });
         setExamPapers((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
@@ -4235,6 +4210,20 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             </div>
           )}
 
+          {(
+            <div className="mb-3 rounded-md border border-ink-100 bg-mist/40 px-3 py-2 text-xs text-ink-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{hiddenResourceCount > 0
+                  ? `当前筛选显示 ${resourceTotal} 项，教师资源总量 ${activeResourceQuota?.used || 0} 项；${hiddenResourceCount} 项可能因学科归属或其他筛选条件未显示。`
+                  : "若历史资源未显示，可切换顶栏学科或按教师任教关系检查资源归属。"}</span>
+                <div className="flex gap-2">
+                  <button type="button" className="text-gold-700 hover:underline" onClick={() => window.dispatchEvent(new Event("inteschool:open-subject-picker"))}>切换学科</button>
+                  <button type="button" className="text-gold-700 hover:underline" onClick={() => navigate("/profile?reclassify=1")}>重新归类历史资源</button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* 资源列表内容 */}
           {loading ? (
             <div className="flex items-center justify-center py-20">
@@ -4259,12 +4248,13 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
           ) : (
             <div className={cardMode ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3 items-start" : "space-y-3"}>
               {/* 题卡库 */}
-              {activeTab === "answerSheet" && (paginatedResourceData as AnswerSheetLibraryItem[]).map((item) => (
+              {activeTab === "answerSheet" && (paginatedResourceData as AnswerSheetLibraryItem[]).map((item, index) => (
                 <ResourceCard
                   key={item.id}
                   title={item.title}
                   cover={cardMode ? <ResourceCover title={item.title} coverUrl={item.coverUrl} type="answerSheet"
-                    answerSheet={{ type: item.sourceType, id: item.sourceId, revisionId: item.answerSheetRevisionId }}
+                    answerSheet={index === firstDynamicAnswerSheetIndex
+                      ? { type: item.sourceType, id: item.sourceId, revisionId: item.answerSheetRevisionId } : undefined}
                     onSave={(file) => saveCover(item, file)} /> : undefined}
                   description={`${item.sourceType === "examPaper" ? "试卷" : "讲义"}：${item.sourceTitle}`}
                   alwaysShowActions={cardMode}

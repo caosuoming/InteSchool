@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearResourceCache } from "@/lib/resource-cache";
 import MyResourcesPage from "@/pages/resources/MyResourcesPage";
 import MathLabPage from "@/pages/math-lab/MathLabPage";
 import { useAuthStore } from "@/stores/auth";
@@ -156,6 +157,7 @@ function renderMaterialLibrary() {
 
 describe("MyResourcesPage material toolbar", () => {
   beforeEach(() => {
+    clearResourceCache();
     vi.clearAllMocks();
     vi.mocked(examPaperService.listPaperPage).mockImplementation(async (filter, page, size, sort) => mockResourcePage(await examPaperService.listPapers(filter), filter, page, size, sort, new Set(await analyticsService.listUsedDocumentIds([]))));
     vi.mocked(examPaperService.listAnswerSheetPapers).mockImplementation(async (filter, page, size, sort) => mockResourcePage((await examPaperService.listPapers(filter)).filter((item) => item.hasAnswerSheet), filter, page, size, sort));
