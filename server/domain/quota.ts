@@ -13,6 +13,14 @@ import { db } from "../runtime-db.js";
 import { genId } from "../domain-shared.js";
 import { isPlatformAdminAccount } from "../../src/lib/platform-admin.js";
 import { activeRecords } from "./resource-recycle-bin.js";
+import { applyHistoricalResourceReclassification, historicalResourceReclassification, resourceReclassificationToken, type ResourceReclassificationChange } from "../lib/resource-subject.js";
+import type { AppState } from "../types.js";
+
+const RESOURCE_CLASSIFICATION_COLLECTIONS = ["questions", "examPapers", "lectures", "coursewares", "materials", "resourceFolders", "baskets", "chapters", "knowledgePoints", "thoughtMethods", "errorReasons", "schoolChapters", "schoolKnowledgePoints", "documents", "schoolBackups"] as const;
+function resourceClassificationState(teacher: Teacher): AppState {
+  return { teachers: db.read("teachers"), currentTeacherId: teacher.id,
+    ...Object.fromEntries(RESOURCE_CLASSIFICATION_COLLECTIONS.map((key) => [key, db.read(key)])) } as AppState;
+}
 
 export const DEFAULT_RESOURCE_CAPACITIES: Record<ResourceQuotaKey, number> = {
   question: 10_000,
@@ -343,6 +351,22 @@ function validateCreditSettings(settings: PlatformCreditSettings): PlatformCredi
 }
 
 export const quotaService = {
+  async previewHistoricalResourceReclassification(teacher: Teacher): Promise<{ changes: ResourceReclassificationChange[]; total: number; inferred: number; reviewRequired: number; token: string }> {
+    const changes = historicalResourceReclassification(resourceClassificationState(teacher), teacher.id);
+    return { changes, total: changes.length, inferred: changes.filter((item) => item.to).length,
+      reviewRequired: changes.filter((item) => item.reviewRequired).length,
+      token: resourceReclassificationToken(teacher.id, changes) };
+  },
+
+  async reclassifyHistoricalResources(token: string, teacher: Teacher): Promise<{ updated: number; reviewRequired: number }> {
+    if (typeof token !== "string" || !token) throw new Error("请先预览资源归属变化");
+    const state = resourceClassificationState(teacher);
+    const before = historicalResourceReclassification(state, teacher.id);
+    const updated = applyHistoricalResourceReclassification(state, teacher.id, token);
+    for (const change of before) db.write(change.collection, state[change.collection]);
+    return { updated, reviewRequired: before.filter((item) => item.reviewRequired).length };
+  },
+
   async getQuota(targetTeacherId: string, teacher: Teacher): Promise<UserQuotaSnapshot> {
     if (targetTeacherId !== teacher.id && !isPlatformAdmin(teacher)) {
       throw new Error("只能查看自己的使用量");

@@ -2,7 +2,7 @@ import type { Courseware, DocumentRecord, ExamPaper, Lecture, Material, Resource
 import type { SqlClient } from "./sql-client.js";
 import type { AppState, TeacherRecord } from "./types.js";
 import { projectResourceListItem } from "./lib/resource-list-projection.js";
-import { resourceSubject, selectedSubject, teacherResourceScope } from "./lib/resource-subject.js";
+import { isSubjectScopedResource, resourceSubject, selectedSubject, teacherResourceScope } from "./lib/resource-subject.js";
 
 export type ResourceCollection = "questions" | "examPapers" | "lectures" | "coursewares" | "materials" | "documents" | "answerSheets";
 export type ResourceRecord = ExamPaper | Lecture | Courseware | Material | DocumentRecord;
@@ -28,14 +28,18 @@ function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): v
   if (!subject) return;
   const scope = where.param(teacherResourceScope(teacher));
   const selected = where.param(subject);
-  const schoolIds = [...new Set((teacher.affiliations || []).map((item) => item.schoolId))];
+  const schoolIds = [...new Set((teacher.affiliations || []).map((item) => item.schoolId).filter((id): id is string => typeof id === "string"))];
   const inherited = where.param(schoolIds.filter((id) => resourceSubject(state, { teacherId: teacher.id, schoolId: id }) === subject));
   const inheritedElsewhere = resourceSubject(state, { teacherId: teacher.id }) === subject
     ? ` OR NOT coalesce(school_id = ANY(${where.param(schoolIds)}::text[]), false)` : "";
+  const affiliation = teacher.affiliations.find((item) => item.id === teacher.currentAffiliationId) || teacher.affiliations.find((item) => item.isCurrent);
+  const approvedSubjects = Array.isArray(affiliation?.subjects) ? affiliation.subjects.filter((item): item is string => typeof item === "string") : [];
+  const approved = where.param(JSON.stringify(approvedSubjects));
   where.clauses.push(`(
     school_id IS DISTINCT FROM ${scope}
     OR btrim(coalesce(data_json->>'subject', '')) = ${selected}
-    OR (nullif(btrim(data_json->>'subject'), '') IS NULL
+    OR (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+      AND ${selected} IN (SELECT value FROM jsonb_array_elements_text(${approved}::jsonb))
       AND (school_id = ANY(${inherited}::text[])${inheritedElsewhere}))
   )`);
 }
@@ -231,8 +235,7 @@ export function searchResourcePageInMemory(
   const visible = (record: ResourceRecord) => {
     const item = record as ResourceRecord & Record<string, unknown>;
     if (record.teacherId !== teacher.id || item.deletedAt || (collection !== "documents" && item.isExtractCopy) || item.migratedToMaterial) return false;
-    if (!selectedSubject(teacher) || record.schoolId !== teacherResourceScope(teacher) || resourceSubject(state, item) === selectedSubject(teacher)) return true;
-    return false;
+    return isSubjectScopedResource(state, teacher, item);
   };
   const knowledgeOf = (record: ResourceRecord) => {
     const copies = records.filter((entry) => (entry as ResourceRecord & Record<string, unknown>).sourceResourceId === record.id
@@ -296,7 +299,7 @@ export function searchResourcePageInMemory(
   const relatedItems = (collection === "examPapers" || collection === "lectures")
     ? records.filter((entry) => (entry as ResourceRecord & Record<string, unknown>).isExtractCopy && !(entry as ResourceRecord & Record<string, unknown>).deletedAt && entry.teacherId === teacher.id
       && ids.has(((entry as ResourceRecord & Record<string, unknown>).sourceResourceId as string | undefined) || "")
-      && (!selectedSubject(teacher) || entry.schoolId !== teacherResourceScope(teacher) || resourceSubject(state, entry as unknown as Record<string, unknown>) === selectedSubject(teacher)))
+      && isSubjectScopedResource(state, teacher, entry as unknown as Record<string, unknown>))
       .sort((a, b) => String((b as ResourceRecord & Record<string, unknown>).updatedAt || "").localeCompare(String((a as ResourceRecord & Record<string, unknown>).updatedAt || ""))) : [];
   const project = (item: ResourceRecord) => {
     const kind = "questions" in item ? "examPapers" : "sections" in item && collection !== "documents" ? "lectures" : collection;

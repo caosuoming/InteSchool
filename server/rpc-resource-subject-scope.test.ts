@@ -341,7 +341,7 @@ describe("资源展示按当前学科隔离", () => {
 });
 
 describe("历史数据兼容", () => {
-  it("未记录学科的历史资源归入原任教学科，切换学科后仍留在原学科", async () => {
+  it("未记录学科的历史资源统一按当前选中学科继承，不取第一任教学科", async () => {
     const { state, store } = fixture({ subjects: ["语文", "数学"] });
     (state.materials as Array<Record<string, unknown>>).push(material("legacy"));
 
@@ -352,7 +352,7 @@ describe("历史数据兼容", () => {
     switchSubject(state, "数学");
     const math = await invokeRpc(store, session, "material", "listMaterials",
       [{ teacherId: "teacher-1" }]) as Array<{ id: string }>;
-    expect(math).toEqual([]);
+    expect(math.map((item) => item.id)).toEqual(["legacy"]);
   });
 
   it("未设置学科或缺少所属单位时不做过滤，避免历史账号整库不可见", async () => {

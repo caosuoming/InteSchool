@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DatabaseStore } from "./database.js";
 import type { AppState, SessionUser, TeacherRecord } from "./types.js";
 import { invokeRpc } from "./rpc.js";
+import { backfillResourceSubjects } from "./lib/resource-subject.js";
 
 const teacher: TeacherRecord = {
   id: "teacher-1", email: "teacher@example.com", name: "Teacher", avatar: "",
@@ -84,13 +85,15 @@ describe("subject scoped RPC", () => {
   });
   it("scopes personal question lists and pagination on the server", async () => {
     const { state, store } = fixture();
+    // #1772 前无学科标记的记录先按切换前学科回填；无法确定的历史记录不再整批消失。
+    backfillResourceSubjects(state, teacher.id, "英语");
     expect((await invokeRpc(store, session, "question", "listQuestions", [{}]) as Array<{ id: string }>).map((q) => q.id))
-      .toEqual(["english"]);
+      .toEqual(["legacy", "english"]);
     const page = await invokeRpc(store, session, "question", "listQuestionPage", [{}, 1, 20, "newest", null]) as {
       items: Array<{ id: string }>; total: number;
     };
-    expect(page.total).toBe(1);
-    expect(page.items.map((q) => q.id)).toEqual(["english"]);
+    expect(page.total).toBe(2);
+    expect(page.items.map((q) => q.id)).toEqual(["english", "legacy"]);
     state.teachers[0].affiliations[0].subject = "数学";
     state.teachers[0].subject = "数学";
     const other = await invokeRpc(store, session, "question", "listQuestionPage", [{}, 1, 20, "newest", null]) as {
@@ -113,10 +116,10 @@ describe("subject scoped RPC", () => {
     const filter = { teacherId: teacher.id };
     const page = await invokeRpc(store, session, "question", "listQuestionPage",
       [filter, 1, 20, "newest", null]) as { items: Array<{ id: string }>; total: number };
-    expect(page.total).toBe(2);
-    expect(page.items.map((item) => item.id)).toEqual(["other-school", "english"]);
+    expect(page.total).toBe(3);
+    expect(page.items.map((item) => item.id)).toEqual(["other-school", "english", "legacy"]);
     const listed = await invokeRpc(store, session, "question", "listQuestions", [filter]) as Array<{ id: string }>;
-    expect(listed.map((item) => item.id)).toEqual(["english", "other-school"]);
+    expect(listed.map((item) => item.id)).toEqual(["legacy", "english", "other-school"]);
     const referenced = await invokeRpc(store, session, "question", "listQuestions", [{
       ids: ["other-school", "foreign"],
     }]) as Array<{ id: string }>;
@@ -138,8 +141,9 @@ describe("subject scoped RPC", () => {
 
   it("scopes baskets and persists the active subject on newly created records", async () => {
     const { state, store } = fixture();
+    backfillResourceSubjects(state, teacher.id, "英语");
     expect((await invokeRpc(store, session, "basket", "listBaskets", [teacher.id]) as Array<{ id: string }>).map((item) => item.id))
-      .toEqual(["english-basket"]);
+      .toEqual(["english-basket", "math-basket"]);
     const created = (await invokeRpc(store, session, "basket", "createBasket", [teacher.id, "New English"])) as { id: string; subject: string };
     expect(created.subject).toBe("英语");
     expect((state.baskets as Array<{ id: string; subject: string }>).find((item) => item.id === created.id)?.subject).toBe("英语");

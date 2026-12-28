@@ -18,6 +18,8 @@ vi.mock("@/services/quota", () => ({
   quotaService: {
     getQuota: vi.fn(),
     redeemCredits: vi.fn(),
+    previewHistoricalResourceReclassification: vi.fn(),
+    reclassifyHistoricalResources: vi.fn(),
   },
 }));
 
@@ -127,6 +129,20 @@ describe("ProfilePage", () => {
       },
     }));
     useSettingsStore.setState({ uiScale: "middle", appearanceMode: "light" });
+  });
+
+  it("previews historical resource differences before applying them", async () => {
+    vi.mocked(quotaService.previewHistoricalResourceReclassification).mockResolvedValue({
+      changes: [{ collection: "materials", id: "math", title: "数学素材", from: "英语", to: "数学", reviewRequired: false }],
+      total: 1, inferred: 1, reviewRequired: 0, token: "preview-token",
+    });
+    vi.mocked(quotaService.reclassifyHistoricalResources).mockResolvedValue({ updated: 1, reviewRequired: 0 });
+    render(<MemoryRouter><ProfilePage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "按我的任教关系重新归类历史资源" }));
+    expect(await screen.findByText("数学素材：英语 → 数学")).toBeInTheDocument();
+    expect(quotaService.reclassifyHistoricalResources).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "确认应用 1 项变化" }));
+    await waitFor(() => expect(quotaService.reclassifyHistoricalResources).toHaveBeenCalledWith("preview-token"));
   });
 
   it("moves display preferences into the personal center", async () => {

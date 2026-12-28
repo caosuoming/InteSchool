@@ -157,6 +157,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
     if (preloadTimerRef.current !== null) window.clearTimeout(preloadTimerRef.current);
   }, []);
 
+  useEffect(() => {
+    const openSubjectPicker = () => { if (sidebarCollapsed) toggleSidebar(); setAffiliationDropdownOpen(true); };
+    window.addEventListener("inteschool:open-subject-picker", openSubjectPicker);
+    return () => window.removeEventListener("inteschool:open-subject-picker", openSubjectPicker);
+  }, [sidebarCollapsed, toggleSidebar]);
+
   // 点击外部关闭下拉菜单
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
