@@ -248,6 +248,28 @@ describe("QuestionBankPage personal resource scope", () => {
     });
   });
 
+  it("只在语文和英语显示参考译文搜索，切换数学时清除该条件", async () => {
+    const teacher = (subject: string): Teacher => ({
+      id: "teacher-1", schoolId: "school-2", subject,
+      currentAffiliationId: "aff-1",
+      affiliations: [{ id: "aff-1", schoolId: "school-2", subject, subjects: ["语文", "英语", "数学"], isCurrent: true }],
+    } as Teacher);
+    useAuthStore.setState({ teacher: teacher("语文") });
+    render(<MemoryRouter><QuestionBankPage /></MemoryRouter>);
+    const translation = await screen.findByRole("checkbox", { name: "参考译文" });
+    fireEvent.click(translation);
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ searchFields: ["referenceTranslation"] }), 1, 20, "newest",
+    ));
+    act(() => useAuthStore.setState({ teacher: teacher("数学") }));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "参考译文" })).not.toBeInTheDocument());
+    await waitFor(() => expect(questionService.listQuestionPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ searchFields: [] }), 1, 20, "newest",
+    ));
+    act(() => useAuthStore.setState({ teacher: teacher("英语") }));
+    expect(await screen.findByRole("checkbox", { name: "参考译文" })).not.toBeChecked();
+  });
+
   it("limits status chips to five, prioritizing completed same questions and followed students, and groups the full editor by class", async () => {
     const studentIds = Array.from({ length: 8 }, (_, i) => "student-" + (i + 1));
     const students: Student[] = studentIds.map((id, index) => ({

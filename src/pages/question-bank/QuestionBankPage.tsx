@@ -190,6 +190,8 @@ export default function QuestionBankPage({
   const { teacher } = useAuthStore();
   const [firstPageScope, setFirstPageScope] = useState("");
   const activeSubject = activeTeacherSubject(teacher);
+  const visibleSearchFieldOptions = searchFieldOptions.filter((option) =>
+    option.value !== "referenceTranslation" || activeSubject === "语文" || activeSubject === "英语");
   const resourceScope = useMemo(() => teacher ? { teacherId: teacher.id, schoolId: teacher.schoolId || undefined, subject: activeSubject || undefined } : null, [teacher, activeSubject]);
   const scopeKey = resourceScope ? resourceCacheKey("scope", resourceScope, null) : "";
   const firstPageReady = !!scopeKey && firstPageScope === scopeKey;
@@ -530,6 +532,12 @@ export default function QuestionBankPage({
     selectedSources, expandedCategoryKey, mode, selectedStudentIds, excludeDone, showDoneOnly, siblingStudentIds, siblingDoneFilterActive, siblingRosterReady, sortKey, trainingStatus, dateRange,
     currentPage, pageSize, isTreeEnabled, facetKind, facetActive, refinementIds, manualSort, activeSubject,
   ]);
+
+  useEffect(() => {
+    if (activeSubject === "语文" || activeSubject === "英语") return;
+    setSearchFields((current) => current.includes("referenceTranslation")
+      ? current.filter((field) => field !== "referenceTranslation") : current);
+  }, [activeSubject]);
 
   useEffect(() => {
     if ((selectedStudentIds.length === 0 || !isTreeEnabled("knowledge")) && trainingStatus !== "all") {
@@ -1367,7 +1375,7 @@ export default function QuestionBankPage({
                 <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
                   <legend className="sr-only">搜索范围</legend>
                   <span className="text-xs text-ink-500">搜索范围：</span>
-                  {searchFieldOptions.map((option) => (
+                  {visibleSearchFieldOptions.map((option) => (
                     <label
                       key={option.value}
                       className="inline-flex items-center gap-1.5 text-xs text-ink-600 cursor-pointer select-none"

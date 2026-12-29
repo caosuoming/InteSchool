@@ -367,6 +367,29 @@ describe("历史数据兼容", () => {
       [{ teacherId: "teacher-1" }]) as Array<{ id: string }>).map((item) => item.id)).toEqual(["legacy"]);
   });
 
+  it("新上传的数学题目只在数学出现，历史待确认资源仍保持可见", async () => {
+    const { state, store } = fixture({ subject: "数学" });
+    switchSubject(state, "数学");
+    const created = await invokeRpc(store, session, "question", "createQuestion", ["teacher-1", "school-1", {
+      type: "single", stem: "只属于数学的概率题", options: ["A", "B"], answer: "A", analysis: "",
+      chapterIds: [], knowledgePointIds: [], grade: "高一", schoolYear: "2026-2027", difficulty: 3,
+    }]) as { id: string; subject?: string; subjectReviewRequired?: boolean };
+    expect(created.subject).toBe("数学");
+    expect(created.subjectReviewRequired).not.toBe(true);
+    (state.questions as Array<Record<string, unknown>>).push(question("legacy-review", "数学", {
+      createdAt: "2026-01-01T00:00:00.000Z", subjectReviewRequired: true,
+    }));
+
+    for (const subject of ["数学", "语文", "英语"]) {
+      switchSubject(state, subject);
+      const page = await invokeRpc(store, session, "question", "listQuestionPage",
+        [{ teacherId: "teacher-1" }, 1, 20, "newest", null]) as { items: Array<{ id: string }>; total: number };
+      expect(page.items.map((item) => item.id).sort(), subject).toEqual(
+        subject === "数学" ? [created.id, "legacy-review"].sort() : ["legacy-review"],
+      );
+    }
+  });
+
   it("个人身份上传的资源归入当前选中的学科而非第一任教学科", async () => {
     const { state, store } = fixture({
       schoolId: null,

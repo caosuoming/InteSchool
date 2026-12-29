@@ -46,7 +46,7 @@ describe("subject-filtered indexed question pages", () => {
         )
       `);
       const record = async (id: string, schoolId: string | null, subject?: string) => {
-        const data = { id, teacherId: "teacher-1", schoolId, ...(subject ? { subject } : {}) };
+        const data = { id, teacherId: "teacher-1", schoolId, createdAt: "2026-01-01T00:00:00Z", ...(subject ? { subject } : {}) };
         await sql.query(
           "INSERT INTO app_records VALUES ('questions', $1, $2, $3, $4::jsonb, $5)",
           [id, schoolId, "teacher-1", JSON.stringify(data), "2026-01-01T00:00:00Z"],
@@ -64,7 +64,7 @@ describe("subject-filtered indexed question pages", () => {
         subject: "物理",
         currentAffiliationId: "aff-a",
         affiliations: [
-          { id: "aff-a", schoolId: "school-a", subject: "物理", subjects: ["数学", "物理"] },
+          { id: "aff-a", schoolId: "school-a", subject: "物理", subjects: ["数学", "物理", "英语"] },
           { id: "aff-b", schoolId: "school-b", subject: "历史", subjects: ["历史"] },
         ],
       } as unknown as TeacherRecord;
@@ -76,7 +76,7 @@ describe("subject-filtered indexed question pages", () => {
         { teacherId: owner.id, subject }, 1, 20, "newest", owner.id,
       );
 
-      await sql.query("INSERT INTO app_records VALUES ('questions', 'foreign-review', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({ id: "foreign-review", teacherId: owner.id, schoolId: "school-a", subject: "英语", subjectReviewRequired: true })]);
+      await sql.query("INSERT INTO app_records VALUES ('questions', 'foreign-review', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({ id: "foreign-review", teacherId: owner.id, schoolId: "school-a", subject: "英语", subjectReviewRequired: true, createdAt: "2026-01-01T00:00:00Z" })]);
       const crossSchool = await store.searchQuestionPage({
         teacherId: owner.id, subject: "物理", ownerSubjectSchoolId: "school-a",
       }, 1, 20, "newest", owner.id);

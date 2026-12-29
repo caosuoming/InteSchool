@@ -565,9 +565,24 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [errorLogic, setErrorLogic] = useState<FilterLogic>("or");
 
   const [sortKey, setSortKey] = useState<SortKey>("updated");
-  const [resourcePage, setResourcePage] = useState(1);
+  const [resourcePage, setResourcePageState] = useState(1);
   const [resourcePageSize, setResourcePageSize] = useState(20);
   const [resourceTotal, setResourceTotal] = useState(0);
+  const [resourcePageAlbumId, setResourcePageAlbumId] = useState<string | null>(null);
+  const openedAlbumIdRef = useRef<string | null>(null);
+  const setResourcePage = useCallback((page: number) => {
+    setResourcePageAlbumId(openedAlbumIdRef.current);
+    setResourcePageState(page);
+  }, []);
+  const [pageAlbums, setPageAlbums] = useState<ResourceFolder[]>([]);
+  const [albumTotals, setAlbumTotals] = useState<Record<string, number>>({});
+  const [folderResourceDates, setFolderResourceDates] = useState<Record<string, string>>({});
+  const [openedAlbum, setOpenedAlbum] = useState<ResourceFolder | null>(null);
+  const setResourceView = (album: ResourceFolder | null, page = 1) => {
+    setOpenedAlbum(album);
+    setResourcePageAlbumId(album?.id || null);
+    setResourcePageState(page);
+  };
   const [resourceDirectoryCounts, setResourceDirectoryCounts] = useState<Record<string, string[]>>({});
   const [filteredResourceIds, setFilteredResourceIds] = useState<string[] | undefined>();
   const [onlyUncategorized, setOnlyUncategorized] = useState(false);
@@ -595,6 +610,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [quota, setQuota] = useState<UserQuotaSnapshot | null>(null);
   const [resourceFolders, setResourceFolders] = useState<ResourceFolder[]>([]);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(new Set());
+  // 新版专辑独立分页不再在外层页面展开全部成员；保留旧缓存/mock 的兼容分支。
+  const [legacyAlbumGrouping, setLegacyAlbumGrouping] = useState(false);
   const knownFolderIdsRef = useRef<Set<string>>(new Set());
   const resourceLoadIdRef = useRef(0);
   const [folderWorking, setFolderWorking] = useState(false);
@@ -1148,6 +1165,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       onlyUnused: checkedChapters.length === 0
         && checkedKnowledge.length === 0 && checkedMethods.length === 0 && checkedErrors.length === 0 && onlyPendingDocuments,
       documentCategory: activeTab === "answerSheet" ? undefined : selectedDocumentCategory || undefined,
+      ...(resourcePageAlbumId && isResourceFolderType(activeTab) ? { albumId: resourcePageAlbumId } : {}),
     };
     const cacheQuery = { filter: baseFilter, page: resourcePage, pageSize: resourcePageSize, sortKey };
     const listCacheKey = teacher ? resourceCacheKey(activeTab, {
@@ -1168,6 +1186,11 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       if (activeTab === "courseware") setCoursewares(items as Courseware[]);
       if (activeTab === "material") setMaterials(items as Material[]);
       setResourceTotal(result.total || 0);
+      const albums = result.albums;
+      setPageAlbums(albums || []);
+      setAlbumTotals(result.albumTotals || {});
+      if (result.albumResourceDates) setFolderResourceDates(result.albumResourceDates);
+      setLegacyAlbumGrouping(albums === undefined && isResourceFolderType(activeTab));
       setResourceDirectoryCounts(result.directoryCounts || {});
       setFilteredResourceIds(result.filteredIds);
     };
@@ -1244,7 +1267,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     chapterLogic, knowledgeLogic, methodLogic, errorLogic, selectedGrade, selectedYear,
     selectedSemester, teacher, activeSubject, isTreeEnabled, resourcePage, resourcePageSize, sortKey,
     selectedExamPaperTypeId, selectedLectureTypeId, selectedCoursewareType, selectedMaterialType,
-    selectedDocumentCategory, onlyPendingDocuments, onlyUncategorized, schoolId,
+    selectedDocumentCategory, onlyPendingDocuments, onlyUncategorized, schoolId, resourcePageAlbumId,
   ]);
 
   useEffect(() => {
@@ -1267,6 +1290,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   // 切换资源库时退出回收站视图，避免把上一个库的筛选带到下一个库。
   useEffect(() => {
     setShowRecycleBin(false);
+    setResourceView(null);
   }, [activeTab]);
 
   useEffect(() => {
@@ -2170,7 +2194,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   }, [activeTab, displayedData, examPapersFiltered, lecturesFiltered]);
 
   const resourceListData = useMemo<ResourceListItem[]>(() => {
-    if (!isResourceFolderType(activeTab) || resourceFolders.length === 0) {
+    if (!legacyAlbumGrouping || openedAlbum || !isResourceFolderType(activeTab) || resourceFolders.length === 0) {
       return baseResourceListData;
     }
 
@@ -2192,19 +2216,28 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     });
 
     return items;
-  }, [activeTab, baseResourceListData, collapsedFolderIds, resourceFolders]);
+  }, [activeTab, baseResourceListData, collapsedFolderIds, legacyAlbumGrouping, openedAlbum, resourceFolders]);
 
   const visibleFolderFirstResourceIds = useMemo(() => {
     const map = new Map<string, string>();
     if (!isResourceFolderType(activeTab)) return map;
+    if (!legacyAlbumGrouping) {
+      baseResourceListData.forEach((item) => map.set(`document:${item.id}`, item.id));
+      pageAlbums.forEach((folder) => map.set(folder.id, folder.id));
+      return map;
+    }
     const visibleIds = new Set(baseResourceListData.map((item) => item.id));
     resourceFolders.forEach((folder) => {
       const first = folder.resourceIds.find((id) => visibleIds.has(id));
       if (first) map.set(folder.id, first);
     });
     return map;
-  }, [activeTab, baseResourceListData, resourceFolders]);
+  }, [activeTab, baseResourceListData, legacyAlbumGrouping, pageAlbums, resourceFolders]);
 
+  const activeAlbum = openedAlbum && isResourceFolderType(activeTab)
+    ? resourceFolders.find((folder) => folder.id === openedAlbum.id) || openedAlbum
+    : null;
+  openedAlbumIdRef.current = activeAlbum?.id || null;
   const totalResourcePages = Math.max(1, Math.ceil(resourceTotal / resourcePageSize));
   const safeResourcePage = Math.min(resourcePage, totalResourcePages);
   const paginatedResourceData = useMemo(() => resourceListData, [resourceListData]);
@@ -2236,13 +2269,14 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     methodLogic,
     errorLogic,
     checkedErrors,
+    setResourcePage,
   ]);
 
   useEffect(() => {
     if (resourcePage !== safeResourcePage) {
       setResourcePage(safeResourcePage);
     }
-  }, [resourcePage, safeResourcePage]);
+  }, [resourcePage, safeResourcePage, setResourcePage]);
 
   const toggleQuestionExpand = (id: string) => {
     setExpandedQuestionIds((prev) => {
@@ -3000,7 +3034,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         nextName,
         folderCreateResourceIds,
       );
-      if (activeTab === folderCreateType) await loadResourceFolders();
+      if (activeTab === folderCreateType) await Promise.all([loadResourceFolders(), loadAll()]);
       setCollapsedFolderIds((current) => {
         const next = new Set(current);
         next.delete(created.id);
@@ -3021,7 +3055,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const handleRenameFolder = async (folder: ResourceFolder, name: string) => {
     try {
       await resourceFolderService.updateFolder(folder.id, { name });
-      await loadResourceFolders();
+      await Promise.all([loadResourceFolders(), loadAll()]);
       toast.success("专辑名称已更新");
     } catch (error) {
       toast.error("修改专辑名称失败", error instanceof Error ? error.message : undefined);
@@ -3038,7 +3072,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     setFolderWorking(true);
     try {
       await resourceFolderService.swapFolders(folder.id, other.id);
-      await loadResourceFolders();
+      await Promise.all([loadResourceFolders(), loadAll()]);
     } catch (error) {
       toast.error("调整专辑顺序失败", error instanceof Error ? error.message : undefined);
     } finally {
@@ -3050,7 +3084,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     if (!confirm(`确定删除专辑“${folder.name}”吗？专辑内文档会保留。`)) return;
     try {
       await resourceFolderService.deleteFolder(folder.id);
-      await loadResourceFolders();
+      if (openedAlbum?.id === folder.id) setResourceView(null);
+      await Promise.all([loadResourceFolders(), loadAll()]);
       setCollapsedFolderIds((current) => {
         const next = new Set(current);
         next.delete(folder.id);
@@ -3097,7 +3132,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     try {
       await resourceFolderService.moveResources(folderMoveId, folderMoveTarget.resourceIds);
       if (folderMoveTarget.batch) setResourceSelections(new Set());
-      await loadResourceFolders();
+      await Promise.all([loadResourceFolders(), loadAll()]);
       setFolderMoveTarget(null);
       setFolderMoveId("");
       toast.success("文档已加入专辑");
@@ -3117,7 +3152,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     if (!folder) return;
     try {
       await resourceFolderService.removeResource(folder.id, normalizedId);
-      await loadResourceFolders();
+      await Promise.all([loadResourceFolders(), loadAll()]);
       toast.success("文档已移出专辑");
     } catch (error) {
       toast.error("移出专辑失败", error instanceof Error ? error.message : undefined);
@@ -3132,14 +3167,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     const normalizedId = normalizeFolderResourceId(resourceType, resourceId);
     const folder = folderForResource(resourceType, normalizedId);
     if (!folder) return;
-    const index = folder.resourceIds.indexOf(normalizedId);
+    const orderedIds = [...folder.resourceIds].sort((left, right) =>
+      (folderResourceDates[right] || "").localeCompare(folderResourceDates[left] || ""));
+    const memberIds = folder.manualResourceOrder ? folder.resourceIds : orderedIds;
+    const index = memberIds.indexOf(normalizedId);
     const targetIndex = index + direction;
     if (index < 0 || targetIndex < 0 || targetIndex >= folder.resourceIds.length) return;
-    const nextIds = [...folder.resourceIds];
+    const nextIds = [...memberIds];
     [nextIds[index], nextIds[targetIndex]] = [nextIds[targetIndex], nextIds[index]];
     try {
       await resourceFolderService.reorderResources(folder.id, nextIds);
-      await loadResourceFolders();
+      await loadAll();
     } catch (error) {
       toast.error("调整专辑内文档顺序失败", error instanceof Error ? error.message : undefined);
     }
@@ -3215,11 +3253,47 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     }
   };
 
+  const renderAlbumHeader = (
+    folder: ResourceFolder,
+    options: { collapsed: boolean; visibleCount: number; onToggle: () => void; canMoveUp: boolean; canMoveDown: boolean },
+  ) => (
+    <ResourceFolderHeader
+      folder={folder}
+      collapsed={options.collapsed}
+      visibleCount={options.visibleCount}
+      onToggle={options.onToggle}
+      onRename={(name) => handleRenameFolder(folder, name)}
+      onMoveUp={() => void handleMoveFolder(folder, -1)}
+      onMoveDown={() => void handleMoveFolder(folder, 1)}
+      canMoveUp={options.canMoveUp}
+      canMoveDown={options.canMoveDown}
+      onShare={() => void handleBatchShare(folderRefs(folder))}
+      onDonate={() => void handlePrepareDonation(donationFolderRefs(folder), folder.id)}
+      onDelete={() => void handleDeleteFolder(folder)}
+    />
+  );
+
+  const renderPagedAlbum = (folder: ResourceFolder) => {
+    const index = visibleFolders.findIndex((item) => item.id === folder.id);
+    return (
+      <section key={folder.id} aria-label={`专辑列表项：${folder.name}`} className={cn("space-y-2", cardMode && "col-span-full")}>
+        {renderAlbumHeader(folder, {
+          collapsed: true,
+          visibleCount: albumTotals[folder.id] ?? folder.resourceIds.length,
+          onToggle: () => { setResourceView(folder); },
+          canMoveUp: !folderWorking && index > 0,
+          canMoveDown: !folderWorking && index >= 0 && index < visibleFolders.length - 1,
+        })}
+      </section>
+    );
+  };
+
   const renderFolderedResource = (
     resourceType: ResourceFolderType,
     resourceId: string,
     node: React.ReactNode,
   ) => {
+    if (!legacyAlbumGrouping || activeAlbum) return node;
     const normalizedId = normalizeFolderResourceId(resourceType, resourceId);
     const folder = folderForResource(resourceType, normalizedId);
     if (!folder) return node;
@@ -3230,27 +3304,18 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
 
     return (
       <div key={`${folder.id}:${normalizedId}`} className={cn("space-y-2", cardMode && "col-span-full")}>
-        {isFirstVisible && (
-          <ResourceFolderHeader
-            folder={folder}
-            collapsed={collapsed}
-            visibleCount={visibleCount}
-            onToggle={() => setCollapsedFolderIds((current) => {
-              const next = new Set(current);
-              if (next.has(folder.id)) next.delete(folder.id);
-              else next.add(folder.id);
-              return next;
-            })}
-            onRename={(name) => handleRenameFolder(folder, name)}
-            onMoveUp={() => void handleMoveFolder(folder, -1)}
-            onMoveDown={() => void handleMoveFolder(folder, 1)}
-            canMoveUp={!folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) > 0}
-            canMoveDown={!folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) < visibleFolders.length - 1}
-            onShare={() => void handleBatchShare(folderRefs(folder))}
-            onDonate={() => void handlePrepareDonation(donationFolderRefs(folder), folder.id)}
-            onDelete={() => void handleDeleteFolder(folder)}
-          />
-        )}
+        {isFirstVisible && renderAlbumHeader(folder, {
+          collapsed,
+          visibleCount,
+          onToggle: () => setCollapsedFolderIds((current) => {
+            const next = new Set(current);
+            if (next.has(folder.id)) next.delete(folder.id);
+            else next.add(folder.id);
+            return next;
+          }),
+          canMoveUp: !folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) > 0,
+          canMoveDown: !folderWorking && visibleFolders.findIndex((item) => item.id === folder.id) < visibleFolders.length - 1,
+        })}
         {!collapsed && (
           <div className="ml-5 border-l-2 border-amber-100 pl-3">
             {node}
@@ -4225,6 +4290,22 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
           )}
 
           {/* 资源列表内容 */}
+          {activeAlbum && !loading && (
+            <div className="mb-3 space-y-2" aria-label={`当前专辑：${activeAlbum.name}`}>
+              <Button variant="outline" size="sm" onClick={() => { setResourceView(null); }}>
+                <ChevronRight className="h-4 w-4 rotate-180" />
+                返回资源列表
+              </Button>
+              {renderAlbumHeader(activeAlbum, {
+                collapsed: false,
+                visibleCount: resourceTotal,
+                onToggle: () => { setResourceView(null); },
+                canMoveUp: false,
+                canMoveDown: false,
+              })}
+            </div>
+          )}
+          {!activeAlbum && !legacyAlbumGrouping && pageAlbums.map(renderPagedAlbum)}
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <Spinner size={24} />

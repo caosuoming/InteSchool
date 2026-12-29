@@ -150,7 +150,9 @@ export function isSubjectScopedResource(state: AppState, teacher: TeacherRecord,
     ? inferResourceSubject(state, { ...resource, subject: undefined })
     : inferResourceSubject(state, resource);
   if (inferred) return inferred === subject;
-  if (resource.subjectReviewRequired === true) {
+  // 只有 #1772 学科隔离上线前的历史记录才能使用“待确认但保持可见”兜底。
+  // 新记录即使因复制残留旧标记，也必须严格按已明确记录的学科隔离。
+  if (resource.subjectReviewRequired === true && legacyReviewRequired(resource)) {
     const owner = teacherById(state.teachers, resource.teacherId);
     const available = owner ? affiliationSubjects(owner, resourceAffiliation(owner, resource)) : [];
     return !available.length || available.includes(subject);

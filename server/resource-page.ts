@@ -1,8 +1,9 @@
-import type { Courseware, DocumentRecord, ExamPaper, Lecture, Material, ResourceFilter, ResourcePage, ResourceSortKey } from "../src/types/index.js";
+import type { Courseware, DocumentRecord, ExamPaper, Lecture, Material, ResourceFilter, ResourceFolder, ResourcePage, ResourceSortKey } from "../src/types/index.js";
 import type { SqlClient } from "./sql-client.js";
 import type { AppState, TeacherRecord } from "./types.js";
 import { projectResourceListItem } from "./lib/resource-list-projection.js";
 import { isSubjectScopedResource, resourceSubject, selectedSubject, teacherResourceScope } from "./lib/resource-subject.js";
+import { albumCollection, orderedAlbumResourceIds, resourceTypeForAlbum, visibleAlbums, type AlbumCollection } from "./resource-albums.js";
 
 export type ResourceCollection = "questions" | "examPapers" | "lectures" | "coursewares" | "materials" | "documents" | "answerSheets";
 export type ResourceRecord = ExamPaper | Lecture | Courseware | Material | DocumentRecord;
@@ -23,6 +24,19 @@ class Where {
   }
 }
 
+function selectedAlbum(
+  state: AppState, collection: AlbumCollection | undefined, filter: Filter, teacher: TeacherRecord,
+): ResourceFolder | undefined {
+  if (!filter.albumId) return undefined;
+  if (!collection) throw new Error("当前资源库不支持专辑");
+  const album = ((state.resourceFolders || []) as ResourceFolder[]).find((item) => item.id === filter.albumId);
+  if (!album || album.teacherId !== teacher.id || album.resourceType !== resourceTypeForAlbum(collection)
+    || !isSubjectScopedResource(state, teacher, album as unknown as Record<string, unknown>)) {
+    throw new Error("专辑不存在或不属于当前学科");
+  }
+  return album;
+}
+
 function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): void {
   const subject = selectedSubject(teacher);
   if (!subject) return;
@@ -37,8 +51,11 @@ function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): v
   const approved = where.param(JSON.stringify(approvedSubjects));
   where.clauses.push(`(
     school_id IS DISTINCT FROM ${scope}
-    OR btrim(coalesce(data_json->>'subject', '')) = ${selected}
+    OR (btrim(coalesce(data_json->>'subject', '')) = ${selected}
+      AND NOT coalesce((data_json->>'subjectReviewRequired')::boolean, false))
     OR (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+      AND (nullif(data_json->>'createdAt', '') IS NULL
+        OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)
       AND ${selected} IN (SELECT value FROM jsonb_array_elements_text(${approved}::jsonb))
       AND (school_id = ANY(${inherited}::text[])${inheritedElsewhere}))
   )`);
@@ -46,9 +63,11 @@ function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): v
 
 export function resourceWhere(state: AppState, collection: ResourceCollection, filter: Filter, teacher: TeacherRecord, roots = true): Where {
   const where = new Where();
+  const album = selectedAlbum(state, albumCollection(collection), filter, teacher);
+  if (album) where.add("id = ANY(__PARAM__::text[])", orderedAlbumResourceIds(state, collection as AlbumCollection, album));
   const base = collection === "answerSheets" ? "collection IN ('examPapers', 'lectures')" : `collection = ${where.param(collection)}`;
   where.clauses.push(base, `owner_id = ${where.param(teacher.id)}`, "nullif(data_json->>'deletedAt', '') IS NULL");
-  if (roots && collection !== "documents") where.clauses.push("NOT coalesce((data_json->>'isExtractCopy')::boolean, false)");
+  if (roots && collection !== "documents" && !album) where.clauses.push("NOT coalesce((data_json->>'isExtractCopy')::boolean, false)");
   if (collection === "coursewares") where.clauses.push("NOT coalesce((data_json->>'migratedToMaterial')::boolean, false)");
   if (collection === "answerSheets" && filter.documentCollection) {
     where.add("collection = __PARAM__", filter.documentCollection);
@@ -130,10 +149,11 @@ export function resourceWhere(state: AppState, collection: ResourceCollection, f
     if (filter.documentCategory === "authored") where.clauses.push("nullif(btrim(data_json->>'originalFileUrl'), '') IS NULL");
     else {
       where.clauses.push("nullif(btrim(data_json->>'originalFileUrl'), '') IS NOT NULL");
-      const extracted = `(data_json->>'extractStatus' = 'done' OR EXISTS (SELECT 1 FROM app_records copy
+      const extracted = `(coalesce(data_json->>'extractStatus' = 'done', false) OR EXISTS (SELECT 1 FROM app_records copy
         WHERE copy.collection = app_records.collection AND copy.owner_id = app_records.owner_id
           AND copy.data_json->>'sourceResourceId' = app_records.id
-          AND nullif(copy.data_json->>'deletedAt', '') IS NULL))`;
+          AND nullif(copy.data_json->>'deletedAt', '') IS NULL
+          AND coalesce((copy.data_json->>'isExtractCopy')::boolean, false)))`;
       where.clauses.push(filter.documentCategory === "extracted" ? extracted : `NOT ${extracted}`);
     }
   }
@@ -156,6 +176,10 @@ function ordering(sortKey: ResourceSortKey): string {
   return `NULLIF(data_json->>'${field}', '')::timestamptz DESC NULLS LAST, collection, id`;
 }
 
+function documentIdsCount(result: { rows: Array<{ total: number | string }> }): number {
+  return Number(result.rows[0]?.total || 0);
+}
+
 function bounds(total: number, page: number, pageSize: number): { size: number; page: number } {
   const size = Math.max(1, Math.min(200, Math.floor(pageSize) || 20));
   return { size, page: Math.max(1, Math.min(Math.max(1, Math.ceil(total / size)), Math.floor(page) || 1)) };
@@ -171,20 +195,57 @@ export async function searchResourcePageSql(
     || !Number.isInteger(page) || !Number.isInteger(pageSize)) throw new Error("分页参数无效");
   const where = resourceWhere(state, collection, filter, teacher);
   const condition = where.clauses.join(" AND ");
-  const count = await sql.query<{ total: number | string }>(`SELECT count(*) AS total FROM app_records WHERE ${condition}`, where.params);
-  const total = Number(count.rows[0]?.total || 0);
+  const kind = filter.albumId ? undefined : albumCollection(collection);
+  const documentIds = kind ? await sql.query<{ id: string; created_at: string | null; album_id: string | null }>(`
+    SELECT id, data_json->>'createdAt' AS created_at, (
+      SELECT f.id FROM app_records f WHERE f.collection = 'resourceFolders'
+        AND f.owner_id = app_records.owner_id AND f.data_json->>'resourceType' = $${where.params.length + 1}
+        AND coalesce(f.data_json->'resourceIds', '[]'::jsonb) @> jsonb_build_array(app_records.id) LIMIT 1
+    ) AS album_id FROM app_records WHERE ${condition} ORDER BY ${ordering(sortKey)}
+  `, [...where.params, resourceTypeForAlbum(kind)]) : { rows: [] };
+  let albums: ResourceFolder[] = [];
+  let albumResourceDates: Record<string, string> = {};
+  if (kind) {
+    const visibleIds = new Set(documentIds.rows.map((item) => item.id));
+    albums = visibleAlbums(state, kind, teacher, visibleIds);
+  }
+  const groupedIds = new Set(documentIds.rows.filter((item) => item.album_id && albums.some((album) => album.id === item.album_id)).map((item) => item.id));
+  const outerRows = kind ? [
+    ...albums.map((album) => ({ kind: "album" as const, id: album.id })),
+    ...documentIds.rows.filter((item) => !groupedIds.has(item.id)).map((item) => ({ kind: "document" as const, id: item.id })),
+  ] : [];
+  const count = kind ? { rows: [{ total: outerRows.length }] } : await sql.query<{ total: number | string }>(
+    `SELECT count(*) AS total FROM app_records WHERE ${condition}`, where.params,
+  );
+  const total = documentIdsCount(count);
   const boundsValue = bounds(total, page, pageSize);
-  const rows = await sql.query<{ data_json: ResourceRecord; collection: ResourceCollection }>(`
+  const start = (boundsValue.page - 1) * boundsValue.size;
+  const outerPage = outerRows.slice(start, start + boundsValue.size);
+  const wantedIds = kind
+    ? outerPage.filter((item) => item.kind === "document").map((item) => item.id)
+    : [];
+  const pageParams = [...where.params, boundsValue.size, start];
+  const rows = kind ? await sql.query<{ data_json: ResourceRecord; collection: ResourceCollection }>(`
     SELECT ${projection(collection)} AS data_json, collection FROM app_records
-    WHERE ${condition} ORDER BY ${ordering(sortKey)} LIMIT $${where.params.length + 1} OFFSET $${where.params.length + 2}
-  `, [...where.params, boundsValue.size, (boundsValue.page - 1) * boundsValue.size]);
+    WHERE ${condition} AND id = ANY($${where.params.length + 1}::text[]) ORDER BY ${ordering(sortKey)}
+  `, [...where.params, wantedIds]) : await sql.query<{ data_json: ResourceRecord; collection: ResourceCollection }>(`
+    SELECT ${projection(collection)} AS data_json, collection FROM app_records
+    WHERE ${condition} ORDER BY ${ordering(sortKey)} LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}
+  `, pageParams);
   const project = (record: ResourceRecord, kind: ResourceCollection) => projectResourceListItem(
     (kind === "answerSheets" ? "examPapers" : kind) as "examPapers" | "lectures" | "coursewares" | "materials" | "documents", record,
   ) as ResourceRecord;
   const items = rows.rows.map((row) => project(row.data_json, row.collection));
+  const pageAlbumIds = new Set(outerPage.filter((item) => item.kind === "album").map((item) => item.id));
+  const pageAlbums = albums.filter((album) => pageAlbumIds.has(album.id));
+  albumResourceDates = albums.length
+    ? Object.fromEntries(documentIds.rows.filter((item) => item.album_id).map((item) => [item.id, item.created_at || ""]))
+    : {};
+  const albumTotals = Object.fromEntries(pageAlbums.map((album) => [album.id,
+    documentIds.rows.filter((item) => item.album_id === album.id).length]));
   let relatedItems: ResourceRecord[] = [];
   if (items.length && (collection === "examPapers" || collection === "lectures")) {
-    const relatedWhere = resourceWhere(state, collection, filter, teacher, false);
+    const relatedWhere = resourceWhere(state, collection, { ...filter, albumId: undefined }, teacher, false);
     relatedWhere.add("coalesce((data_json->>'isExtractCopy')::boolean, false)");
     relatedWhere.add("data_json->>'sourceResourceId' = ANY(__PARAM__::text[])", items.map((item) => item.id));
     const related = await sql.query<{ data_json: ResourceRecord }>(`
@@ -198,20 +259,22 @@ export async function searchResourcePageSql(
   if (collection !== "documents") {
     const facetWhere = resourceWhere(state, collection, {
       ...filter, chapterIds: [], knowledgePointIds: [], thoughtMethodIds: [], errorReasonIds: [],
-    }, teacher);
+    }, teacher, !filter.albumId);
     const facets = await sql.query<{ id: string; count: number | string }>(`
-      SELECT chapter.value AS id, jsonb_agg(id) AS count FROM app_records
+      SELECT chapter.value AS id, count(*) AS count FROM app_records
       CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(data_json->'chapterIds', '[]'::jsonb)) AS chapter(value)
       WHERE ${facetWhere.clauses.join(" AND ")} GROUP BY chapter.value
     `, facetWhere.params);
-    for (const facet of facets.rows) directoryCounts[facet.id] = facet.count as unknown as string[];
+    for (const facet of facets.rows) directoryCounts[facet.id] = Array(Number(facet.count)).fill(facet.id) as string[];
   }
   let filteredIds: string[] | undefined;
   if (filter.chapterIds?.length || filter.knowledgePointIds?.length || filter.thoughtMethodIds?.length || filter.errorReasonIds?.length) {
     const ids = await sql.query<{ id: string }>(`SELECT id FROM app_records WHERE ${condition}`, where.params);
     filteredIds = ids.rows.map((item) => item.id);
   }
-  return { items, total, relatedItems, directoryCounts, ...(filteredIds ? { filteredIds } : {}) };
+  return { items, total, relatedItems, directoryCounts,
+    ...(kind ? { albums: pageAlbums, albumTotals, albumResourceDates } : {}),
+    ...(filteredIds ? { filteredIds } : {}) };
 }
 
 function questionIds(value: unknown, ids = new Set<string>()): Set<string> {
@@ -230,11 +293,13 @@ export function searchResourcePageInMemory(
   const sources = collection === "answerSheets" ? ["examPapers", "lectures"] as const : [collection] as const;
   const records = sources.filter((key) => !filter.documentCollection || key === filter.documentCollection)
     .flatMap((key) => (state[key] || []) as ResourceRecord[]);
+  const album = selectedAlbum(state, albumCollection(collection), filter, teacher);
+  const albumIds = album ? new Set(orderedAlbumResourceIds(state, collection as AlbumCollection, album)) : undefined;
   const arrayMatches = (values: string[] | undefined, wanted: string[] | undefined, logic?: "and" | "or") =>
     !wanted?.length || (logic === "and" ? wanted.every((id) => values?.includes(id)) : wanted.some((id) => values?.includes(id)));
   const visible = (record: ResourceRecord) => {
     const item = record as ResourceRecord & Record<string, unknown>;
-    if (record.teacherId !== teacher.id || item.deletedAt || (collection !== "documents" && item.isExtractCopy) || item.migratedToMaterial) return false;
+    if (record.teacherId !== teacher.id || item.deletedAt || (collection !== "documents" && item.isExtractCopy && !filter.albumId) || item.migratedToMaterial) return false;
     return isSubjectScopedResource(state, teacher, item);
   };
   const knowledgeOf = (record: ResourceRecord) => {
@@ -246,7 +311,7 @@ export function searchResourcePageInMemory(
   };
   const filtered = records.filter((record) => {
     const item = record as ResourceRecord & Record<string, unknown>;
-    if (!visible(record)) return false;
+    if (!visible(record) || (albumIds && !albumIds.has(record.id))) return false;
     if ((collection === "answerSheets" || filter.publishedAnswerSheetOnly)
       && !(item.hasAnswerSheet && item.answerSheetRevisionId && item.answerSheetPublishedAt)) return false;
     if (filter.teacherId && record.teacherId !== filter.teacherId) return false;
@@ -286,6 +351,10 @@ export function searchResourcePageInMemory(
     return true;
   });
   filtered.sort((left, right) => {
+    if (album) {
+      const order = orderedAlbumResourceIds(state, collection as AlbumCollection, album);
+      return order.indexOf(left.id) - order.indexOf(right.id);
+    }
     const l = left as ResourceRecord & { title?: string; updatedAt?: string; createdAt?: string };
     const r = right as ResourceRecord & { title?: string; updatedAt?: string; createdAt?: string };
     if (sortKey === "title") return String(l.title || "").localeCompare(String(r.title || ""), "zh");
@@ -293,8 +362,25 @@ export function searchResourcePageInMemory(
     const rTime = sortKey === "created" ? r.createdAt : r.updatedAt;
     return String(rTime || "").localeCompare(String(lTime || "")) || left.id.localeCompare(right.id);
   });
-  const boundsValue = bounds(filtered.length, page, pageSize);
-  const roots = filtered.slice((boundsValue.page - 1) * boundsValue.size, boundsValue.page * boundsValue.size);
+  const kind = filter.albumId ? undefined : albumCollection(collection);
+  const allIds = new Set(filtered.map((item) => item.id));
+  const albums = kind ? visibleAlbums(state, kind, teacher, allIds) : [];
+  const membership = new Map<string, ResourceFolder>();
+  if (kind) for (const album of albums) for (const id of orderedAlbumResourceIds(state, kind, album)) membership.set(id, album);
+  const outerRows = kind ? [
+    ...albums.map((album) => ({ kind: "album" as const, id: album.id })),
+    ...filtered.filter((item) => !membership.has(item.id)).map((item) => ({ kind: "document" as const, id: item.id })),
+  ] : [];
+  const total = kind ? outerRows.length : filtered.length;
+  const boundsValue = bounds(total, page, pageSize);
+  const outerPage = outerRows.slice((boundsValue.page - 1) * boundsValue.size, boundsValue.page * boundsValue.size);
+  const pageIds = kind ? new Set(outerPage.filter((item) => item.kind === "document").map((item) => item.id)) : undefined;
+  const roots = pageIds ? filtered.filter((item) => pageIds.has(item.id)) : filtered.slice((boundsValue.page - 1) * boundsValue.size, boundsValue.page * boundsValue.size);
+  const pageAlbumIds = new Set(outerPage.filter((item) => item.kind === "album").map((item) => item.id));
+  const pageAlbums = albums.filter((album) => pageAlbumIds.has(album.id));
+  const albumTotals = Object.fromEntries(pageAlbums.map((album) => [album.id,
+    orderedAlbumResourceIds(state, collection as AlbumCollection, album).filter((id) => membership.get(id) === album).length]));
+  const albumResourceDates = kind ? Object.fromEntries(filtered.map((item) => [item.id, item.createdAt])) : undefined;
   const ids = new Set(roots.map((item) => item.id));
   const relatedItems = (collection === "examPapers" || collection === "lectures")
     ? records.filter((entry) => (entry as ResourceRecord & Record<string, unknown>).isExtractCopy && !(entry as ResourceRecord & Record<string, unknown>).deletedAt && entry.teacherId === teacher.id
@@ -306,9 +392,11 @@ export function searchResourcePageInMemory(
     return projectResourceListItem((kind === "answerSheets" ? "examPapers" : kind) as "examPapers" | "lectures" | "coursewares" | "materials" | "documents", item) as ResourceRecord;
   };
   const directoryCounts: Record<string, string[]> = {};
-  if (collection !== "documents") for (const item of filtered) for (const id of (item as ResourceRecord & Record<string, unknown>).chapterIds as string[] || []) directoryCounts[id] = [...new Set([...(directoryCounts[id] || []), item.id])];
+  const directoryRecords = album ? records.filter((record) => albumIds!.has(record.id) && visible(record)) : filtered;
+  if (collection !== "documents") for (const item of directoryRecords) for (const id of (item as ResourceRecord & Record<string, unknown>).chapterIds as string[] || []) directoryCounts[id] = [...new Set([...(directoryCounts[id] || []), item.id])];
   const filteredIds = filter.chapterIds?.length || filter.knowledgePointIds?.length
     || filter.thoughtMethodIds?.length || filter.errorReasonIds?.length ? filtered.map((item) => item.id) : undefined;
-  return { items: roots.map(project), total: filtered.length, relatedItems: relatedItems.map(project), directoryCounts,
+  return { items: roots.map(project), total, relatedItems: relatedItems.map(project), directoryCounts,
+    ...(kind ? { albums: pageAlbums, albumTotals, albumResourceDates } : {}),
     ...(filteredIds ? { filteredIds } : {}) };
 }
