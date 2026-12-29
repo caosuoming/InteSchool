@@ -12,7 +12,8 @@ import {
   blankAnswerSheetColumns, blankAnswerSheetTotal, blankEssaySpace, blankIdentityHeight, paginateBlankAnswerSheet,
   type BlankAnswerSheetConfig, type BlankQuestionType, type BlankSheetBlock,
 } from "@/lib/blank-answer-sheet";
-import { AnswerSheetFiducialMarkers, AnswerSheetOptionFiducial } from "@/components/answer-sheet/AnswerSheetFiducialMarkers";
+import { AnswerSheetFiducialMarkers } from "@/components/answer-sheet/AnswerSheetFiducialMarkers";
+import { AnswerSheetCalibrationDots } from "@/lib/answer-sheet-template";
 import "./BlankAnswerSheetPage.css";
 
 const OPTIONS = ["A", "B", "C", "D"];
@@ -70,7 +71,7 @@ function QuestionBlock({ block, choiceDirection }: { block: BlankSheetBlock; cho
                 <div className="blank-sheet-choice-row" key={number} data-question-number={number}>
                   <span className="blank-sheet-number">{number}.</span>
                   {(block.type === "judge" ? ["对", "错"] : OPTIONS).map((option) =>
-                    <span className="blank-sheet-choice relative" key={option}><AnswerSheetOptionFiducial />{option}</span>)}
+                    <span className="blank-sheet-choice relative" key={option}>{option}</span>)}
                 </div>
               ))}
             </div>
@@ -267,7 +268,7 @@ export default function BlankAnswerSheetPage() {
                 data-testid="blank-sheet-page"
                 data-side={page.side}
               >
-                <AnswerSheetFiducialMarkers hasQrCode={false} />
+                <AnswerSheetFiducialMarkers hasQrCode={false} /><AnswerSheetCalibrationDots />
                 <div className="blank-sheet-columns">
                   {page.columns.map((blocks, columnIndex) => (
                     <div className="blank-sheet-column" key={columnIndex}>
