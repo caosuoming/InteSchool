@@ -3233,6 +3233,8 @@ interface LessonSlideElementBase {
   animationOrder?: number;
   /** 从题目内容抽取出的元素所属区域；手工添加的元素不设置该字段。 */
   questionSection?: LessonQuestionContentSection;
+  /** 多题页中图片所属题目的当前顺序；排序时随题目同步更新。 */
+  questionIndex?: number;
 }
 
 export interface LessonSlideTextElement extends LessonSlideElementBase {

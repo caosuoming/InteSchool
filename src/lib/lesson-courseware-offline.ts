@@ -1272,7 +1272,7 @@ function renderSlide(){
   else {
     shownElements(slide).forEach(function(element){
       var node=document.createElement("div");node.className="element "+element.kind+(selectedElementId===element.id?" selected":"");node.setAttribute("data-element-id",element.id||"");styleElement(node,element);
-      if(slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1&&element.questionSection){node.style.position="relative";node.style.left="4%";node.style.top="auto";node.style.width="92%";node.style.height="auto";node.style.minHeight=element.questionSection==="stem"?"70px":"45px";node.style.margin="12px 0";}
+      if(slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1&&element.questionSection&&element.kind==="text"){node.style.position="relative";node.style.left="4%";node.style.top="auto";node.style.width="92%";node.style.height="auto";node.style.minHeight=element.questionSection==="stem"?"70px":"45px";node.style.margin="12px 0";}
       if(element.kind==="text"){
         if(element.href){var a=document.createElement("a");a.href=element.href;a.target="_blank";a.rel="noopener";appendRich(a,element.content);node.appendChild(a);}
         else appendRich(node,element.content);

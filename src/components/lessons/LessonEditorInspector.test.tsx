@@ -452,4 +452,34 @@ describe("LessonEditorInspector", () => {
       animationOrder: undefined,
     }));
   });
+
+  it("edits a non-first question and reorders questions with accessible controls", async () => {
+    const user = userEvent.setup();
+    const onOpenFormulaEditor = vi.fn();
+    const onUpdateSlide = vi.fn();
+    renderInspector({
+      slide: {
+        ...slide,
+        questionItems: [
+          { questionId: "question-1", snapshot: slide.questionSnapshot! },
+          { questionId: "question-2", snapshot: { ...slide.questionSnapshot!, stem: "第二题" } },
+        ],
+      },
+      onOpenFormulaEditor,
+      onUpdateSlide,
+    });
+
+    await user.click(screen.getByRole("button", { name: "属性" }));
+    expect(screen.getByRole("button", { name: "拖动排序：第 1 题" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑第 2 题题干" }));
+    expect(onOpenFormulaEditor).toHaveBeenCalledWith("stem", 1);
+    await user.click(screen.getByRole("button", { name: "下移第 1 题" }));
+    expect(onUpdateSlide).toHaveBeenCalledWith(expect.objectContaining({
+      questionId: "question-2",
+      questionItems: [
+        expect.objectContaining({ questionId: "question-2" }),
+        expect.objectContaining({ questionId: "question-1" }),
+      ],
+    }));
+  });
 });

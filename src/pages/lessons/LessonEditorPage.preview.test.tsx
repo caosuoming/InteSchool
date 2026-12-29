@@ -841,6 +841,85 @@ describe("LessonEditorPage preview query", () => {
     expect(screen.getAllByText("q2题干")).toHaveLength(2);
   });
 
+  it("edits any question, extracts its image and persists their new order", async () => {
+    const [multi] = createLessonQuestionSlides([question("q1"), question("q2"), question("q3")], "multiple");
+    multi.questionItems![1].snapshot.stem = '第二题<img src="/api/files/second.png" alt="第二题图" />';
+    multi.questionItems = multi.questionItems!.map((item) => ({
+      ...item,
+      snapshot: { ...item.snapshot, stem: item.snapshot.stem.replace(/q2题干(?=<img)/, "") },
+    }));
+    mocks.getCourseware.mockResolvedValue({ ...courseware, slides: [multi] });
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+
+    await waitFor(() => expect(document.querySelector("[data-lesson-slide-canvas] img[alt='第二题图']")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "属性" }));
+    await screen.findByRole("button", { name: "编辑第 2 题题干" });
+    const canvas = document.querySelector<HTMLElement>("[data-lesson-slide-canvas]")!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => ({}),
+    });
+    const embedded = canvas.querySelector<HTMLImageElement>("img[alt='第二题图']")!;
+    vi.spyOn(embedded, "getBoundingClientRect").mockReturnValue({
+      left: 600, top: 100, width: 200, height: 100, right: 800, bottom: 200, x: 600, y: 100, toJSON: () => ({}),
+    });
+    fireEvent.click(embedded);
+    await waitFor(() => expect(canvas.querySelectorAll("img[alt='第二题图']")).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "返回页面属性" }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑第 2 题题干" }));
+    expect(await screen.findByRole("heading", { name: "编辑第 2 题题干" })).toBeInTheDocument();
+    const formulaEditor = document.querySelector<HTMLElement>("[contenteditable='true']")!;
+    formulaEditor.innerHTML = "第二题修改后";
+    fireEvent.click(screen.getAllByRole("button", { name: "保存" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "编辑第 2 题题干" })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "下移第 1 题" }));
+    expect(screen.getByText("第 1 题").closest("li")).toHaveTextContent("第二题修改后");
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
+    const saved = mocks.updateCourseware.mock.calls.at(-1)?.[1].slides[0] as LessonCourseware["slides"][number];
+    expect(saved.questionItems?.map((item) => item.questionId)).toEqual(["q2", "q1", "q3"]);
+    expect(saved.questionItems?.[0].snapshot.stem).toContain("第二题修改后");
+    expect(saved.questionItems?.[0].snapshot.stem).not.toContain("second.png");
+    expect(saved.questionSnapshot).toEqual(saved.questionItems?.[0].snapshot);
+    expect(saved.questionId).toBe("q2");
+    expect(saved.elements?.find((element) => element.kind === "image" && element.src === "/api/files/second.png"))
+      .toMatchObject({ questionSection: "stem", questionIndex: 0, x: 60, y: 20 });
+
+    fireEvent.click(screen.getByRole("button", { name: "下载" }));
+    await waitFor(() => expect(mocks.offlineDownload).toHaveBeenCalled());
+    expect(mocks.offlineDownload.mock.calls.at(-1)?.[0].slides[0].questionItems.map((item: { questionId?: string }) => item.questionId))
+      .toEqual(["q2", "q1", "q3"]);
+  });
+
+  it("persists a keyboard drag reorder of questions", async () => {
+    const [multi] = createLessonQuestionSlides([question("q1"), question("q2")], "multiple");
+    mocks.getCourseware.mockResolvedValue({ ...courseware, slides: [multi] });
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+    await screen.findByText("q2题干");
+    fireEvent.click(screen.getByRole("button", { name: "属性" }));
+    const handle = await screen.findByRole("button", { name: "拖动排序：第 2 题" });
+    document.querySelectorAll<HTMLElement>("[data-question-editor-index]").forEach((row, index) => {
+      const top = index * 120;
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+        left: 0, top, width: 220, height: 110, right: 220, bottom: top + 110, x: 0, y: top, toJSON: () => ({}),
+      });
+    });
+
+    handle.focus();
+    fireEvent.keyDown(handle, { code: "Space", key: " " });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    fireEvent.keyDown(handle, { code: "ArrowUp", key: "ArrowUp" });
+    fireEvent.keyDown(handle, { code: "Space", key: " " });
+    await waitFor(() => expect(screen.getByText("第 1 题").closest("li")).toHaveTextContent("q2题干"));
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
+    const saved = mocks.updateCourseware.mock.calls.at(-1)?.[1].slides[0] as LessonCourseware["slides"][number];
+    expect(saved.questionItems?.map((item) => item.questionId)).toEqual(["q2", "q1"]);
+    expect(saved.questionId).toBe("q2");
+  });
+
   it("prefers the basket matching the lesson audience and can remove the inserted question from it", async () => {
     const audienceCourseware = {
       ...courseware,

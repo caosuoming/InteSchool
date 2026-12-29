@@ -1,5 +1,11 @@
 import type { MouseEvent } from "react";
-import type { LessonSlide, LessonSlideQuestionItem, LessonSlideQuestionSnapshot, LessonSlideTextRegion } from "@/types";
+import type {
+  LessonQuestionContentSection,
+  LessonSlide,
+  LessonSlideQuestionItem,
+  LessonSlideQuestionSnapshot,
+  LessonSlideTextRegion,
+} from "@/types";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { QuestionSupplementaryDetails } from "@/components/question/QuestionSupplementaryDetails";
@@ -17,6 +23,13 @@ interface LessonSlideContentProps {
   selectedTextRegion?: LessonSlideTextRegion | null;
   onSelectTextRegion?: (region: LessonSlideTextRegion) => void;
   onExtractInlineImage?: (region: "title" | "content", image: HTMLImageElement, root: HTMLElement) => void;
+  onExtractQuestionImage?: (
+    questionIndex: number,
+    section: Exclude<LessonQuestionContentSection, "supplementary">,
+    image: HTMLImageElement,
+    root: HTMLElement,
+    optionIndex?: number,
+  ) => void;
   className?: string;
 }
 
@@ -28,6 +41,7 @@ export function LessonSlideContent({
   selectedTextRegion,
   onSelectTextRegion,
   onExtractInlineImage,
+  onExtractQuestionImage,
   className,
 }: LessonSlideContentProps) {
   const visibility = {
@@ -108,8 +122,9 @@ export function LessonSlideContent({
         data-question-count={questions.length} data-multi-question-page={multiple ? "true" : "false"}>
         {questions.map((item, index) => <LessonQuestionContent key={`${item.questionId}-${index}`}
           slide={slide} item={item} questionNumber={questionNumber === undefined ? undefined : questionNumber + index}
-          visibility={visibility} editable={editable && !multiple} selectedTextRegion={selectedTextRegion}
-          onSelectTextRegion={onSelectTextRegion}
+          visibility={visibility} editable={editable} selectedTextRegion={selectedTextRegion}
+          onSelectTextRegion={onSelectTextRegion} onExtractQuestionImage={onExtractQuestionImage}
+          questionIndex={index}
           compact={multiple} />)}
       </div>
     );
@@ -140,23 +155,42 @@ interface LessonQuestionContentProps extends Omit<LessonSlideContentProps, "ques
   item: LessonSlideQuestionItem;
   visibility: LessonQuestionContentVisibility;
   compact: boolean;
+  questionIndex: number;
 }
 
 function LessonQuestionContent({
   slide, item, visibility, questionNumber, editable = false,
-  selectedTextRegion, onSelectTextRegion, compact,
+  selectedTextRegion, onSelectTextRegion, onExtractQuestionImage, compact, questionIndex,
 }: LessonQuestionContentProps) {
   const question: LessonSlideQuestionSnapshot = item.snapshot;
-  const textRegionProps = (region: LessonSlideTextRegion) => ({
+  const textRegionProps = (
+    region: LessonSlideTextRegion | "answer" | "analysis",
+    section?: Exclude<LessonQuestionContentSection, "supplementary">,
+  ) => ({
     onClick: editable ? (event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
-      onSelectTextRegion?.(region);
+      if (event.target instanceof HTMLImageElement && onExtractQuestionImage) {
+        const root = event.target.closest<HTMLElement>(".question-rich-content");
+        if (root) {
+          event.preventDefault();
+          const option = event.target.closest<HTMLElement>("[data-question-option-index]");
+          onExtractQuestionImage(
+            questionIndex,
+            section || (region === "title" || region === "content" ? "stem" : region),
+            event.target,
+            root,
+            option ? Number(option.dataset.questionOptionIndex) : undefined,
+          );
+          return;
+        }
+      }
+      if (region !== "answer" && region !== "analysis") onSelectTextRegion?.(region);
     } : undefined,
     className: cn(
       editable && "cursor-text select-text rounded outline-none transition-shadow [&_img]:cursor-move",
       editable && selectedTextRegion === region && "ring-2 ring-gold-400 ring-offset-2",
     ),
-    style: slide.textStyles?.[region]?.fontSize
+    style: region !== "answer" && region !== "analysis" && region !== "title" && region !== "content" && slide.textStyles?.[region]?.fontSize
       ? { fontSize: `${slide.textStyles[region]?.fontSize}px` }
       : undefined,
   });
@@ -192,6 +226,7 @@ function LessonQuestionContent({
               {question.options.map((option, index) => (
                 <div
                   key={`${slide.id}-${item.questionId}-option-${index}`}
+                  data-question-option-index={index}
                   className="flex items-start gap-3 rounded-lg border border-ink-100 bg-mist/40 p-3"
                 >
                   <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-ink-900 font-mono text-sm text-paper">
@@ -218,7 +253,8 @@ function LessonQuestionContent({
               {visibility.answer && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
                   <div className="mb-1 text-xs font-medium text-emerald-700">参考答案</div>
-                  <MathHtml className="question-answer-content text-sm font-medium text-emerald-900">
+                  <MathHtml {...textRegionProps("answer")}
+                    className={cn("question-answer-content text-sm font-medium text-emerald-900", textRegionProps("answer").className)}>
                     {question.answer || "暂无答案"}
                   </MathHtml>
                 </div>
@@ -226,7 +262,8 @@ function LessonQuestionContent({
               {visibility.analysis && (
                 <div className="rounded-lg border border-gold-200 bg-gold-50 p-3">
                   <div className="mb-1 text-xs font-medium text-gold-700">解析</div>
-                  <MathHtml className="text-sm text-ink-800">
+                  <MathHtml {...textRegionProps("analysis")}
+                    className={cn("text-sm text-ink-800", textRegionProps("analysis").className)}>
                     {question.analysis || "暂无解析"}
                   </MathHtml>
                 </div>

@@ -145,4 +145,28 @@ describe("LessonSlideContent", () => {
     await user.click(screen.getByText("题干内容"));
     expect(onSelectTextRegion).toHaveBeenCalledWith("stem");
   });
+
+  it("selects text and extracts images from every question on a multi-question page", async () => {
+    const user = userEvent.setup();
+    const onSelectTextRegion = vi.fn();
+    const onExtractQuestionImage = vi.fn();
+    const multiple: LessonSlide = {
+      ...slide,
+      questionItems: [
+        { questionId: "question-1", snapshot: slide.questionSnapshot! },
+        { questionId: "question-2", snapshot: {
+          ...slide.questionSnapshot!, stem: '第二题<img src="/api/files/second.png" alt="第二题图" />',
+        } },
+      ],
+    };
+    render(<LessonSlideContent slide={multiple} editable questionVisibility={{ options: true }}
+      onSelectTextRegion={onSelectTextRegion} onExtractQuestionImage={onExtractQuestionImage} />);
+
+    await user.click(screen.getByText("题干内容"));
+    expect(onSelectTextRegion).toHaveBeenCalledWith("stem");
+    await user.click(screen.getByAltText("第二题图"));
+    expect(onExtractQuestionImage).toHaveBeenCalledWith(
+      1, "stem", expect.any(HTMLImageElement), expect.any(HTMLElement), undefined,
+    );
+  });
 });

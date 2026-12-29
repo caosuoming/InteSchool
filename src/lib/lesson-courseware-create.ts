@@ -47,6 +47,7 @@ function createQuestionImageElement(
     width: 30,
     height: 20,
     questionSection,
+    questionIndex: 0,
   };
 }
 
