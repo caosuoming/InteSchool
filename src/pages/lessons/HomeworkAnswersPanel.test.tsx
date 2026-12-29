@@ -77,6 +77,39 @@ describe("HomeworkAnswersPanel", () => {
     expect(image).toHaveAttribute("loading", "lazy");
   });
 
+  it("shows only answers in four columns without analysis when choice-only mode is enabled", async () => {
+    const user = userEvent.setup();
+    render(<HomeworkAnswersPanel answers={[{
+      id: "choice-images", subject: "数学", title: "选择题答案", assignedDate: "2026-12-29",
+      questions: [
+        { id: "choice", number: 1, answer: "B![答案图](/api/files/answer.png)", analysis: "不应显示的解析", type: "single", isChoice: true },
+        { id: "written", number: 2, answer: "42", analysis: "填空题解析", type: "short", isChoice: false },
+      ],
+    }]} />);
+    expect(screen.getByText("不应显示的解析")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "只显示选择题答案" }));
+
+    const list = screen.getByTestId("homework-answer-question-list");
+    expect(list).toHaveAttribute("data-columns", "4");
+    expect(list).toHaveClass("sm:grid-cols-4");
+    expect(screen.getByText("第 1 题")).toBeInTheDocument();
+    expect(screen.queryByText("第 2 题")).not.toBeInTheDocument();
+    expect(screen.queryByText("不应显示的解析")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("homework-answer-analysis")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "答案图" })).toHaveAttribute("src", "/api/files/answer.png");
+
+    await user.click(screen.getByRole("checkbox", { name: "只显示选择题答案" }));
+    expect(screen.getByText("不应显示的解析")).toBeInTheDocument();
+    expect(screen.getByText("第 2 题")).toBeInTheDocument();
+  });
+
+  it("uses a narrow subject navigation column", () => {
+    render(<HomeworkAnswersPanel answers={answers} />);
+    expect(screen.getByRole("navigation", { name: "答案学科" })).toHaveClass("sm:w-24");
+    expect(screen.getByRole("navigation", { name: "答案学科" })).not.toHaveClass("sm:w-40");
+  });
+
   it("uses shared pen and eraser settings and provides fullscreen", async () => {
     const user = userEvent.setup();
     render(<HomeworkAnswersPanel answers={answers} />);

@@ -308,6 +308,22 @@ describe("classroomHomeworkAnswers", () => {
     });
   });
 
+  it("preserves answer and analysis image markup without changing the unlock conditions", async () => {
+    const s = state();
+    s.examPapers = [paper("image-answer", { questions: [{
+      id: "q-image", stem: "图示题", answer: "结果![答案图](/api/files/answer.png)",
+      analysis: '<img src="/api/files/analysis.png" alt="解析图">', type: "single", score: 5,
+    }] })];
+    await runWithState(s, async () => {
+      expect(classroomHomeworkAnswers("school-1", "class-1")[0].questions[0]).toMatchObject({
+        answer: "结果![答案图](/api/files/answer.png)",
+        analysis: '<img src="/api/files/analysis.png" alt="解析图">',
+        isChoice: true,
+      });
+      expect(classroomHomeworkAnswers("school-1", "class-2")).toEqual([]);
+    });
+  });
+
   it("never unlocks answers with another class's usage records", async () => {
     const s = state();
     s.homeworkClassOverviewRecords = [];
