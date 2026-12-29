@@ -93,10 +93,11 @@ function hitPoint3D(
   screenY: number,
   camera: Camera3D,
   center: { x: number; y: number },
+  selectedId: string | null,
 ): { id: string; projected: ProjectedPoint3; distance: number } | null {
   let best: { id: string; projected: ProjectedPoint3; distance: number } | null = null;
   for (const object of document.objects) {
-    if (!isPoint3D(object) || !object.visible) continue;
+    if (!isPoint3D(object) || !object.visible || object.style?.hideAnchor && object.id !== selectedId) continue;
     const point = resolvePoint3(document, object.id);
     if (!point) continue;
     const projected = projectPoint3(point, camera, center);
@@ -142,7 +143,7 @@ function hitObject3D(
   camera: Camera3D,
   center: { x: number; y: number },
 ): string | null {
-  const point = hitPoint3D(document, screenX, screenY, camera, center);
+  const point = hitPoint3D(document, screenX, screenY, camera, center, null);
   if (point) return point.id;
   let bestId: string | null = null;
   let bestDistance = 10;
@@ -296,6 +297,7 @@ function drawScene(ctx: CanvasRenderingContext2D, options: DrawOptions) {
     if (!object.visible && !pendingSet.has(object.id)) continue;
     if (isPoint3D(object)) {
       if (object.style?.axisOrigin) continue;
+      if (object.style?.hideAnchor && object.id !== selectedId && !pendingSet.has(object.id)) continue;
       const world = resolvePoint3(document, object.id);
       if (!world) continue;
       points.push({
@@ -675,7 +677,7 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== undefined && event.button !== 0) return;
     const screen = localPoint(event.clientX, event.clientY);
-    const hit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center);
+    const hit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center, selectedId);
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
@@ -764,7 +766,7 @@ export const GeoCanvas3D = forwardRef<GeoCanvas3DHandle, Canvas3DProps>(function
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.moved || readOnly) return;
     const screen = localPoint(event.clientX, event.clientY);
-    const pointHit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center);
+    const pointHit = hitPoint3D(document, screen.x, screen.y, cameraRef.current, center, selectedId);
     const objectHit = hitObject3D(document, screen.x, screen.y, cameraRef.current, center);
     if (pointHit || objectHit) {
       onSelectObject(objectHit);

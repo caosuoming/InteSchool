@@ -71,9 +71,25 @@ export function mathLabPointLabel(groupIndex: number, pointIndex: number): strin
 /** 每个课堂立体展示区都有独立分组，顶点从 A₁、A₂……依次命名。 */
 export function labelMathLabGroup(document: SolidDocument, groupIndex: number): SolidDocument {
   let pointIndex = 0;
+  let prismVertexIndex = 0;
+  const pointLabels = new Set(document.objects.filter(isPoint3D).map((point) => point.label));
+  const prismLowerLabels = new Set(document.objects.filter(isPoint3D).flatMap((point) => {
+    const match = /^(.+)₁$/u.exec(point.label);
+    return match && pointLabels.has(match[1]) ? [match[1]] : [];
+  }));
+  const renamedLowerLabels = new Map<string, string>();
   return {
     objects: document.objects.map((object) => {
       if (!isPoint3D(object) || object.style?.axisOrigin || object.style?.axisLabel) return object;
+      const upperMatch = /^(.+)₁$/u.exec(object.label);
+      const renamedLower = upperMatch ? renamedLowerLabels.get(upperMatch[1]) : undefined;
+      if (renamedLower) return { ...object, label: `${renamedLower}₁` };
+      if (prismLowerLabels.has(object.label)) {
+        const label = mathLabGroupLabel(groupIndex + prismVertexIndex);
+        prismVertexIndex += 1;
+        renamedLowerLabels.set(object.label, label);
+        return { ...object, label };
+      }
       const label = mathLabPointLabel(groupIndex, pointIndex);
       pointIndex += 1;
       return { ...object, label };

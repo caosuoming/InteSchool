@@ -175,6 +175,32 @@ describe("geometry3d core", () => {
     expect(cone.document.objects.filter((object) => isFace3D(object))).toHaveLength(21);
   });
 
+  it("圆柱、圆锥保留圆滑底面，隐藏圆周密集顶点而保留圆锥顶点", () => {
+    const empty: SolidDocument = { objects: [] };
+    const cylinder = addCylinder(empty);
+    expect(cylinder.document.objects.filter(isPoint3D)).toHaveLength(40);
+    expect(cylinder.document.objects.filter(isPoint3D).every((point) => point.style?.hideAnchor && !point.style?.showLabel)).toBe(true);
+    const cone = addCone(empty);
+    const conePoints = cone.document.objects.filter(isPoint3D);
+    expect(conePoints).toHaveLength(21);
+    expect(conePoints.slice(0, -1).every((point) => point.style?.hideAnchor && !point.style?.showLabel)).toBe(true);
+    expect(conePoints.at(-1)?.style?.hideAnchor).not.toBe(true);
+    expect(conePoints.at(-1)?.style?.showLabel).not.toBe(false);
+    expect(addCylinder(empty, 1.6, 3.2, 12).pointIds).toHaveLength(24);
+    expect(addCone(empty, 1.8, 3.2, 12).pointIds).toHaveLength(13);
+    expect(addCylinder(empty, 1.6, 3.2, 2).pointIds).toHaveLength(16);
+  });
+
+  it("棱柱上底面沿用下底面对应字母并添加下标一", () => {
+    for (const created of [addPrism({ objects: [] }), addRegularPrism({ objects: [] }), addCuboid({ objects: [] })]) {
+      const labels = new Map(created.document.objects.filter(isPoint3D).map((point) => [point.id, point.label]));
+      const lowerCount = created.pointIds.length / 2;
+      const lower = created.pointIds.slice(0, lowerCount).map((id) => labels.get(id));
+      const upper = created.pointIds.slice(lowerCount).map((id) => labels.get(id));
+      expect(upper).toEqual(lower.map((label) => `${label}₁`));
+    }
+  });
+
   it("adds prism/pyramid and supports midpoints and visible toggles", () => {
     const prism = addPrism({ objects: [] });
     expect(prism.pointIds).toHaveLength(6);
