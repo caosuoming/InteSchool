@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCuboid, addPoint3, DEFAULT_CAMERA, isEdge3D, isPoint3D } from "@/lib/geometry3d";
+import { addCuboid, addPoint3, addPrism, addRegularPrism, DEFAULT_CAMERA, isEdge3D, isPoint3D } from "@/lib/geometry3d";
 import { addPoint, linearBounds } from "@/lib/geometry2d";
 import { isEdgeOccluded3D } from "@/lib/geometry3d-occlusion";
 import { parseMathLabExperiment, serializeMathLabExperiment } from "@/lib/math-lab-material";
@@ -16,7 +16,19 @@ describe("课堂数学实验几何辅助", () => {
     expect(mathLabGroupLabel(26)).toBe("AA");
     expect(createMathLabSolidDisplay(0).objects.filter(isPoint3D).slice(0, 3).map((point) => point.label)).toEqual(["A₁", "A₂", "A₃"]);
     expect(createMathLabSolidDisplay(1).objects.filter(isPoint3D)[0].label).toBe("B₁");
-    expect(labelMathLabGroup(addCuboid({ objects: [] }).document, 2).objects.filter(isPoint3D).at(-1)?.label).toBe("C₈");
+    expect(labelMathLabGroup(addCuboid({ objects: [] }).document, 2).objects.filter(isPoint3D).at(-1)?.label).toBe("F₁");
+  });
+
+  it("课堂棱柱下底面使用字母，上底面使用对应字母的下标一", () => {
+    for (const model of [addPrism({ objects: [] }), addRegularPrism({ objects: [] })]) {
+      const labels = labelMathLabGroup(model.document, 0).objects.filter(isPoint3D).map((point) => point.label);
+      const count = labels.length / 2;
+      expect(labels.slice(count)).toEqual(labels.slice(0, count).map((label) => `${label}₁`));
+    }
+    expect(labelMathLabGroup(addPrism({ objects: [] }).document, 0).objects.filter(isPoint3D).map((point) => point.label))
+      .toEqual(["A", "B", "C", "A₁", "B₁", "C₁"]);
+    expect(labelMathLabGroup(addCuboid({ objects: [] }).document, 2).objects.filter(isPoint3D).map((point) => point.label))
+      .toEqual(["C", "D", "E", "F", "C₁", "D₁", "E₁", "F₁"]);
   });
 
   it("2D 坐标轴直接连接两个已选点，只将箭头末端延长一小段", () => {

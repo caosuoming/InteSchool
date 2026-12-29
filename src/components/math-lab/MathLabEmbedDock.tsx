@@ -201,14 +201,15 @@ export function MathLabEmbedDock({
       </button>)}
     </aside>
 
-    <Modal open={open !== null} onClose={() => setOpen(null)} title={`${dimensionLabel}工具`}
-      description={session ? `当前实验：${session.title || "数学实验"}。勾选工具加入快捷工具，取消勾选即移除。` : "可添加新实验；已有实验请先点击对应素材区。"}
+    <Modal open={open !== null} onClose={() => setOpen(null)} title={toolsCollapsed ? undefined : `${dimensionLabel}工具`}
+      description={toolsCollapsed ? undefined : session ? `当前实验：${session.title || "数学实验"}。勾选工具加入快捷工具，取消勾选即移除。` : "可添加新实验；已有实验请先点击对应素材区。"}
+      accessibleLabel={toolsCollapsed ? "快捷工具" : undefined}
       size="lg" nonModal className="max-w-3xl">
       <div className="flex items-stretch gap-4" data-testid={`math-lab-${dimension}-classroom-tools`}>
-        <div data-testid="math-lab-classroom-vertical-title"
+        {!toolsCollapsed && <div data-testid="math-lab-classroom-vertical-title"
           className="flex w-9 shrink-0 items-center justify-center rounded-lg border border-gold-200 bg-gold-50/70 py-3 text-sm font-bold tracking-[0.3em] text-gold-800 [writing-mode:vertical-rl]">
           {dimensionLabel}工具
-        </div>
+        </div>}
         <div className="min-w-0 flex-1 space-y-3">
           <section aria-label="快捷工具区域" className="rounded-lg border border-gold-200 bg-gold-50/50 p-2">
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -220,16 +221,18 @@ export function MathLabEmbedDock({
                   onClick={() => { setToolsCollapsed((current) => !current); setActiveGroup(null); setAdvancedOpen(false); }}>
                   {toolsCollapsed ? <ChevronDown className="mr-0.5 inline h-3.5 w-3.5" /> : <ChevronUp className="mr-0.5 inline h-3.5 w-3.5" />}{toolsCollapsed ? "展开" : "折叠"}
                 </button>
-                {dimension === "3d" && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
+                {dimension === "3d" && <button type="button" aria-label="添加新实验" className="rounded px-2 py-1 text-[11px] font-medium text-gold-800 hover:bg-paper"
+                  onClick={() => { onAddExperiment(dimension); setOpen(null); }}><FlaskConical className="mr-0.5 inline h-3.5 w-3.5" />添加新实验</button>}
+                {!toolsCollapsed && dimension === "3d" && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
                   aria-label={session?.showAxes ? "隐藏坐标系" : "显示坐标系"} aria-pressed={session?.showAxes ?? true}
                   title="一键隐藏或显示原来的三维坐标系，不影响网格与作图坐标轴"
                   onClick={() => actions?.toggleAxes()}>{session?.showAxes ? <EyeOff className="mr-0.5 inline h-3.5 w-3.5" /> : <Eye className="mr-0.5 inline h-3.5 w-3.5" />}{session?.showAxes ? "隐藏坐标系" : "显示坐标系"}</button>}
                 {!toolsCollapsed && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-500 hover:bg-paper" disabled={!actions}
                   aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)}>更多编辑与视图</button>}
-                <button type="button" className="rounded p-1 text-ink-500 hover:bg-paper" aria-label="恢复默认快捷工具" title="恢复默认快捷工具"
+                {!toolsCollapsed && <button type="button" className="rounded p-1 text-ink-500 hover:bg-paper" aria-label="恢复默认快捷工具" title="恢复默认快捷工具"
                   onClick={() => saveQuickActions({ ...quickActions, [dimension]: [...DEFAULT_MATH_LAB_QUICK_ACTIONS[dimension]] })}>
                   <RotateCcw className="h-3.5 w-3.5" />
-                </button>
+                </button>}
               </div>
             </div>
             <div role="toolbar" aria-label="快捷工具" data-testid={`math-lab-${dimension}-quick-tools`} className="flex min-h-9 flex-wrap gap-1.5">
@@ -267,7 +270,7 @@ export function MathLabEmbedDock({
                         aria-label={item.label} onChange={() => toggleQuickAction(item.action)} className="h-3.5 w-3.5 accent-[#b8860b]" />
                       <item.icon className="h-3.5 w-3.5" />{item.label}
                     </label>)}
-                    {group.id === "auxiliary" && <button type="button" className="mt-1 flex items-center gap-2 rounded border-t border-ink-100 px-2 py-2 text-left text-xs font-semibold text-gold-800 hover:bg-gold-50"
+                    {group.id === "auxiliary" && dimension === "2d" && <button type="button" className="mt-1 flex items-center gap-2 rounded border-t border-ink-100 px-2 py-2 text-left text-xs font-semibold text-gold-800 hover:bg-gold-50"
                       onClick={() => { onAddExperiment(dimension); setOpen(null); }}>
                       <FlaskConical className="h-4 w-4" />添加新实验
                     </button>}

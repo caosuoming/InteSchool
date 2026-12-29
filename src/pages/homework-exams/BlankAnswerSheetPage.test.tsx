@@ -36,13 +36,14 @@ describe("独立空白答题卡制作", () => {
     expect(screen.getAllByTestId("blank-sheet-page").length).toBeGreaterThanOrEqual(1);
   });
 
-  it("prints four fiducials and every choice-position fiducial on each page", () => {
+  it("prints four fiducials and two calibration dots without option fiducials", () => {
     const { container } = mount();
     for (const page of screen.getAllByTestId("blank-sheet-page")) {
       expect(page.querySelectorAll("[data-answer-sheet-fiducial]")).toHaveLength(4);
       expect(page.querySelector("[data-fiducial-variant='plain']")).not.toBeNull();
     }
-    expect(container.querySelectorAll(".blank-sheet-choice [data-answer-sheet-option-fiducial]")).toHaveLength(44);
+    expect(container.querySelectorAll(".blank-sheet-choice [data-answer-sheet-option-fiducial]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-answer-sheet-calibration]")).toHaveLength(2);
   });
 
   it("prints each essay full score even though blank sheets do not show stems", () => {

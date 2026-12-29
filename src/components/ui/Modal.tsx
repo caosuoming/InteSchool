@@ -9,6 +9,8 @@ interface ModalProps {
   onClose: () => void;
   title?: ReactNode;
   description?: ReactNode;
+  /** 隐藏可视标题时仍为无障碍对话框提供名称。 */
+  accessibleLabel?: string;
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl" | "full";
@@ -29,6 +31,7 @@ export function Modal({
   onClose,
   title,
   description,
+  accessibleLabel,
   children,
   footer,
   size = "md",
@@ -59,7 +62,7 @@ export function Modal({
       <DraggableModalSurface
         role={nonModal ? "dialog" : undefined}
         aria-modal={nonModal ? false : undefined}
-        aria-label={nonModal && typeof title === "string" ? title : undefined}
+        aria-label={nonModal ? accessibleLabel ?? (typeof title === "string" ? title : undefined) : undefined}
         className={cn(
           "relative bg-paper rounded-xl shadow-2xl border border-ink-100 w-full max-h-[90vh] flex flex-col animate-scale-in",
           sizeClass[size],

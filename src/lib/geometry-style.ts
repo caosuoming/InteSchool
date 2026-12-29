@@ -23,6 +23,8 @@ export interface GeoStyle {
   axisLabel?: boolean;
   /** 是否绘制标签文字。 */
   showLabel?: boolean;
+  /** 圆周构造点仅用于维持底面曲线，默认不绘制或响应命中；选中时仍显示。 */
+  hideAnchor?: boolean;
 }
 
 export type GeoStyleKind =
@@ -119,6 +121,7 @@ export function sanitizeGeoStyle(input: unknown): GeoStyle {
     if (fillOpacity !== undefined) style.fillOpacity = fillOpacity;
   }
   if (typeof raw.showLabel === "boolean") style.showLabel = raw.showLabel;
+  if (typeof raw.hideAnchor === "boolean") style.hideAnchor = raw.hideAnchor;
   for (const key of ["arrow", "axis", "axisOrigin", "axisLabel"] as const) {
     if (typeof raw[key] === "boolean") style[key] = raw[key];
   }

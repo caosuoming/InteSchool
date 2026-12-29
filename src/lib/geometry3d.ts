@@ -586,6 +586,20 @@ export function addEdge3(
 
 const FACE_COLORS = ["#5A95BF", "#D4A24C", "#7FB3D5", "#E8BD66", "#3D77A1", "#B8842F"];
 
+/** 上底面与下底面按顶点顺序一一对应，使用 A 与 A₁ 的数学标记。 */
+function labelPrismVertexPairs(document: SolidDocument, pointIds: string[]): SolidDocument {
+  const lowerCount = pointIds.length / 2;
+  const lowerLabels = new Map(document.objects.filter(isPoint3D).map((point) => [point.id, point.label]));
+  const upperIds = new Map(pointIds.slice(lowerCount).map((id, index) => [id, pointIds[index]]));
+  return {
+    objects: document.objects.map((object) => {
+      const lowerId = isPoint3D(object) ? upperIds.get(object.id) : undefined;
+      const lowerLabel = lowerId ? lowerLabels.get(lowerId) : undefined;
+      return lowerLabel ? { ...object, label: `${lowerLabel}₁` } : object;
+    }),
+  };
+}
+
 export function addFace3(
   document: SolidDocument,
   pointIds: string[],
@@ -683,7 +697,7 @@ function appendBox(
   for (const face of faces) {
     next = addFace3(next, face.map((index) => pointIds[index])).document;
   }
-  return { document: next, pointIds };
+  return { document: labelPrismVertexPairs(next, pointIds), pointIds };
 }
 
 export function addCuboid(
@@ -729,7 +743,7 @@ export function addPrism(document: SolidDocument): { document: SolidDocument; po
   for (const face of faces) {
     next = addFace3(next, face.map((index) => pointIds[index])).document;
   }
-  return { document: next, pointIds };
+  return { document: labelPrismVertexPairs(next, pointIds), pointIds };
 }
 
 export function addPyramid(document: SolidDocument): { document: SolidDocument; pointIds: string[] } {
@@ -806,7 +820,7 @@ function appendPrismSolid(
   for (const face of faces) {
     next = addFace3(next, face.map((index) => pointIds[index])).document;
   }
-  return { document: next, pointIds };
+  return { document: labelPrismVertexPairs(next, pointIds), pointIds };
 }
 
 /** 底面多边形与顶点生成棱锥（含底面与侧面）。 */
@@ -880,32 +894,48 @@ export function addTetrahedron(
   return appendPyramidSolid(document, regularPolygonRing(2, 3, -1.4), { x: 0, y: 0, z: 2 });
 }
 
-/** 圆柱：用正多边形近似圆底面的直棱柱，便于在棱面模型中继续编辑。 */
+/** 保留圆周的几何分段，只隐藏密集锚点，避免将圆底误画成少边形。 */
+function hideCircularBaseAnchors(
+  document: SolidDocument,
+  pointIds: string[],
+  apex: boolean,
+): SolidDocument {
+  const hidden = new Set(apex ? pointIds.slice(0, -1) : pointIds);
+  return {
+    objects: document.objects.map((object) => isPoint3D(object) && hidden.has(object.id)
+      ? { ...object, style: mergeGeoStyle(object.style, { hideAnchor: true, showLabel: false }) }
+      : object),
+  };
+}
+
+/** 圆柱：以足够细的圆周分段保持圆底外观，不显示密集顶点。 */
 export function addCylinder(
   document: SolidDocument,
   radius = 1.6,
   height = 3.2,
   sides = 20,
 ): { document: SolidDocument; pointIds: string[] } {
-  return appendPrismSolid(
+  const created = appendPrismSolid(
     document,
     regularPolygonRing(radius, Math.max(8, Math.min(36, Math.round(sides))), -height / 2),
     { x: 0, y: 0, z: height },
   );
+  return { document: hideCircularBaseAnchors(created.document, created.pointIds, false), pointIds: created.pointIds };
 }
 
-/** 圆锥：用正多边形近似圆底面的棱锥。 */
+/** 圆锥：与圆柱保留同样的圆底外观，只显示可辨认的顶点。 */
 export function addCone(
   document: SolidDocument,
   radius = 1.8,
   height = 3.2,
   sides = 20,
 ): { document: SolidDocument; pointIds: string[] } {
-  return appendPyramidSolid(
+  const created = appendPyramidSolid(
     document,
     regularPolygonRing(radius, Math.max(8, Math.min(36, Math.round(sides))), -height / 2),
     { x: 0, y: 0, z: height / 2 },
   );
+  return { document: hideCircularBaseAnchors(created.document, created.pointIds, true), pointIds: created.pointIds };
 }
 
 export function movePoint3(document: SolidDocument, pointId: string, coordinates: Vec3): SolidDocument {

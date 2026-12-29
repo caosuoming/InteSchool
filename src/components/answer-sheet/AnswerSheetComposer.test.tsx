@@ -77,14 +77,15 @@ describe("AnswerSheetComposer", () => {
     expect(pages[1].querySelectorAll(".answer-sheet-fiducial-block")).toHaveLength(4);
   });
 
-  it("prints a fiducial beside every concentrated option", () => {
+  it("omits option fiducials and prints two calibration dots per page", () => {
     const { container } = renderComposer({ initialSettings: { mode: "blank" } });
     for (const question of questions.slice(0, 2)) {
       const option = container.querySelector(`[data-question-id='${question.id}'] [data-answer-sheet-choice-option]`);
       expect(option).toHaveAttribute("data-option-index", "0");
-      expect(option?.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(1);
+      expect(option?.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(0);
     }
-    expect(container.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(8);
+    expect(container.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-answer-sheet-calibration]")).toHaveLength(2);
   });
 
   it.each(["blank", "with-questions"] as const)("prints the full score after every essay number in %s mode", (mode) => {

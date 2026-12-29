@@ -83,4 +83,35 @@ describe("MathLabEmbedDock 2D/3D classroom tools", () => {
     expect(screen.getByTestId("math-lab-embed-dock-models")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "正方体" })).toBeInTheDocument();
   });
+
+  it("在 3D 快捷工具栏把添加新实验放在折叠后面", () => {
+    const onAddExperiment = vi.fn();
+    render(<MathLabEmbedDock showModels onAddExperiment={onAddExperiment} />);
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+
+    const quickSection = screen.getByRole("region", { name: "快捷工具区域" });
+    const buttons = Array.from(quickSection.querySelectorAll("button"), (button) => button.getAttribute("aria-label") || button.textContent);
+    expect(buttons.indexOf("添加新实验")).toBeGreaterThan(buttons.indexOf("折叠"));
+    expect(buttons.indexOf("添加新实验")).toBeLessThan(buttons.indexOf("恢复默认快捷工具"));
+    fireEvent.click(screen.getByRole("button", { name: "添加新实验" }));
+    expect(onAddExperiment).toHaveBeenCalledWith("3d");
+  });
+
+  it("折叠后仅保留快捷工具栏目，不显示弹窗标题、注释和竖向标题", () => {
+    render(<MathLabEmbedDock showModels />);
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    expect(screen.getByRole("heading", { name: "3D工具" })).toBeInTheDocument();
+    expect(screen.getByText("可添加新实验；已有实验请先点击对应素材区。")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "折叠" }));
+
+    const dialog = screen.getByRole("dialog", { name: "快捷工具" });
+    expect(within(dialog).getByRole("toolbar", { name: "快捷工具" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("heading", { name: "3D工具" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/当前实验：|可添加新实验/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId("math-lab-classroom-vertical-title")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "工具组" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId("math-lab-embed-dock-status")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "添加新实验" })).toBeInTheDocument();
+  });
 });

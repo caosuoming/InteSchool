@@ -48,7 +48,8 @@ import { captureAnswerSheetRecognition } from "@/lib/answer-sheet-recognition";
 import type { AnswerSheetScanStructure } from "@/types/scanner";
 import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
-import { AnswerSheetFiducialMarkers, AnswerSheetOptionFiducial } from "./AnswerSheetFiducialMarkers";
+import { AnswerSheetFiducialMarkers } from "./AnswerSheetFiducialMarkers";
+import { AnswerSheetCalibrationDots } from "@/lib/answer-sheet-template";
 import {
   captureAnswerSheetLayout,
   matchingAnswerSheetLayout,
@@ -388,7 +389,7 @@ function ChoiceAnswer({ number, optionCount, direction = "horizontal", grouped =
               ? "font-mono text-xs text-ink-900"
               : "min-w-0 flex-1 whitespace-nowrap text-center font-mono text-xs text-ink-900"}
           >
-            {optionFiducials && <AnswerSheetOptionFiducial />}
+            
             [{String.fromCharCode(65 + index)}]
           </span>
         ))}
@@ -577,7 +578,7 @@ function AnswerBox({
         </div>
       )}
       {children && (
-        <div className="min-h-0 flow-root pr-[14mm] pb-[9mm]" data-testid="answer-box-content">
+        <div className="answer-sheet-answer-content min-h-0 flow-root pr-[14mm] pb-[9mm]" data-testid="answer-box-content">
           {children}
         </div>
       )}
@@ -728,7 +729,7 @@ function ChoiceOptions({
                     data-answer-sheet-choice-option={label}
                     data-option-index={index}
                     data-option-count={options.length}>
-                    {optionFiducials && <AnswerSheetOptionFiducial />}
+                    
                     {labelStyle === "brackets" ? `[${label}]` : `${label}.`}
                   </span>
                   {options[index] && (
@@ -834,7 +835,7 @@ function AnswerField({
   onImageLayoutChange: (index: number, layout: AnswerSheetImageLayout) => void;
 }) {
   if (isChoiceQuestion(question)) {
-    return <ChoiceAnswer number={question.label || number} optionCount={question.options?.length || 4} optionFiducials={enhancedPrint} />;
+    return <ChoiceAnswer number={question.label || number} optionCount={question.options?.length || 4} optionFiducials={false} />;
   }
   if (question.type === "judge") return <JudgeAnswer number={question.label || number} hideNumber={hideNumber} />;
   const essayContent = question.type === "essay"
@@ -1546,14 +1547,14 @@ export function AnswerSheetComposer({
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
           onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)}
-          breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={enhancedPrint} />;
+          breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={false} />;
       }
       return <ChoiceQuestionText {...item} editable={!isPreview && !locked}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
         onImageLayoutChange={(part, index, layout) => updateQuestionImageLayout(question.id, part, index, layout)}
-        breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={enhancedPrint} />;
+        breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={false} />;
     }
 
     if (isFillQuestion(question)) {
@@ -1610,7 +1611,7 @@ export function AnswerSheetComposer({
               key={items[0].question.id}
               items={items}
               direction={settings.concentratedChoiceDirection ?? "horizontal"}
-              optionFiducials={enhancedPrint}
+              optionFiducials={false}
             />
           ))}
         </div>
@@ -1677,7 +1678,7 @@ export function AnswerSheetComposer({
 
     return (
       <footer className="pt-2 text-center text-[10px] text-ink-500 border-t border-ink-300">
-        {typeof displayTotalScore === "number" ? `总分：${displayTotalScore}分` : "答题结束后请检查学号与作答内容"}
+        答题结束后请检查学号与作答内容
       </footer>
     );
   };
@@ -1729,7 +1730,7 @@ export function AnswerSheetComposer({
             {wideEditor ? logicalPages.map((indices, columnIndex) => (
               <article
                 key={columnIndex}
-                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
+                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white p-[15mm] text-ink-950 shadow-xl`}
                 style={{
                   width: `${columnWidthMm + PAGE_PADDING_MM * 2}mm`,
                   height: `${paperSize.heightMm}mm`,
@@ -1741,12 +1742,13 @@ export function AnswerSheetComposer({
                 data-editor-page={columnIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={columnIndex === 0} />}
+                {enhancedPrint && <AnswerSheetCalibrationDots side={columnIndex === 0 ? "front" : "back"} />}
                 {renderColumn(indices, columnIndex)}
               </article>
             )) : sheets.map((sheetColumns, sheetIndex) => (
               <article
                 key={sheetIndex}
-                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white p-[8mm] text-ink-950 shadow-xl`}
+                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white p-[15mm] text-ink-950 shadow-xl`}
                 style={{
                   width: `${paperSize.physicalWidthMm}mm`,
                   height: `${paperSize.heightMm}mm`,
@@ -1757,6 +1759,7 @@ export function AnswerSheetComposer({
                 data-paper-page={sheetIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={sheetIndex === 0} />}
+                {enhancedPrint && <AnswerSheetCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />}
                 {!isWidePaper && sheetIndex === 0 && renderHeader()}
                 <div
                   className="answer-sheet-preview-grid grid min-h-0 flex-1"
