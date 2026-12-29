@@ -2068,6 +2068,8 @@ export interface ResourceFilter {
   publishedAnswerSheetOnly?: boolean;
   /** 仅服务端内部：统一题卡查询时限定文档集合。 */
   documentCollection?: "examPapers" | "lectures";
+  /** 展开专辑时只查询该专辑成员；成员独立分页，不占外层列表名额。 */
+  albumId?: string;
 }
 
 export type ResourceSortKey = "updated" | "created" | "title";
@@ -2079,6 +2081,12 @@ export interface ResourcePage<T> {
   relatedItems?: T[];
   /** 当前筛选下各章节的资源数，用于目录徽标。 */
   directoryCounts?: Record<string, string[]>;
+  /** 当前页包含的专辑；专辑在外层列表中只计一个列表项。 */
+  albums?: ResourceFolder[];
+  /** 当前筛选条件下各专辑的完整成员数，不能从当前页文档推断。 */
+  albumTotals?: Record<string, number>;
+  /** 仅 ID 与创建时间，供专辑按完整顺序调整成员，不返回正文。 */
+  albumResourceDates?: Record<string, string>;
   /** \u5f53\u524d\u7b5b\u9009\u4e0b\u7684\u5b8c\u6574 ID \u96c6\u5408\uff08\u4ec5\u76ee\u5f55\u7edf\u8ba1\u65f6\u8fd4\u56de\uff09\u3002 */
   filteredIds?: string[];
 }
