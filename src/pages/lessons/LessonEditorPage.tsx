@@ -70,7 +70,13 @@ import { QuestionDemonstrations } from "@/components/question/QuestionDemonstrat
 import { LessonSlideContent } from "@/components/lessons/LessonSlideContent";
 import { LessonEditorInspector } from "@/components/lessons/LessonEditorInspector";
 import { QuickEditModal } from "@/components/question/QuickEditModal";
-import { createLessonQuestionSlides, getLessonSlideQuestions, mergeLessonQuestionSlides, type LessonQuestionPageMode } from "@/lib/lesson-slide-questions";
+import {
+  createLessonQuestionSlides,
+  getLessonSlideQuestions,
+  mergeLessonQuestionSlides,
+  updateLessonSlideQuestion,
+  type LessonQuestionPageMode,
+} from "@/lib/lesson-slide-questions";
 import { detachLessonInlineImage } from "@/lib/lesson-inline-image";
 import {
   basketAudienceLabel,
@@ -294,6 +300,7 @@ export function LessonEditorPage() {
   const [formulaEditTarget, setFormulaEditTarget] = useState<{
     field: "stem" | "answer" | "analysis";
     value: string;
+    questionIndex: number;
   } | null>(null);
 
   const [students, setStudents] = useState<Student[]>([]);
@@ -552,6 +559,32 @@ export function LessonEditorPage() {
         }
       : slide));
     setSelectedElementId(extracted.element.id);
+    setSelectedTextRegion(null);
+  };
+
+  const extractQuestionImage = (
+    questionIndex: number,
+    section: "stem" | "options" | "answer" | "analysis",
+    image: HTMLImageElement,
+    root: HTMLElement,
+    optionIndex?: number,
+  ) => {
+    if (!currentSlide) return;
+    const canvas = root.closest<HTMLElement>("[data-lesson-slide-canvas]");
+    if (!canvas) return;
+    const slideId = currentSlide.id;
+    const updated = updateLessonSlideQuestion(currentSlide, questionIndex, {}, {
+      root,
+      image,
+      canvas,
+      elementId: genId("element"),
+      section,
+      optionIndex,
+    });
+    if (updated === currentSlide) return;
+    const extracted = updated.elements?.at(-1);
+    setSlides((previous) => previous.map((slide) => slide.id === slideId ? updated : slide));
+    if (extracted) setSelectedElementId(extracted.id);
     setSelectedTextRegion(null);
   };
 
@@ -1439,24 +1472,25 @@ export function LessonEditorPage() {
   // 保存公式编辑器内容到当前幻灯片
   const handleSaveFormula = (html: string) => {
     if (!currentSlide || !formulaEditTarget) return;
-    if (currentSlide.questionSnapshot) {
-      updateCurrentSlide({
-        questionSnapshot: {
-          ...currentSlide.questionSnapshot,
-          [formulaEditTarget.field]: html,
-        },
-      });
-    }
+    updateCurrentSlide(updateLessonSlideQuestion(
+      currentSlide,
+      formulaEditTarget.questionIndex,
+      { [formulaEditTarget.field]: html },
+    ));
     setFormulaEditTarget(null);
     toast.success("已保存");
   };
 
   // 打开公式编辑器
-  const openFormulaEditor = (field: "stem" | "answer" | "analysis") => {
-    if (!currentSlide?.questionSnapshot) return;
+  const openFormulaEditor = (field: "stem" | "answer" | "analysis", questionIndex = 0) => {
+    const question = getLessonSlideQuestions(currentSlide)[questionIndex];
+    if (!question) return;
+    setSelectedElementId(null);
+    setSelectedTextRegion(null);
     setFormulaEditTarget({
       field,
-      value: currentSlide.questionSnapshot[field] || "",
+      value: question.snapshot[field] || "",
+      questionIndex,
     });
   };
 
@@ -1868,6 +1902,7 @@ export function LessonEditorPage() {
                         setSelectedElementId(null);
                       }}
                       onExtractInlineImage={extractContentImage}
+                      onExtractQuestionImage={extractQuestionImage}
                     />
                   </LessonSlideCanvas>
                 )}
@@ -2216,7 +2251,7 @@ export function LessonEditorPage() {
       <Modal
         open={!!formulaEditTarget}
         onClose={() => setFormulaEditTarget(null)}
-        title={`编辑${
+        title={`编辑${formulaEditTarget ? `第 ${formulaEditTarget.questionIndex + 1} 题` : ""}${
           formulaEditTarget?.field === "stem" ? "题干"
           : formulaEditTarget?.field === "answer" ? "答案"
           : "解析"

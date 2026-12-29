@@ -4,6 +4,7 @@ import {
   buildOfflineLessonCoursewareHtml,
   offlineLessonFromLibraryCourseware,
 } from "./lesson-courseware-offline";
+import { moveLessonSlideQuestion } from "./lesson-slide-questions";
 
 function lesson(overrides: Partial<LessonCourseware> = {}): LessonCourseware {
   return {
@@ -84,6 +85,48 @@ describe("offline lesson courseware export", () => {
     }));
     for (const value of ["第一题干", "第二题干", "第一答案", "第二答案", "第二解析"]) expect(html).toContain(value);
     expect(html).toContain("slide.questionItems&&slide.questionItems.length");
+  });
+
+  it("keeps edited question order and detached images movable in offline lessons", async () => {
+    const original = lesson().slides[0];
+    const questionSlide = {
+      ...original,
+      id: "multi-edited", type: "question" as const, title: "多题页",
+      questionId: "q1",
+      questionSnapshot: { stem: "第一题干", type: "short" as const, answer: "第一答案", analysis: "" },
+      questionItems: [
+        { questionId: "q1", snapshot: { stem: "第一题干", type: "short" as const, answer: "第一答案", analysis: "" } },
+        { questionId: "q2", snapshot: { stem: "第二题干", type: "short" as const, answer: "第二答案", analysis: "" } },
+      ],
+      elements: [{ id: "detached-image", kind: "image" as const, src: "data:image/png;base64,aW1hZ2U=", alt: "移出的题图", questionSection: "stem" as const, x: 60, y: 10, width: 30, height: 30 }],
+    };
+    const reordered = { ...questionSlide, ...moveLessonSlideQuestion(questionSlide, 1, 0) };
+    const { html } = await buildOfflineLessonCoursewareHtml(lesson({ slides: [reordered] }));
+    const serialized = html.match(/var deck=(.*?);\nvar mathLabSubject=/s)?.[1];
+    expect(serialized).toBeTruthy();
+    const deck = JSON.parse(serialized!) as LessonCourseware;
+    expect(deck.slides[0].questionItems?.map((item) => item.questionId)).toEqual(["q2", "q1"]);
+    expect(deck.slides[0].questionId).toBe("q2");
+    expect(deck.slides[0].elements?.[0]).toMatchObject({ id: "detached-image", src: "data:image/png;base64,aW1hZ2U=" });
+
+    const noop = vi.fn();
+    const context = new Proxy({}, {
+      get: () => noop,
+      set: () => true,
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+    try {
+      document.body.innerHTML = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+      new Function(html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "")();
+      const image = document.querySelector<HTMLElement>('[data-element-id="detached-image"]');
+      expect(image).not.toBeNull();
+      expect(image?.style.position).not.toBe("relative");
+      expect(image?.style.left).toBe("60%");
+      expect(document.querySelector("#slide")?.textContent?.indexOf("第二题干"))
+        .toBeLessThan(document.querySelector("#slide")?.textContent?.indexOf("第一题干") ?? -1);
+    } finally {
+      getContext.mockRestore();
+    }
   });
 
   it("inlines slide media so it remains available offline", async () => {

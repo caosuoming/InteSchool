@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LessonSlide, Question } from "@/types";
-import { createLessonQuestionSlides, getLessonSlideQuestions, mergeLessonQuestionSlides } from "./lesson-slide-questions";
+import {
+  createLessonQuestionSlides,
+  getLessonSlideQuestions,
+  mergeLessonQuestionSlides,
+  moveLessonSlideQuestion,
+  updateLessonSlideQuestion,
+} from "./lesson-slide-questions";
 
 function question(id: string): Question {
   return {
@@ -38,6 +44,83 @@ describe("多题页与多页合并", () => {
     expect(getLessonSlideQuestions(merged.slides[0]).map((item) => item.questionId)).toEqual(["q1", "q2", "q3"]);
     expect(merged.slides[0].mergedFromSlideIds).toEqual([source.id, second.id]);
     expect(mergedLessonRejectsKnowledge(slides)).toBe(true);
+  });
+
+  it("多题创建保留清理后的题目快照与可独立移动的图片元素", () => {
+    const source = question("q1");
+    source.stem = '观察图像<img src="/api/files/q1.png" alt="题图">后作答';
+    source.answer = "答案图片![答案图](/api/files/answer.png)";
+    const [created] = createLessonQuestionSlides([source, question("q2")], "multiple");
+
+    expect(created.questionItems?.[0].snapshot.stem).toBe("观察图像后作答");
+    expect(created.questionItems?.[0].snapshot.answer).toBe("答案图片");
+    expect(created.questionSnapshot).toEqual(created.questionItems?.[0].snapshot);
+    expect(created.elements?.map((element) => element.kind === "image" && element.src))
+      .toEqual(["/api/files/q1.png", "/api/files/answer.png"]);
+    expect(created.elements?.map((element) => element.questionIndex)).toEqual([0, 0]);
+  });
+
+  it("编辑任意题目、调整顺序时都同步首题兼容快照", () => {
+    const [created] = createLessonQuestionSlides([question("q1"), question("q2"), question("q3")], "multiple");
+    const edited = updateLessonSlideQuestion(created, 1, { stem: "第二题新题干", answer: "新答案" });
+    expect(edited.questionItems?.[1].snapshot).toMatchObject({ stem: "第二题新题干", answer: "新答案", analysis: "q2解析" });
+    expect(edited.questionSnapshot?.stem).toBe("q1题干");
+
+    const reordered = { ...created, ...moveLessonSlideQuestion(created, 2, 0) };
+    expect(reordered.questionItems?.map((item) => item.questionId)).toEqual(["q3", "q1", "q2"]);
+    expect(reordered.questionId).toBe("q3");
+    expect(reordered.questionSnapshot?.stem).toBe("q3题干");
+  });
+
+  it("从题目指定区域移出图片并保留其他文字、公式与图片", () => {
+    const [created] = createLessonQuestionSlides([question("q1"), question("q2")], "multiple");
+    created.questionItems![1].snapshot.stem = '第二题<img src="/second.png" alt="第二题图" />';
+    const root = document.createElement("div");
+    root.innerHTML = '<p>第二题 $x^2$</p><p><img src="/second.png" alt="第二题图" /></p>';
+    const canvas = document.createElement("div");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1000, height: 500 } as DOMRect);
+    vi.spyOn(root.querySelector("img")!, "getBoundingClientRect").mockReturnValue({ left: 600, top: 100, width: 200, height: 100 } as DOMRect);
+
+    const updated = updateLessonSlideQuestion(created, 1, {}, {
+      root,
+      image: root.querySelector("img")!,
+      canvas,
+      elementId: "extracted-image",
+      section: "stem",
+    });
+
+    expect(updated.questionItems?.[1].snapshot.stem).toContain("$x^2$");
+    expect(updated.questionItems?.[1].snapshot.stem).not.toContain("second.png");
+    expect(updated.elements?.at(-1)).toMatchObject({
+      id: "extracted-image", kind: "image", src: "/second.png", alt: "第二题图",
+      questionSection: "stem", questionIndex: 1, x: 60, y: 20, width: 20, height: 20,
+    });
+  });
+
+  it("合并多题页时保留已移出的独立图片而不重复写回题干", () => {
+    const first = createLessonQuestionSlides([question("q1"), question("q2")], "multiple")[0];
+    first.elements = [{ id: "free-image", kind: "image", src: "/free.png", x: 60, y: 10, width: 30, height: 30, questionSection: "stem" }];
+    const second = createLessonQuestionSlides([question("q3")], "single")[0];
+    const merged = mergeLessonQuestionSlides([first, second], new Set([first.id, second.id]));
+
+    expect(merged.slides[0].elements).toEqual(first.elements.map((element) => ({ ...element, questionIndex: 0 })));
+    expect(merged.slides[0].questionItems?.[0].snapshot.stem).not.toContain("/free.png");
+  });
+});
+
+describe("合页独立图片", () => {
+  it("合并含图单题页与多题页时保留独立图片及其题目归属", () => {
+    const source = question("q1");
+    source.stem = '题干<img src="/single.png" alt="单题图">';
+    const single = createLessonQuestionSlides([source], "single")[0];
+    const multiple = createLessonQuestionSlides([question("q2"), question("q3")], "multiple")[0];
+    const merged = mergeLessonQuestionSlides([single, multiple], new Set([single.id, multiple.id]));
+
+    expect(merged.slides[0].questionItems?.[0].snapshot.stem).not.toContain("/single.png");
+    expect(merged.slides[0].elements).toHaveLength(1);
+    expect(merged.slides[0].elements?.[0]).toMatchObject({ src: "/single.png", questionIndex: 0 });
+    const reversed = mergeLessonQuestionSlides([multiple, single], new Set([single.id, multiple.id]));
+    expect(reversed.slides[0].elements?.[0]).toMatchObject({ src: "/single.png", questionIndex: 2 });
   });
 });
 

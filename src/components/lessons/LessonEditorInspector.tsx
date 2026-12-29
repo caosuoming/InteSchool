@@ -39,6 +39,8 @@ import { Input, Textarea } from "@/components/ui/Input";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { Modal } from "@/components/ui/Modal";
 import { QuestionSupplementaryDetails } from "@/components/question/QuestionSupplementaryDetails";
+import { LessonQuestionListEditor } from "./LessonQuestionListEditor";
+import { getLessonSlideQuestions } from "@/lib/lesson-slide-questions";
 import {
   getLessonElementAnimationOrder,
   hasLessonElementAnimation,
@@ -88,7 +90,7 @@ interface LessonEditorInspectorProps {
   onSplitSlide: () => void;
   onMergeSlide: () => void;
   onDeleteSlide: () => void;
-  onOpenFormulaEditor: (field: "stem" | "answer" | "analysis") => void;
+  onOpenFormulaEditor: (field: "stem" | "answer" | "analysis", questionIndex?: number) => void;
   onSetAnimationOrder: (elementId: string, order: number) => void;
   onToggleStudent: (studentId: string) => void;
   onLoadRelatedQuestions: () => void;
@@ -528,7 +530,7 @@ export function LessonEditorInspector({
           </div>
         )}
 
-        {tab === "properties" && slide.type === "question" && currentQuestion?.id === slide.questionId && teacherId && (
+        {tab === "properties" && slide.type === "question" && currentQuestion && currentQuestion.id === slide.questionId && teacherId && (
           <QuestionPageProperties key={currentQuestion.id} question={currentQuestion} teacherId={teacherId} students={students} onEdit={onEditQuestionMetadata} />
         )}
 
@@ -742,13 +744,9 @@ export function LessonEditorInspector({
                 />
               </div>
             )}
-            {slide.type === "question" && slide.questionSnapshot && (
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-ink-600">题目内容</div>
-                <Button variant="outline" size="sm" className="w-full" onClick={() => onOpenFormulaEditor("stem")}>编辑题干</Button>
-                <Button variant="outline" size="sm" className="w-full" onClick={() => onOpenFormulaEditor("answer")}>编辑答案</Button>
-                <Button variant="outline" size="sm" className="w-full" onClick={() => onOpenFormulaEditor("analysis")}>编辑解析</Button>
-              </div>
+            {slide.type === "question" && getLessonSlideQuestions(slide).length > 0 && (
+              <LessonQuestionListEditor key={slide.id} slide={slide} onUpdateSlide={onUpdateSlide}
+                onOpenFormulaEditor={(field, index) => onOpenFormulaEditor(field, index)} />
             )}
             <div className="border-t border-ink-100 pt-3">
               <div className="mb-3 text-xs font-medium text-ink-600">页面控制</div>

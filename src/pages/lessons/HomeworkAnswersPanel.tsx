@@ -133,12 +133,12 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-        <nav aria-label="答案学科" className="flex max-h-28 shrink-0 gap-2 overflow-auto border-b border-neutral-800 bg-neutral-950 p-3 sm:max-h-none sm:w-40 sm:flex-col sm:border-b-0 sm:border-r">
+        <nav aria-label="答案学科" data-subject-width="narrow" className="flex max-h-28 shrink-0 gap-2 overflow-auto border-b border-neutral-800 bg-neutral-950 p-2 sm:max-h-none sm:w-24 sm:flex-col sm:border-b-0 sm:border-r">
           {subjects.map((name) => (
             <button key={name} type="button" onClick={() => setSubject(name)}
               aria-pressed={subject === name}
               className={cn(
-                "shrink-0 rounded-lg px-4 py-2.5 text-left text-xs font-semibold transition-colors",
+                "shrink-0 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors",
                 subject === name ? "bg-amber-400 text-neutral-950" : "bg-neutral-900 text-neutral-300 hover:text-white",
               )}>
               {name}
@@ -158,25 +158,27 @@ export function HomeworkAnswersPanel({ answers }: { answers: ClassroomHomeworkAn
                     {item.homeworkTitle && <div className="mt-1 text-sm text-neutral-300">作业：{item.homeworkTitle}</div>}
                     <h3 className="mt-1 font-semibold text-white" style={{ fontSize: `${fontSize + 2}px` }}>{item.title}</h3>
                   </header>
-                  <ol className="divide-y divide-neutral-800">
+                  <ol data-testid="homework-answer-question-list" data-columns={onlyChoice ? 4 : 1}
+                    className={cn("divide-y divide-neutral-800", onlyChoice && "grid grid-cols-1 gap-3 divide-y-0 sm:grid-cols-4")}>
                     {item.questions.map((question) => (
-                      <li key={question.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-5" style={{ fontSize: `${fontSize}px` }}>
+                      <li key={question.id} className={cn("flex flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-5", onlyChoice && "rounded-lg border border-neutral-800 bg-neutral-900/70 sm:flex-col sm:gap-2")}
+                        style={{ fontSize: `${fontSize}px` }}>
                         <span className="shrink-0 text-neutral-400 sm:min-w-[5.5em]">第 {question.number} 题</span>
-                        <div className="min-w-0 space-y-2">
-                          <div className="flex flex-col gap-1 sm:flex-row sm:gap-3">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className={cn("flex flex-col gap-1 sm:flex-row sm:gap-3", onlyChoice && "sm:flex-col")}>
                             <span className="shrink-0 text-neutral-500">答案</span>
                             <div data-testid="homework-answer-text"
                               className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-100", !question.answer && "text-neutral-500")}>
                               {question.answer ? <MathHtml>{question.answer}</MathHtml> : "暂无答案"}
                             </div>
                           </div>
-                          <div className="flex flex-col gap-1 sm:flex-row sm:gap-3">
+                          {!onlyChoice && <div className="flex flex-col gap-1 sm:flex-row sm:gap-3">
                             <span className="shrink-0 text-neutral-500">解析</span>
                             <div data-testid="homework-answer-analysis"
                               className={cn("min-w-0 whitespace-pre-wrap break-words text-neutral-300", !question.analysis && "text-neutral-500")}>
                               {question.analysis ? <MathHtml>{question.analysis}</MathHtml> : "暂无解析"}
                             </div>
-                          </div>
+                          </div>}
                         </div>
                       </li>
                     ))}
