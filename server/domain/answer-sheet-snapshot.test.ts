@@ -99,6 +99,12 @@ describe("答题卡版面快照：下载即固化", () => {
       const revision = scanned.answerSheetRevisionId;
       const snapshot = await examPaperService.getAnswerSheetSnapshot(created.id, revision);
       expect(snapshot?.layout?.columnKeys).toEqual([["question-item-1"], ["question-item-2"]]);
+      expect(snapshot?.layout?.templateVersion).toBeUndefined();
+      const preservedLayout = structuredClone(snapshot?.layout);
+      await examPaperService.markAnswerSheetExported(created.id, undefined, undefined, {
+        version: 1, templateVersion: 3, flowKeys: ["question-item-1", "question-item-2"], columnKeys: [["question-item-1", "question-item-2"]],
+      });
+      expect((await examPaperService.getAnswerSheetSnapshot(created.id, revision))?.layout).toEqual(preservedLayout);
       await expect(examPaperService.updatePaper(created.id, { answerSheetSettings: { ...created.answerSheetSettings, paperSize: "A3" } })).rejects.toThrow("不能调整答题卡版面");
       await expect(examPaperService.updatePaper(created.id, { answerSheetScannedAt: undefined })).resolves.toMatchObject({
         answerSheetScannedAt: scanned.answerSheetScannedAt,

@@ -16,17 +16,26 @@ export interface AnswerSheetSnapshotLayout {
 }
 
 export function captureAnswerSheetLayout(pages: readonly HTMLElement[]): AnswerSheetLayoutSnapshot | null {
-  const columnKeys = pages.flatMap((page) => Array.from(
+  const sheetColumnKeys = pages.map((page) => Array.from(
     page.querySelectorAll<HTMLElement>(".answer-sheet-preview-column"),
     (column) => Array.from(column.querySelectorAll<HTMLElement>("[data-answer-sheet-flow-item]"),
       (item) => item.dataset.flowKey || ""),
-  )).filter((column) => column.length > 0);
+  ));
+  const columnKeys = sheetColumnKeys.flat();
   const flowKeys = columnKeys.flat();
   if (flowKeys.length === 0 || flowKeys.some((key) => !key)
-    || new Set(flowKeys).size !== flowKeys.length || !columnKeys.every((column) => column.length > 0)) return null;
-  const sheetColumnCounts = pages.map((page) => page.querySelectorAll(".answer-sheet-preview-column").length);
+    || new Set(flowKeys).size !== flowKeys.length) return null;
+  const sheetColumnCounts = sheetColumnKeys.map((keys) => keys.length);
   if (sheetColumnCounts.some((count) => count < 1)) return null;
-  return { version: 1, flowKeys, columnKeys, sheetColumnCounts };
+  // 末页留空的栏仍是实际打印几何，保留 [] 使 sheetColumnCounts 能原样回放。
+  return { version: 1, templateVersion: 3, flowKeys, columnKeys, sheetColumnCounts };
+}
+
+/** 布局快照缺失模板字段就是 #1853 v2；新页面不能据此改写历史打印几何。 */
+export function answerSheetSnapshotTemplateVersion(
+  layout: AnswerSheetLayoutSnapshot | null | undefined,
+): 2 | 3 {
+  return layout?.templateVersion === 3 ? 3 : 2;
 }
 
 /** 快照与原始流程完全匹配才可启用，否则保留旧版兼容分页。 */
@@ -42,8 +51,9 @@ export function validAnswerSheetLayout(value: AnswerSheetLayoutSnapshot | null |
   if (!value || value.version !== 1 || !Array.isArray(value.flowKeys) || !Array.isArray(value.columnKeys)
     || value.flowKeys.length === 0 || value.flowKeys.some((key) => typeof key !== "string" || !key)
     || new Set(value.flowKeys).size !== value.flowKeys.length) return false;
+  if (value.templateVersion !== undefined && value.templateVersion !== 2 && value.templateVersion !== 3) return false;
   const flattened = value.columnKeys.flat();
-  return value.columnKeys.length > 0 && value.columnKeys.every((column) => Array.isArray(column) && column.length > 0
+  return value.columnKeys.length > 0 && value.columnKeys.every((column) => Array.isArray(column)
     && column.every((key) => typeof key === "string" && Boolean(key)))
     && flattened.length === value.flowKeys.length
     && flattened.every((key, index) => key === value.flowKeys[index])

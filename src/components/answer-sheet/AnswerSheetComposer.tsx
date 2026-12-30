@@ -49,16 +49,16 @@ import type { AnswerSheetScanStructure } from "@/types/scanner";
 import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
 import { AnswerSheetFiducialMarkers } from "./AnswerSheetFiducialMarkers";
-import { AnswerSheetCalibrationDots } from "@/lib/answer-sheet-template";
+import { AnswerSheetCalibrationDots, AnswerSheetLegacyCalibrationDots } from "@/lib/answer-sheet-template";
+import { ANSWER_SHEET_CONTENT_MARGIN_MM, ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
 import {
+  answerSheetSnapshotTemplateVersion,
   captureAnswerSheetLayout,
   matchingAnswerSheetLayout,
   type AnswerSheetLayoutSnapshot,
   type AnswerSheetSnapshotLayout,
 } from "@/lib/answer-sheet-layout";
 
-const PAGE_PADDING_MM = 8;
-const COLUMN_GAP_MM = 6;
 const WIDE_COLUMN_PAGE_NUMBER_MM = 6;
 const MM_TO_CSS_PX = 96 / 25.4;
 const CHOICE_GROUP_SIZE = 5;
@@ -612,12 +612,14 @@ function DraggableQuestionContent({
   blankLayouts,
   onImageLayoutChange,
   onBlankLayoutChange,
+  fullScore,
 }: {
   children: string;
   className?: string;
   editable: boolean;
   number: number | string;
   part: string;
+  fullScore?: number;
 } & QuestionImageProps) {
   return (
     <div
@@ -626,6 +628,7 @@ function DraggableQuestionContent({
     >
       <QuestionImages
         markup={children}
+        fullScore={fullScore}
         editable={editable}
         number={number}
         part={part}
@@ -884,8 +887,11 @@ function QuestionWithAnswer({
   onStemImageLayoutChange,
   onStemBlankLayoutChange,
   enhancedPrint,
+  legacyEssayLayout = false,
 }: NumberedQuestion & {
   enhancedPrint: boolean;
+  /** v2 锁定版仍把满分放在不换行题号块内，避免历史坐标漂移。 */
+  legacyEssayLayout?: boolean;
   boxStyle: AnswerSheetBoxStyle;
   editable: boolean;
   height?: number;
@@ -901,6 +907,9 @@ function QuestionWithAnswer({
     ? splitEssayStemContent(question.stem)
     : null;
   const displayStem = essayContent?.stem ?? question.stem;
+  const showEssayFullScore = question.type === "essay" && (enhancedPrint || legacyEssayLayout)
+    && typeof question.score === "number" && Number.isFinite(question.score);
+
 
   return (
     <div className="space-y-1.5" data-answer-sheet-question>
@@ -911,16 +920,22 @@ function QuestionWithAnswer({
         >
           <span className="answer-sheet-question-number shrink-0 font-mono font-semibold text-ink-800">
             {questionNumberText(question.label || number)}
-            {question.type === "essay" && enhancedPrint && typeof question.score === "number" && Number.isFinite(question.score) && (
+            {showEssayFullScore && legacyEssayLayout && (
               <span className="ml-1 font-sans font-normal" data-testid="essay-full-score">（本题满分{question.score}分）</span>
             )}
           </span>
-          {displayStem && (
+          {question.type === "essay" && enhancedPrint ? (
+            <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
+              number={question.label || number} part="stem" imageLayouts={stemImageLayouts} blankLayouts={stemBlankLayouts} onImageLayoutChange={onStemImageLayoutChange} onBlankLayoutChange={onStemBlankLayoutChange}
+              fullScore={showEssayFullScore ? question.score : undefined}>
+              {displayStem}
+            </DraggableQuestionContent>
+          ) : displayStem ? (
             <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
               number={question.label || number} part="stem" imageLayouts={stemImageLayouts} blankLayouts={stemBlankLayouts} onImageLayoutChange={onStemImageLayoutChange} onBlankLayoutChange={onStemBlankLayoutChange}>
               {displayStem}
             </DraggableQuestionContent>
-          )}
+          ) : null}
         </div>
       )}
       {question.type === "judge" ? (
@@ -932,7 +947,7 @@ function QuestionWithAnswer({
           <AnswerBox
             number={question.label || number}
             hideNumber={Boolean(displayStem) || question.type === "essay"}
-            score={question.type === "essay" && enhancedPrint ? question.score : undefined}
+            score={question.type === "essay" && (enhancedPrint || legacyEssayLayout) ? question.score : undefined}
             boxStyle={boxStyle}
             compact={isFillQuestion(question)}
             lined={isFillQuestion(question)}
@@ -1091,10 +1106,23 @@ export function AnswerSheetComposer({
   const paperSize = paperSizeConfig[settings.paperSize];
   const isWidePaper = settings.paperSize === "A3" || settings.paperSize === "8K";
   const paperColumns = isWidePaper ? settings.widePaperColumns : settings.a4Columns;
-  const columnWidthMm = (paperSize.physicalWidthMm - PAGE_PADDING_MM * 2 - COLUMN_GAP_MM * (paperColumns - 1)) / paperColumns;
-  const pageContentHeightPx = (paperSize.heightMm - PAGE_PADDING_MM * 2) * MM_TO_CSS_PX;
+  // 旧快照缺失模板字段时固化 #1853 v2：实际 15 mm 边距，但流程尺寸仍按 8 mm 计算。
+  const templateVersion = lockedSnapshot
+    ? answerSheetSnapshotTemplateVersion(lockedSnapshot.layout)
+    : ANSWER_SHEET_TEMPLATE_VERSION;
+  const pageGeometry = answerSheetPageGeometry(
+    { width: paperSize.physicalWidthMm, height: paperSize.heightMm }, paperColumns, templateVersion,
+  );
+  const columnWidthMm = pageGeometry.columnWidthMm;
+  const pageContentHeightPx = pageGeometry.contentHeightMm * MM_TO_CSS_PX;
+  const pagePadding = templateVersion < ANSWER_SHEET_TEMPLATE_VERSION
+    ? `${ANSWER_SHEET_CONTENT_MARGIN_MM}mm`
+    : `${pageGeometry.verticalContentInsetMm}mm ${pageGeometry.contentMarginMm}mm`;
+  const showFooter = templateVersion < ANSWER_SHEET_TEMPLATE_VERSION;
   const isPreview = thumbnail || viewMode === "preview" || published || locked;
   const wideEditor = !isPreview && isWidePaper;
+  // 新宽纸预览让页眉跨所有栏，二维码与最末栏共用右缘；v2 仍在第一栏内。
+  const fullWidthHeader = isWidePaper && templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION && !wideEditor;
   const choiceRows = useMemo(
     () => groupChoiceRows(choiceItems, settings.concentratedChoiceDirection, columnWidthMm - 7),
     [choiceItems, columnWidthMm, settings.concentratedChoiceDirection],
@@ -1366,9 +1394,9 @@ export function AnswerSheetComposer({
       }
     });
 
-    items.push({ key: "footer", kind: "footer" });
+    if (showFooter) items.push({ key: "footer", kind: "footer" });
     return items;
-  }, [choiceItems, choiceRows, fillItems, fillRows, groups, displayProjects.length, settings.choiceLayout, settings.mode, settings.concentratedChoiceDirection, columnWidthMm, displayLayoutMode]);
+  }, [choiceItems, choiceRows, fillItems, fillRows, groups, displayProjects.length, settings.choiceLayout, settings.mode, settings.concentratedChoiceDirection, columnWidthMm, displayLayoutMode, showFooter]);
 
   const frozenLayout = matchingAnswerSheetLayout(lockedSnapshot?.layout, flowItems.map((item) => item.key));
   const enhancedPrint = !lockedSnapshot || Boolean(frozenLayout);
@@ -1397,10 +1425,10 @@ export function AnswerSheetComposer({
         : 0;
       const requiredHeight = height + nextHeight;
 
-      const hasHeader = isWidePaper ? columnIndex === 0 : columnIndex < paperColumns;
+      const hasHeader = isWidePaper ? (fullWidthHeader ? columnIndex < paperColumns : columnIndex === 0) : columnIndex < paperColumns;
       const availableHeight = Math.max(0, pageContentHeightPx - pageNumberHeight
         - (hasHeader ? measuredHeaderHeight : 0));
-      if (usedHeight > 0 && usedHeight + requiredHeight > availableHeight) {
+      if (requiredHeight > 0 && usedHeight > 0 && usedHeight + requiredHeight > availableHeight) {
         nextStarts.push(index);
         usedHeight = 0;
         columnIndex += 1;
@@ -1410,7 +1438,7 @@ export function AnswerSheetComposer({
     }
 
     setPageStarts((current) => sameNumberArray(current, nextStarts) ? current : nextStarts);
-  }, [flowItems, frozenLayout, isWidePaper, pageContentHeightPx, paperColumns, thumbnail]);
+  }, [flowItems, frozenLayout, fullWidthHeader, isWidePaper, pageContentHeightPx, paperColumns, thumbnail]);
 
   useLayoutEffect(() => {
     recalculatePagination();
@@ -1440,10 +1468,15 @@ export function AnswerSheetComposer({
       ...pageStarts.filter((start) => start > 0 && start < flowItems.length),
     ])).sort((left, right) => left - right);
 
-    return normalizedStarts.map((start, pageIndex) => {
+    const normalizedColumns = normalizedStarts.map((start, pageIndex) => {
       const end = normalizedStarts[pageIndex + 1] ?? flowItems.length;
       return Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset);
-    });
+    }).filter((indices) => indices.length > 0);
+    // 仅为纸面对齐保留的末尾空栏不是真实内容页，不打印额外空白半页。
+    while (normalizedColumns.length > 1 && normalizedColumns[normalizedColumns.length - 1].length === 0) {
+      normalizedColumns.pop();
+    }
+    return normalizedColumns;
   }, [flowItems, frozenLayout, pageStarts]);
 
   const sheets = useMemo(() => {
@@ -1459,7 +1492,8 @@ export function AnswerSheetComposer({
     for (let index = 0; index < logicalPages.length; index += paperColumns) {
       sheets.push(logicalPages.slice(index, index + paperColumns));
     }
-    return sheets;
+    // 末尾不再有 footer 时，不为只有空栏的占位打印额外纸页。
+    return sheets.filter((sheet) => sheet.some((indices) => indices.length > 0));
   }, [frozenLayout, logicalPages, paperColumns]);
 
   const renderHeader = () => (
@@ -1575,7 +1609,8 @@ export function AnswerSheetComposer({
     return (
       <QuestionWithAnswer
         {...item}
-        enhancedPrint={enhancedPrint}
+        enhancedPrint={enhancedPrint && templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION}
+        legacyEssayLayout={enhancedPrint && templateVersion < ANSWER_SHEET_TEMPLATE_VERSION}
         boxStyle={settings.answerBoxStyle}
         editable={!isPreview && !locked}
         height={settings.answerBoxHeights?.[question.id]}
@@ -1676,11 +1711,12 @@ export function AnswerSheetComposer({
       );
     }
 
-    return (
+    // 旧流程快照的 footer 键仍可回放；新版不再创建任何末尾提示。
+    return showFooter ? (
       <footer className="pt-2 text-center text-[10px] text-ink-500 border-t border-ink-300">
         答题结束后请检查学号与作答内容
       </footer>
-    );
+    ) : null;
   };
 
   const renderPageContent = (indices: number[]) => (
@@ -1711,7 +1747,7 @@ export function AnswerSheetComposer({
       style={{ width: `${columnWidthMm}mm` }}
       data-editor-page={columnIndex + 1}
     >
-      {isWidePaper && columnIndex === 0 && renderHeader()}
+      {isWidePaper && columnIndex === 0 && !fullWidthHeader && renderHeader()}
       {indices ? renderPageContent(indices) : <div className="min-h-0 flex-1" />}
       {isWidePaper && (
         <div
@@ -1730,11 +1766,13 @@ export function AnswerSheetComposer({
             {wideEditor ? logicalPages.map((indices, columnIndex) => (
               <article
                 key={columnIndex}
-                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white p-[15mm] text-ink-950 shadow-xl`}
+                className={`answer-sheet-paper answer-sheet-editor-page ${paperSize.className} relative mx-auto box-border overflow-hidden bg-white text-ink-950 shadow-xl`}
                 style={{
-                  width: `${columnWidthMm + PAGE_PADDING_MM * 2}mm`,
+                  width: `${columnWidthMm + pageGeometry.contentMarginMm * 2}mm`,
                   height: `${paperSize.heightMm}mm`,
+                  padding: pagePadding,
                 }}
+                data-answer-sheet-template-version={templateVersion}
                 data-paper-size={settings.paperSize}
                 data-paper-view="edit"
                 data-paper-columns="1"
@@ -1742,30 +1780,36 @@ export function AnswerSheetComposer({
                 data-editor-page={columnIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={columnIndex === 0} />}
-                {enhancedPrint && <AnswerSheetCalibrationDots side={columnIndex === 0 ? "front" : "back"} />}
+                {enhancedPrint && (templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION
+                  ? <AnswerSheetCalibrationDots side={columnIndex === 0 ? "front" : "back"} />
+                  : <AnswerSheetLegacyCalibrationDots side={columnIndex === 0 ? "front" : "back"} />)}
                 {renderColumn(indices, columnIndex)}
               </article>
             )) : sheets.map((sheetColumns, sheetIndex) => (
               <article
                 key={sheetIndex}
-                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white p-[15mm] text-ink-950 shadow-xl`}
+                className={`answer-sheet-paper ${isPreview ? "answer-sheet-preview-sheet" : "answer-sheet-editor-page"} ${paperSize.className} relative mx-auto flex box-border flex-col overflow-hidden bg-white text-ink-950 shadow-xl`}
                 style={{
                   width: `${paperSize.physicalWidthMm}mm`,
                   height: `${paperSize.heightMm}mm`,
+                  padding: pagePadding,
                 }}
+                data-answer-sheet-template-version={templateVersion}
                 data-paper-size={settings.paperSize}
                 data-paper-view={isPreview ? "preview" : "edit"}
                 data-paper-columns={paperColumns}
                 data-paper-page={sheetIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={sheetIndex === 0} />}
-                {enhancedPrint && <AnswerSheetCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />}
-                {!isWidePaper && sheetIndex === 0 && renderHeader()}
+                {enhancedPrint && (templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION
+                  ? <AnswerSheetCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />
+                  : <AnswerSheetLegacyCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />)}
+                {(!isWidePaper || fullWidthHeader) && sheetIndex === 0 && renderHeader()}
                 <div
                   className="answer-sheet-preview-grid grid min-h-0 flex-1"
                   style={{
                     gridTemplateColumns: `repeat(${paperColumns}, minmax(0, 1fr))`,
-                    columnGap: `${COLUMN_GAP_MM}mm`,
+                    columnGap: `${pageGeometry.columnGapMm}mm`,
                   }}
                   data-testid="answer-sheet-column-flow"
                 >

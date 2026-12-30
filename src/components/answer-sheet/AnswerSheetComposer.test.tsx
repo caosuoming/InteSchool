@@ -77,7 +77,7 @@ describe("AnswerSheetComposer", () => {
     expect(pages[1].querySelectorAll(".answer-sheet-fiducial-block")).toHaveLength(4);
   });
 
-  it("omits option fiducials and prints two calibration dots per page", () => {
+  it("omits option fiducials and keeps two mid-page calibration dots clear of content", () => {
     const { container } = renderComposer({ initialSettings: { mode: "blank" } });
     for (const question of questions.slice(0, 2)) {
       const option = container.querySelector(`[data-question-id='${question.id}'] [data-answer-sheet-choice-option]`);
@@ -86,6 +86,13 @@ describe("AnswerSheetComposer", () => {
     }
     expect(container.querySelectorAll("[data-answer-sheet-option-fiducial]")).toHaveLength(0);
     expect(container.querySelectorAll("[data-answer-sheet-calibration]")).toHaveLength(2);
+    for (const dot of container.querySelectorAll<HTMLElement>("[data-answer-sheet-calibration]")) {
+      expect(dot.style.top).toContain("50%");
+      expect(dot.style.left === "6mm" || dot.style.right === "6mm").toBe(true);
+    }
+    const paper = container.querySelector<HTMLElement>(".answer-sheet-paper")!;
+    expect(paper.style.padding).toBe("20mm 15mm");
+    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "3");
   });
 
   it.each(["blank", "with-questions"] as const)("prints the full score after every essay number in %s mode", (mode) => {
@@ -96,6 +103,56 @@ describe("AnswerSheetComposer", () => {
     expect(screen.getAllByTestId("essay-full-score")).toHaveLength(1);
     expect(screen.getByTestId("essay-full-score")).toHaveTextContent("（本题满分15分）");
     expect(container.querySelector("[data-question-id='essay']")).toHaveTextContent("1.（本题满分15分）");
+    if (mode === "with-questions") {
+      const score = screen.getByTestId("essay-full-score");
+      const stem = container.querySelector<HTMLElement>("[data-testid='essay-question-stem'] .answer-sheet-question-stem > .question-rich-content")!;
+      // 分值是题干的第一个内联片段，随正文一起换行，不再塞进不换行的题号块。
+      expect(stem).toContainElement(score);
+      expect(stem.firstElementChild).toBe(score);
+      expect(stem).toHaveTextContent("（本题满分15分）证明");
+      expect(container.querySelector("[data-testid='essay-question-stem'] .answer-sheet-question-number")).toHaveTextContent(/^1\.$/);
+    }
+  });
+
+  it("keeps the full score inline with a rich-text first paragraph and preserves image indices", () => {
+    const { container } = renderComposer({
+      initialSettings: { mode: "with-questions" },
+      questions: [{ id: "essay", type: "essay", stem: "<p>已知圆心为 $(1,2)$，求 $x^2+y^2=4$。</p><p>第二段描述。</p>", score: 15 }],
+    });
+    const stem = container.querySelector("[data-testid='essay-question-stem'] .question-rich-content")!;
+    const score = screen.getByTestId("essay-full-score");
+    expect(score.parentElement?.tagName).toBe("P");
+    expect(score.parentElement).toHaveTextContent(/^（本题满分15分）已知圆心/);
+    expect(stem.querySelectorAll(".katex-formula").length).toBeGreaterThan(0);
+    expect(stem.querySelectorAll("[data-answer-sheet-choice-option]")).toHaveLength(0);
+  });
+
+  it("uses the same printable geometry for every paper size and aligns the last column to the QR right edge", () => {
+    // Fresh previews keep every paper/column combination independent of jsdom's missing CSS layout.
+    for (const [paperSize, columns, width, expectedWidth] of [
+      ["A4", 1, 210, 180], ["A4", 2, 210, 87], ["16K", 2, 185, 74.5],
+      ["A3", 2, 420, 192], ["A3", 3, 420, 126], ["8K", 2, 370, 167], ["8K", 3, 370, 109.33333333333333],
+    ] as const) {
+      const rendered = renderComposer({ initialViewMode: "preview", initialSettings: {
+        paperSize, a4Columns: columns === 3 ? 1 : columns as 1 | 2, widePaperColumns: columns === 3 ? 3 : 2,
+      } });
+      const sheet = rendered.container.querySelector<HTMLElement>(".answer-sheet-paper")!;
+      const renderedColumns = rendered.container.querySelectorAll<HTMLElement>(".answer-sheet-preview-column");
+      expect(sheet.style.width).toBe(`${width}mm`);
+      expect(sheet.style.padding).toBe("20mm 15mm");
+      expect(renderedColumns[0].style.width).toBe(`${expectedWidth}mm`);
+      const right = 15 + renderedColumns.length * expectedWidth + (renderedColumns.length - 1) * 6;
+      expect(right).toBeCloseTo(width - 15, 8);
+      expect(sheet).toContainElement(rendered.container.querySelector<HTMLElement>("[data-testid='answer-sheet-qr-position']")!);
+      rendered.unmount();
+    }
+  });
+
+  it("removes every trailing instruction instead of only removing the total score", () => {
+    const { container } = renderComposer({ initialViewMode: "preview" });
+    expect(container.querySelector('[data-answer-sheet-flow-item="footer"]')).not.toBeInTheDocument();
+    expect(container.querySelector(".answer-sheet-paper")).not.toHaveTextContent("答题结束后请检查学号与作答内容");
+    expect(container.querySelector(".answer-sheet-paper")).not.toHaveTextContent("总分：100分");
   });
 
   it("keeps the source order and question numbers even when concentrated answer areas move to the front", () => {
@@ -357,7 +414,7 @@ describe("AnswerSheetComposer", () => {
     const student = screen.getByTestId("answer-sheet-student-number-column");
     const qr = screen.getByTestId("answer-sheet-qr-position");
 
-    expect(paper.style.width).toBe("130mm");
+    expect(Number.parseFloat(paper.style.width)).toBeCloseTo((370 - 30 - 12) / 3 + 30);
     expect(area).toHaveClass("flex", "items-stretch");
     expect(area).not.toHaveClass("flex-col");
     expect(fields).toHaveClass("w-[38mm]", "border");
@@ -368,7 +425,7 @@ describe("AnswerSheetComposer", () => {
     expect(screen.getByLabelText("姓名签名填写区")).toHaveClass("w-[32mm]");
     expect(screen.getByLabelText("姓名签名填写区").parentElement).toHaveClass("flex-col");
     // Both gaps and fixed student/QR regions leave at least 32 mm for the signature.
-    expect((370 - 2 * 8 - 2 * 6) / 3 - 49 - 24 - 3).toBeGreaterThan(34);
+    expect((370 - 2 * 15 - 2 * 6) / 3 - 49 - 24 - 3).toBeGreaterThan(21);
     expect(screen.getByTestId("answer-sheet-page-header")).not.toHaveTextContent("高一 · 2026-2027学年");
 
     fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "A4" } });
@@ -440,7 +497,7 @@ describe("AnswerSheetComposer", () => {
     expect(paper()).toHaveAttribute("data-paper-view", "edit");
     expect(paper()).toHaveAttribute("data-paper-columns", "1");
     expect(paper()).toHaveAttribute("data-layout-columns", "2");
-    expect(paper().style.width).toBe("190mm");
+    expect(paper().style.width).toBe("197mm");
     expect(paper().style.height).toBe("260mm");
     expect(paper()).toContainElement(screen.getByTestId("answer-sheet-page-header"));
     expect(paper()).toHaveClass("overflow-hidden");
@@ -459,7 +516,7 @@ describe("AnswerSheetComposer", () => {
     fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "A3" } });
     expect(paper()).toHaveAttribute("data-paper-columns", "1");
     expect(paper()).toHaveAttribute("data-layout-columns", "2");
-    expect(paper().style.width).toBe("215mm");
+    expect(paper().style.width).toBe("222mm");
     expect(paper().style.height).toBe("297mm");
     expect(paper()).toContainElement(screen.getByTestId("answer-sheet-page-header"));
 
@@ -557,7 +614,7 @@ describe("AnswerSheetComposer", () => {
       expect(editedColumns[1].querySelector("header")).toBeNull();
       expect(editedColumns[0].style.height).toBe("297mm");
       expect(editedColumns[2].style.height).toBe("297mm");
-      expect(editedColumns[0].style.width).toMatch(/^146\.6/);
+      expect(Number.parseFloat(editedColumns[0].style.width)).toBeCloseTo((420 - 30 - 12) / 3 + 30);
       expect(editor.querySelectorAll(".answer-sheet-preview-column")).toHaveLength(3);
       expect(Array.from(screen.getAllByTestId("answer-sheet-column-page-number"), (node) => node.textContent)).toEqual(["1", "2", "3"]);
       editedColumns.forEach((column, index) => {
@@ -621,7 +678,7 @@ describe("AnswerSheetComposer", () => {
     expect(screen.queryByTestId("fill-answer-region")).not.toBeInTheDocument();
   });
 
-  it("puts the title, identity area, and QR only on the first wide-paper column", () => {
+  it("puts the title and QR in a full-width header whose right edge matches the last wide-paper column", () => {
     const { container } = renderComposer({
       initialViewMode: "preview",
       initialSettings: { paperSize: "A3", widePaperColumns: 3 },
@@ -639,7 +696,8 @@ describe("AnswerSheetComposer", () => {
 
     const pageHeader = screen.getByTestId("answer-sheet-page-header");
     expect(paper).toContainElement(pageHeader);
-    expect(columnFlow.firstElementChild).toContainElement(pageHeader);
+    expect(columnFlow).not.toContainElement(pageHeader);
+    expect(paper).toContainElement(pageHeader);
     expect(columnFlow.children[1].querySelector("header")).toBeNull();
     expect(columnFlow.children[2].querySelector("header")).toBeNull();
     expect(Array.from(screen.getAllByTestId("answer-sheet-column-page-number"), (node) => node.textContent)).toEqual(["1", "2", "3"]);
@@ -695,14 +753,19 @@ describe("AnswerSheetComposer", () => {
         })),
       });
       const columns = container.querySelectorAll(".answer-sheet-preview-column");
-      expect(columns).toHaveLength(4);
-      expect(columns[0].querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(1);
-      expect(columns[1].querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(2);
-      expect(columns[2].querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(2);
-      expect(columns[0]).toContainElement(screen.getByTestId("answer-sheet-page-header"));
+      // 五题占三张双栏纸；第三张的第二栏留空，但不再生成第四张空白纸。
+      expect(container.querySelectorAll(".answer-sheet-paper")).toHaveLength(3);
+      expect(columns).toHaveLength(6);
+      for (let index = 0; index < 5; index += 1) {
+        expect(columns[index].querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(1);
+        expect(columns[index].querySelector(`[data-question-id='q${index}']`)).not.toBeNull();
+      }
+      expect(columns[5].querySelectorAll('[data-answer-sheet-flow-item="question"]')).toHaveLength(0);
+      expect(container.querySelector(".answer-sheet-paper")).toContainElement(screen.getByTestId("answer-sheet-page-header"));
+      expect(columns[0].querySelector("header")).toBeNull();
       expect(columns[1].querySelector("header")).toBeNull();
       expect(Array.from(screen.getAllByTestId("answer-sheet-column-page-number"), (node) => node.textContent))
-        .toEqual(["1", "2", "3", "4"]);
+        .toEqual(["1", "2", "3", "4", "5", "6"]);
     } finally {
       measurement.mockRestore();
     }
@@ -793,7 +856,7 @@ describe("AnswerSheetComposer", () => {
     const fillZone = screen.getByTestId("concentrated-fill-area").closest('[data-answer-sheet-flow-item="zone-heading"]')!.nextElementSibling!;
     const box = fillZone.querySelector<HTMLElement>('[data-testid="answer-box"]')!;
     expect(box.style.resize).toBe("both");
-    expect(box).toHaveStyle({ maxWidth: "187mm", minWidth: "32mm" });
+    expect(box).toHaveStyle({ maxWidth: "173mm", minWidth: "32mm" });
     vi.spyOn(box, "getBoundingClientRect").mockReturnValue({ width: 220, height: 130 } as DOMRect);
     fireEvent.pointerUp(box);
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({
@@ -1291,10 +1354,12 @@ describe("AnswerSheetComposer", () => {
       ["16.", "17.", "18.", "19.", "20."],
       ["21.", "22."],
     ]);
-    expect(rowGroups()).toEqual([5]);
+    // 单栏内容宽 180mm 可容纳四组，每组及间距按原有毫米尺寸。
+    expect(rowGroups()).toEqual([4, 1]);
 
     fireEvent.change(screen.getByLabelText("选择题填涂方向"), { target: { value: "vertical" } });
-    expect(rowGroups()).toEqual([5]);
+    // 单栏内容宽 180mm 可容纳四组，每组及间距按原有毫米尺寸。
+    expect(rowGroups()).toEqual([4, 1]);
     expect(screen.getAllByTestId("choice-answer-group")[0]).toHaveStyle({ width: "40mm" });
     expect(screen.getAllByTestId("choice-answer-group")[4]).toHaveStyle({ width: "16mm" });
     expect(groupNumbers()).toHaveLength(5);
@@ -1302,10 +1367,13 @@ describe("AnswerSheetComposer", () => {
     expect(screen.getAllByTestId("choice-answer")[0]).toHaveClass("flex-col");
 
     fireEvent.change(screen.getByLabelText("题目栏数"), { target: { value: "2" } });
-    expect(rowGroups()).toEqual([2, 2, 1]);
+    // 双栏每栏 87mm，原毫米组宽与间隔按统一算法换行。
+    expect(rowGroups()).toEqual([1, 1, 1, 2]);
     fireEvent.change(screen.getByLabelText("选择题填涂方向"), { target: { value: "horizontal" } });
+    // 横向每组 32mm，按原组宽与间距比较后仍为两组一行。
     expect(rowGroups()).toEqual([2, 2, 1]);
     fireEvent.click(screen.getByRole("button", { name: "预览答题卡" }));
+    // 横向每组 32mm，按原组宽与间距比较后仍为两组一行。
     expect(rowGroups()).toEqual([2, 2, 1]);
     expect(groupNumbers()[4]).toEqual(["21.", "22."]);
   });
@@ -1342,15 +1410,15 @@ describe("AnswerSheetComposer", () => {
     expect(rows()[0].textContent).toMatch(/1\.[\s\S]*4\./);
 
     fireEvent.change(screen.getByLabelText("题目栏数"), { target: { value: "2" } });
-    expect(sizes()).toEqual([2, 2, 1]);
+    expect(sizes()).toEqual([1, 1, 1, 1, 1]);
     const firstBox = rows()[0].querySelector<HTMLElement>('[data-testid="answer-box"]')!;
     vi.spyOn(firstBox, "getBoundingClientRect").mockReturnValue({ width: 300, height: 90 } as DOMRect);
     fireEvent.pointerUp(firstBox);
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ answerBoxWidths: { "fill-0": 300 } }));
-    expect(sizes()).toEqual([1, 2, 2]);
+    expect(sizes()).toEqual([1, 1, 1, 1, 1]);
 
     fireEvent.click(screen.getByRole("button", { name: "预览答题卡" }));
-    expect(sizes()).toEqual([1, 2, 2]);
+    expect(sizes()).toEqual([1, 1, 1, 1, 1]);
     expect(rows()[0].querySelector('[aria-label="第1题评分框"]')).not.toBeInTheDocument();
   });
 

@@ -46,6 +46,28 @@ describe("独立空白答题卡制作", () => {
     expect(container.querySelectorAll("[data-answer-sheet-calibration]")).toHaveLength(2);
   });
 
+  it("keeps calibration dots printable at mid-page and removes trailing instructions", () => {
+    mount();
+    for (const page of screen.getAllByTestId("blank-sheet-page")) {
+      expect(page.style.padding).toBe("20mm 15mm");
+      expect(page.querySelector(".blank-sheet-column-footer")).not.toBeInTheDocument();
+      expect(within(page).queryByText("请在各题目的答题区域作答，超出答题区域的答案无效")).not.toBeInTheDocument();
+      for (const dot of page.querySelectorAll<HTMLElement>("[data-answer-sheet-calibration]")) {
+        expect(dot.style.top).toContain("50%");
+        expect(dot.style.left === "6mm" || dot.style.right === "6mm").toBe(true);
+      }
+    }
+    // 页首可配置的注意事项不是末尾提示。
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示注意事项" }));
+    expect(screen.queryByLabelText("注意事项内容")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示注意事项" }));
+    expect(screen.getAllByText("注意事项").length).toBeGreaterThan(0);
+    for (const page of screen.getAllByTestId("blank-sheet-page")) {
+      expect(page.querySelector(".blank-sheet-column-footer")).not.toBeInTheDocument();
+      expect(within(page).queryByText("请在各题目的答题区域作答，超出答题区域的答案无效")).not.toBeInTheDocument();
+    }
+  });
+
   it("prints each essay full score even though blank sheets do not show stems", () => {
     mount();
     for (const number of [15, 16, 17]) {
