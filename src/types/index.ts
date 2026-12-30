@@ -3965,6 +3965,8 @@ export interface SchoolResourceBackup {
 /** 打印时稳定的流程键与实际分栏；旧快照无此字段。 */
 export interface AnswerSheetLayoutSnapshot {
   version: 1;
+  /** 物理打印模板；缺失表示 #1853 的 v2，不能与流程结构 version 混用。 */
+  templateVersion?: 2 | 3;
   flowKeys: string[];
   columnKeys: string[][];
   /** 每张物理纸包含的栏数；与识别坐标 page 一致，不把横向栏当作独立纸页。 */

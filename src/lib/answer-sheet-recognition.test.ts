@@ -33,6 +33,25 @@ describe("平台答题卡识别坐标", () => {
     expect(hasMeasuredAnswerSheetRegions(structure)).toBe(true);
   });
 
+  it("按预览实际位置记录缩栏后的右边界，不推算也不写入成绩", () => {
+    const page = document.createElement("article");
+    page.dataset.paperPage = "1";
+    page.innerHTML = `<div data-answer-sheet-student-grid></div>
+      <div data-answer-sheet-region="essay" data-question-id="essay-1"></div>`;
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue(box(0, 0, 420, 297));
+    const identity = page.querySelector("[data-answer-sheet-student-grid]")!;
+    const essay = page.querySelector("[data-answer-sheet-region]")!;
+    vi.spyOn(identity, "getBoundingClientRect").mockReturnValue(box(366, 30, 24, 30));
+    // A4 单栏有效正文为 15..195mm；换算到本测试页右缘为 390px。
+    vi.spyOn(essay, "getBoundingClientRect").mockReturnValue(box(30, 200, 360, 60));
+    const result = captureAnswerSheetRecognition([page], DEFAULT_ANSWER_SHEET_SETTINGS, "paper-1", "paper");
+    expect(result?.identity.region).toMatchObject({ x: 366 / 420, width: 24 / 420 });
+    expect(result?.regions[0]).toMatchObject({ x: 30 / 420, width: 360 / 420 });
+    expect(result!.regions[0].x + result!.regions[0].width).toBeCloseTo(390 / 420, 12);
+    expect(result).not.toHaveProperty("score");
+    expect(result).not.toHaveProperty("answers");
+  });
+
   it("编辑页无打印坐标时拒绝猜测", () => {
     expect(captureAnswerSheetRecognition([], DEFAULT_ANSWER_SHEET_SETTINGS, "paper-1", "paper")).toBeNull();
     expect(hasMeasuredAnswerSheetRegions(null)).toBe(false);

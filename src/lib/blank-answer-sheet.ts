@@ -1,3 +1,5 @@
+import { answerSheetPageGeometry } from "./answer-sheet-geometry";
+
 export type BlankQuestionType = "single" | "multiple" | "judge" | "fill" | "essay";
 export type BlankPaperSize = "8K" | "A3";
 export type BlankIdentityMode = "barcode" | "examNumber" | "yantiSchool" | "yantiJoint";
@@ -125,7 +127,8 @@ export function blankIdentityHeight(config: BlankAnswerSheetConfig) {
 
 export function paginateBlankAnswerSheet(config: BlankAnswerSheetConfig): BlankSheetPage[] {
   const blocks = blankAnswerSheetBlocks(config);
-  const height = BLANK_PAPER_MM[config.paperSize].height - 29;
+  // 内容高度与实际 padding 同步，扣除栏边框、内边距和页码保留带。
+  const height = answerSheetPageGeometry(BLANK_PAPER_MM[config.paperSize], blankAnswerSheetColumns(config)).contentHeightMm - 7;
   const columnCount = blankAnswerSheetColumns(config);
   const newPage = (index: number): BlankSheetPage => ({
     side: index % 2 === 0 ? "front" : "back",

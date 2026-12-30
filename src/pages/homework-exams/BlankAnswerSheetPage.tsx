@@ -14,10 +14,10 @@ import {
 } from "@/lib/blank-answer-sheet";
 import { AnswerSheetFiducialMarkers } from "@/components/answer-sheet/AnswerSheetFiducialMarkers";
 import { AnswerSheetCalibrationDots } from "@/lib/answer-sheet-template";
+import { ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
 import "./BlankAnswerSheetPage.css";
 
 const OPTIONS = ["A", "B", "C", "D"];
-const INSTRUCTIONS = "请在各题目的答题区域作答，超出答题区域的答案无效";
 
 function Identity({ config }: { config: BlankAnswerSheetConfig }) {
   const numberLayout = yantiNumberLayout(config.identityMode === "yantiSchool" || config.identityMode === "yantiJoint" ? config.identityMode : "studentNo", config.yantiSchoolCode, config.examNumberDigits);
@@ -260,30 +260,35 @@ export default function BlankAnswerSheetPage() {
             </div>
           </div>
           <div ref={pagesRef} className="blank-sheet-stack">
-            {pages.map((page, pageIndex) => (
-              <div
+            {pages.map((page, pageIndex) => {
+              const geometry = answerSheetPageGeometry(BLANK_PAPER_MM[config.paperSize], blankAnswerSheetColumns(config));
+              return <div
                 key={pageIndex}
                 className={"blank-sheet-page blank-sheet-paper-" + config.paperSize.toLowerCase()}
-                style={{ width: BLANK_PAPER_MM[config.paperSize].width + "mm", height: BLANK_PAPER_MM[config.paperSize].height + "mm", "--blank-columns": blankAnswerSheetColumns(config) } as React.CSSProperties}
+                style={{
+                  width: BLANK_PAPER_MM[config.paperSize].width + "mm",
+                  height: BLANK_PAPER_MM[config.paperSize].height + "mm",
+                  padding: `${geometry.verticalContentInsetMm}mm ${geometry.contentMarginMm}mm`,
+                  "--blank-columns": blankAnswerSheetColumns(config),
+                } as React.CSSProperties}
+                data-answer-sheet-template-version={ANSWER_SHEET_TEMPLATE_VERSION}
                 data-testid="blank-sheet-page"
                 data-side={page.side}
               >
-                <AnswerSheetFiducialMarkers hasQrCode={false} /><AnswerSheetCalibrationDots />
+                <AnswerSheetFiducialMarkers hasQrCode={false} /><AnswerSheetCalibrationDots side={page.side} />
                 <div className="blank-sheet-columns">
                   {page.columns.map((blocks, columnIndex) => (
                     <div className="blank-sheet-column" key={columnIndex}>
-                      {page.side === "front" && columnIndex === 0 ? <Identity config={config} />
-                        : page.side === "front" && config.showInstructions ? <p className="blank-sheet-column-warning">{INSTRUCTIONS}</p> : null}
+                      {page.side === "front" && columnIndex === 0 ? <Identity config={config} /> : null}
                       <div className="blank-sheet-column-content">
                         {blocks.map((block) => <QuestionBlock key={block.type + "-" + block.numbers[0]} block={block} choiceDirection={config.choiceDirection} />)}
                       </div>
-                      {page.side === "front" && config.showInstructions && <div className="blank-sheet-column-footer">{INSTRUCTIONS}</div>}
                     </div>
                   ))}
                 </div>
                 <div className="blank-sheet-page-footer">第 {pageIndex + 1} 页 / 共 {pages.length} 页</div>
-              </div>
-            ))}
+              </div>;
+            })}
           </div>
         </div>
       </div>

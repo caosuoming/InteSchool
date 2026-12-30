@@ -9,6 +9,8 @@ interface QuestionImagesProps {
   editable: boolean;
   number: number | string;
   part: string;
+  /** 新版解答题满分；清洗和公式渲染后插入，不改写原始 HTML 或图片索引。 */
+  fullScore?: number;
   layouts?: AnswerSheetInlineImageLayout[];
   blankLayouts?: AnswerSheetInlineBlankLayout[];
   onLayoutChange: (index: number, layout: AnswerSheetInlineImageLayout) => void;
@@ -17,7 +19,7 @@ interface QuestionImagesProps {
 
 function buildImageMarkup(
   markup: string, editable: boolean, number: number | string, part: string,
-  layouts: AnswerSheetInlineImageLayout[] = [], blankLayouts: AnswerSheetInlineBlankLayout[] = [],
+  layouts: AnswerSheetInlineImageLayout[] = [], blankLayouts: AnswerSheetInlineBlankLayout[] = [], fullScore?: number,
 ) {
   const template = document.createElement("template");
   template.innerHTML = renderMathHtml(markup);
@@ -62,6 +64,14 @@ function buildImageMarkup(
       wrapper.appendChild(caption);
     }
   });
+  if (fullScore !== undefined && Number.isFinite(fullScore)) {
+    const score = document.createElement("span");
+    score.dataset.testid = "essay-full-score";
+    score.className = "mr-1";
+    score.textContent = `（本题满分${fullScore}分）`;
+    const firstText = template.content.querySelector("p") || template.content;
+    firstText.prepend(score);
+  }
   return template.innerHTML;
 }
 
@@ -89,10 +99,10 @@ function clampToPaper(drag: Drag, x: number, y: number) {
   };
 }
 
-export function QuestionImages({ markup, className, editable, number, part, layouts, blankLayouts, onLayoutChange, onBlankLayoutChange }: QuestionImagesProps) {
+export function QuestionImages({ markup, className, editable, number, part, fullScore, layouts, blankLayouts, onLayoutChange, onBlankLayoutChange }: QuestionImagesProps) {
   const html = useMemo(
-    () => buildImageMarkup(markup, editable, number, part, layouts, blankLayouts),
-    [markup, editable, number, part, layouts, blankLayouts],
+    () => buildImageMarkup(markup, editable, number, part, layouts, blankLayouts, fullScore),
+    [markup, editable, number, part, layouts, blankLayouts, fullScore],
   );
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);

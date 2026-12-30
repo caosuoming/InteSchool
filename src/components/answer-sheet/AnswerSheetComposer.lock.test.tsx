@@ -95,6 +95,51 @@ describe("AnswerSheetComposer 版面锁定", () => {
     expect(container.querySelectorAll("[data-testid='essay-full-score']")).toHaveLength(0);
   });
 
+  it("保持 #1853 旧快照的模板几何、灰点和满分排版不被新版重排", () => {
+    const { container } = renderComposer({
+      locked: true,
+      snapshot: {
+        title: "#1853 历史快照",
+        settings: { paperSize: "A4", a4Columns: 1, mode: "with-questions", studentNumberDigits: 8, choiceLayout: "concentrated" },
+        questions: [{ id: "legacy", type: "essay", stem: "历史题干", score: 15 }],
+        layout: {
+          version: 1, flowKeys: ["group-heading-0", "question-legacy", "footer"],
+          columnKeys: [["group-heading-0", "question-legacy", "footer"]], sheetColumnCounts: [1],
+        },
+      },
+    });
+    const paper = container.querySelector<HTMLElement>(".answer-sheet-paper")!;
+    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "2");
+    expect(paper.style.padding).toBe("15mm");
+    expect(container.querySelector(".answer-sheet-preview-column")).toHaveStyle({ width: "194mm" });
+    expect(container.querySelector("[data-answer-sheet-flow-item='footer']")).toHaveTextContent("答题结束后请检查学号与作答内容");
+    expect(container.querySelector("[data-legacy-template='2'] [data-answer-sheet-calibration='light']")).toHaveStyle({ left: "2mm", top: "3mm" });
+    const score = screen.getByTestId("essay-full-score");
+    expect(score.parentElement).toHaveClass("answer-sheet-question-number");
+    expect(container.querySelector("[data-testid='essay-question-stem'] .answer-sheet-question-stem")).not.toContainElement(score);
+  });
+
+  it("新模板冻结快照使用 v3 几何且无末尾提示", () => {
+    const { container } = renderComposer({
+      locked: true,
+      snapshot: {
+        title: "v3 冻结快照",
+        settings: { paperSize: "A4", a4Columns: 1, mode: "with-questions", studentNumberDigits: 8, choiceLayout: "concentrated" },
+        questions: [{ id: "current", type: "essay", stem: "证明", score: 15 }],
+        layout: {
+          version: 1, templateVersion: 3, flowKeys: ["group-heading-0", "question-current"],
+          columnKeys: [["group-heading-0", "question-current"]], sheetColumnCounts: [1],
+        },
+      },
+    });
+    expect(container.querySelector(".answer-sheet-paper")).toHaveAttribute("data-answer-sheet-template-version", "3");
+    expect(container.querySelector(".answer-sheet-preview-column")).toHaveStyle({ width: "180mm" });
+    expect(container.querySelector("[data-answer-sheet-flow-item='footer']")).not.toBeInTheDocument();
+    expect(container.querySelector("[data-legacy-template]")).not.toBeInTheDocument();
+    const score = screen.getByTestId("essay-full-score");
+    expect(container.querySelector("[data-testid='essay-question-stem'] .answer-sheet-question-stem")).toContainElement(score);
+  });
+
   it("未锁定时保持原有编辑能力", () => {
     const onSettingsChange = vi.fn();
     renderComposer({ onSettingsChange });
