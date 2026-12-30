@@ -32,6 +32,7 @@ const DOCUMENT_ACTION_PREFS: ActionPrefs = {
   order: [
     "view",
     "rename",
+    "changeSubject",
     "addToLesson",
     "addToPersonalLesson",
     "answerSheet",
@@ -54,6 +55,7 @@ const DOCUMENT_ACTION_PREFS: ActionPrefs = {
     "duplicate",
     "delete",
     "preview",
+    "changeSubject",
   ],
 };
 

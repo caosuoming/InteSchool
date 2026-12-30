@@ -16,6 +16,9 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { activeTeacherSubject } from "@/lib/math-subject";
+import { ResourceSubjectPicker, type ResourceSubjectTarget } from "@/components/resource/ResourceSubjectPicker";
+import { clearResourceCache } from "@/lib/resource-cache";
+import { Tags } from "lucide-react";
 import { questionService, type QuestionPage } from "@/services/question";
 import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { useQuestionDirectory, writeQuestionDirectory, type QuestionDirectoryKind as SharedDirectoryKind } from "@/lib/question-directory";
@@ -217,6 +220,7 @@ export default function QuestionBankPage({
   const [directoryCollapsed, setDirectoryCollapsed] = useState(false);
 
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [subjectTarget, setSubjectTarget] = useState<ResourceSubjectTarget | null>(null);
   const [schoolQuestionStats, setSchoolQuestionStats] = useState<Map<string, SchoolQuestionStat>>(new Map());
   const [totalQuestionCount, setTotalQuestionCount] = useState(0);
   const [quota, setQuota] = useState<UserQuotaSnapshot | null>(null);
@@ -1728,6 +1732,8 @@ export default function QuestionBankPage({
                     ? donationLockedQuestionIds.has(q.id)
                     : Boolean(q.platformSourceDonationIds?.length)}
                   onToggleSelection={onToggleSelection}
+                  onChooseSubject={onToggleSelection ? (question) => setSubjectTarget({ resourceType: "question", resourceId: question.id,
+                    title: question.stem, subject: question.subject, subjectReviewRequired: question.subjectReviewRequired }) : undefined}
                   getQuestionTypeLabel={getQuestionTypeLabel}
                   getSourceLabel={getSourceLabel}
                   getCategoryLabel={getCategoryLabel}
@@ -1791,6 +1797,11 @@ export default function QuestionBankPage({
           </Suspense>
         )}
       </Modal>
+
+      <ResourceSubjectPicker target={subjectTarget} onClose={() => setSubjectTarget(null)} onSaved={async () => {
+        clearResourceCache();
+        await loadQuestions();
+      }} />
 
       {Boolean(adaptingQuestion) && <Suspense fallback={null}>
       <QuestionAdaptationModal
@@ -2317,6 +2328,7 @@ function QuestionRow({
   donated,
   donationLocked,
   onToggleSelection,
+  onChooseSubject,
   getQuestionTypeLabel,
   getSourceLabel,
   getCategoryLabel,
@@ -2376,6 +2388,7 @@ function QuestionRow({
   donated?: boolean;
   donationLocked?: boolean;
   onToggleSelection?: (q: Question) => void;
+  onChooseSubject?: (q: Question) => void;
   getQuestionTypeLabel: (type: Question["type"]) => string;
   getSourceLabel: (value?: string) => string;
   getCategoryLabel: (value?: string) => string;
@@ -3003,6 +3016,13 @@ function QuestionRow({
               <QuestionActionsBar
                 question={question}
                 actions={[
+                  ...(onChooseSubject ? [{
+                    key: "changeSubject",
+                    label: question.subjectReviewRequired ? "选择学科" : "切换学科",
+                    icon: <Tags className="w-3.5 h-3.5" />,
+                    variant: "outline" as const,
+                    onClick: () => onChooseSubject(question),
+                  }] : []),
                   {
                     key: "edit",
                     label: "完整编辑",

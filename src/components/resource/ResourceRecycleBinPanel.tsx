@@ -16,6 +16,7 @@ export interface RecycleBinItem {
   schoolYear?: string;
   semester?: string;
   type?: string;
+  subjectReviewRequired?: boolean;
 }
 
 interface ResourceRecycleBinPanelProps {
@@ -102,7 +103,7 @@ export function ResourceRecycleBinPanel({
             <Card key={item.id} className="p-4" data-testid={`recycle-bin-item-${item.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-ink-800">{itemTitle(item)}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink-800"><span className="truncate">{itemTitle(item)}</span>{item.subjectReviewRequired && <span className="text-xs text-amber-700">学科待确认</span>}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-400">
                     <span>{recycledAtLabel(item.deletedAt)}</span>
                     {item.grade && <span>{item.grade}</span>}

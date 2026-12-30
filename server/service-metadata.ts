@@ -158,6 +158,10 @@ export const serviceParameters = {
   "resourceExport": {
     "getCompleteResources": ["teacher", "schoolId"]
   },
+  resourceReclassification: {
+    listPending: ["page", "teacher"],
+    assignSubjects: ["assignments", "teacher"],
+  },
   "dashboardTodo": {
     "createManualTodo": ["teacherId", "input"],
     "listTodoRecords": ["teacherId"],

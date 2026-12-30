@@ -171,6 +171,7 @@ const PERSONAL_RESOURCE_SERVICES = new Set<ServiceName>([
   "material",
   "question",
   "quota",
+  "resourceReclassification",
   "resourceFolder",
   "settings",
   "share",
