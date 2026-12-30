@@ -1,5 +1,6 @@
 import { compileExpression, formatNumber } from "./expression";
 import { mergeGeoStyle, normalizeObjectLabel, type GeoStyle } from "./geometry-style";
+import { moveConstrainedPoint, resolvePointOnCurve } from "./geometry2d-constraints";
 
 export type { GeoStyle } from "./geometry-style";
 
@@ -8,7 +9,7 @@ export interface Vec2 {
   y: number;
 }
 
-export type PointKind = "free" | "midpoint" | "intersection" | "derived";
+export type PointKind = "free" | "on-curve" | "midpoint" | "intersection" | "derived";
 export type DerivedPoint2DOperation =
   | "center" | "foot" | "fixed-distance" | "reflect-line" | "reflect-point"
   | "rotate" | "translate" | "dilate";
@@ -431,6 +432,7 @@ export function resolvePointCoordinates(document: GeoDocument, objectId: string)
   const object = map.get(objectId);
   if (!isPoint(object)) return null;
   if (object.kind === "free") return { x: object.x, y: object.y };
+  if (object.kind === "on-curve") return resolvePointOnCurve(document, object);
   if (object.kind === "midpoint") {
     const first = pointById(document, object.parents[0]);
     const second = pointById(document, object.parents[1]);
@@ -525,11 +527,11 @@ export function objectValue(
   object: GeoObject,
 ): { value: number | null; unit: string; definition: string } {
   if (isPoint(object)) {
-    if (object.kind === "free") {
+    if (object.kind === "free" || object.kind === "on-curve") {
       return {
         value: null,
         unit: "",
-        definition: `自由点 (${formatNumber(object.x)}, ${formatNumber(object.y)})`,
+        definition: object.kind === "on-curve" ? "曲线上的点" : `自由点 (${formatNumber(object.x)}, ${formatNumber(object.y)})`,
       };
     }
     const map = objectMap(document);
@@ -861,7 +863,8 @@ export function functionSamples(
 export function movePoint(document: GeoDocument, pointId: string, coordinates: Vec2): GeoDocument {
   const map = objectMap(document);
   const object = map.get(pointId);
-  if (!isPoint(object) || object.kind !== "free") return document;
+  if (!isPoint(object) || object.kind !== "free" && object.kind !== "on-curve") return document;
+  if (object.kind === "on-curve") return moveConstrainedPoint(document, pointId, coordinates);
   const objects = document.objects.map((item) =>
     item.id === pointId ? { ...item, x: coordinates.x, y: coordinates.y } : item,
   );

@@ -72,6 +72,8 @@ function renderInspector(overrides: Partial<ComponentProps<typeof LessonEditorIn
     onMergeSlide: vi.fn(),
     onDeleteSlide: vi.fn(),
     onOpenFormulaEditor: vi.fn(),
+    onEditQuestion: vi.fn(),
+    onQuestionLayoutChange: vi.fn(),
     onSetAnimationOrder: vi.fn(),
     onToggleStudent: vi.fn(),
     onLoadRelatedQuestions: vi.fn(),
@@ -474,12 +476,20 @@ describe("LessonEditorInspector", () => {
     await user.click(screen.getByRole("button", { name: "编辑第 2 题题干" }));
     expect(onOpenFormulaEditor).toHaveBeenCalledWith("stem", 1);
     await user.click(screen.getByRole("button", { name: "下移第 1 题" }));
-    expect(onUpdateSlide).toHaveBeenCalledWith(expect.objectContaining({
+    expect(onUpdateSlide).toHaveBeenCalledWith(expect.any(Function));
+    const reordered = onUpdateSlide.mock.calls[0][0]({
+      ...slide,
+      questionItems: [
+        { questionId: "question-1", snapshot: slide.questionSnapshot! },
+        { questionId: "question-2", snapshot: { ...slide.questionSnapshot!, stem: "第二题" } },
+      ],
+    });
+    expect(reordered).toMatchObject({
       questionId: "question-2",
       questionItems: [
         expect.objectContaining({ questionId: "question-2" }),
         expect.objectContaining({ questionId: "question-1" }),
       ],
-    }));
+    });
   });
 });

@@ -892,6 +892,53 @@ describe("LessonEditorPage preview query", () => {
       .toEqual(["q2", "q1", "q3"]);
   });
 
+  it("edits second-question options and persists custom positions on single and multi-question pages", async () => {
+    const [single] = createLessonQuestionSlides([question("q1")], "single");
+    const [multi] = createLessonQuestionSlides([
+      { ...question("q2"), type: "single", options: ["原 A", "原 B"] },
+      { ...question("q3"), type: "single", options: ["三 A", "三 B"] },
+    ], "multiple");
+    mocks.getCourseware.mockResolvedValue({ ...courseware, slides: [single, multi] });
+    renderPage(`/my-lessons/${courseware.id}/edit`);
+    await waitFor(() => expect(document.querySelector("[data-question-index='0'] .question-rich-content")).toHaveTextContent("q1题干"));
+    fireEvent.click(screen.getByRole("button", { name: "属性" }));
+    fireEvent.click(await screen.findByRole("button", { name: "启用第 1 题自由位置" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "第 1 题横坐标" }), { target: { value: "7" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "第 1 题纵坐标" }), { target: { value: "24" } });
+    await waitFor(() => {
+      expect(screen.getByRole("spinbutton", { name: "第 1 题横坐标" })).toHaveValue(7);
+      expect(screen.getByRole("spinbutton", { name: "第 1 题纵坐标" })).toHaveValue(24);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(document.querySelectorAll("[data-question-index='1'] [data-question-option-index='0'] .question-rich-content").length).toBeGreaterThan(0));
+    const secondOption = document.querySelectorAll<HTMLElement>("[data-question-index='1'] [data-question-option-index='0'] .question-rich-content")[0];
+    fireEvent.click(secondOption);
+    const optionEditor = await screen.findByRole("textbox", { name: "第 2 题选项 A内容" });
+    fireEvent.change(optionEditor, { target: { value: "修改后的第二题 A" } });
+    fireEvent.click(screen.getByRole("button", { name: "完成编辑" }));
+    expect(screen.getByText("修改后的第二题 A")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "启用第 1 题自由位置" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "第 1 题横坐标" }), { target: { value: "6" } });
+    await waitFor(() => expect(screen.getByRole("spinbutton", { name: "第 1 题横坐标" })).toHaveValue(6));
+    fireEvent.click(screen.getByRole("button", { name: "下移第 1 题" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateCourseware).toHaveBeenCalled());
+    const saved = mocks.updateCourseware.mock.calls.at(-1)?.[1].slides as LessonCourseware["slides"];
+    expect(saved[0].questionItems?.[0].layout).toMatchObject({ x: 7, y: 24 });
+    expect(saved[1].questionItems?.map((item) => item.questionId)).toEqual(["q3", "q2"]);
+    expect(saved[1].questionItems?.[0].snapshot.options?.[0]).toBe("修改后的第二题 A");
+    expect(saved[1].questionItems?.[1].snapshot.options?.[0]).toBe("原 A");
+    expect(saved[1].questionItems?.[1].layout).toMatchObject({ x: 6 });
+    expect(saved[1].questionId).toBe("q3");
+    expect(saved[1].questionSnapshot).toEqual(saved[1].questionItems?.[0].snapshot);
+
+    fireEvent.click(screen.getByRole("button", { name: "预览上课" }));
+    expect(screen.getByText("课件预览模式")).toBeInTheDocument();
+    expect(mocks.updateCourseware).toHaveBeenCalled();
+  });
+
   it("persists a keyboard drag reorder of questions", async () => {
     const [multi] = createLessonQuestionSlides([question("q1"), question("q2")], "multiple");
     mocks.getCourseware.mockResolvedValue({ ...courseware, slides: [multi] });

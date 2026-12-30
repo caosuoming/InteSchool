@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   ArrowUpRight, Blocks, Box, ChevronDown, ChevronUp, Cone,
   Cuboid, Cylinder, Eye, EyeOff, FlaskConical, Grid2x2,
-  Layers, LocateFixed, Minus, Package,
-  Plus, Pyramid, Redo2, RotateCcw, Slash,
+  GripHorizontal, Layers, LocateFixed, Magnet, Minus, Package,
+  Plus, Pyramid, Redo2, RotateCcw,
   Trash2, Triangle, Undo2, Waypoints, X, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -69,8 +69,9 @@ const CLASSROOM_TOOL_GROUPS: Record<MathLabDimension, ClassroomToolGroup[]> = {
   "2d": [
     { id: "shapes", label: "图形", tools: tools2d(["move", "point", "segment", "line", "ray", "polygon", "circle"]) },
     { id: "relations", label: "关系", tools: tools2d(["midpoint", "intersection", "perpendicular", "parallel"]) },
+    { id: "conics", label: "圆锥曲线", tools: tools2d(["ellipse", "hyperbola", "parabola"]) },
     { id: "measures", label: "度量", tools: tools2d(["length", "angle", "area"]) },
-    { id: "auxiliary", label: "辅助", tools: axes("2d") },
+    { id: "auxiliary", label: "辅助", tools: [...axes("2d"), { action: "2d:snap", label: "吸附", hint: TOOL2D_HINTS.snap, icon: Magnet }] },
   ],
   "3d": [
     { id: "shapes", label: "图形", tools: tools3d(["move", "point", "edge", "face"]) },
@@ -139,6 +140,8 @@ export function MathLabEmbedDock({
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
+  const [dockY, setDockY] = useState(50);
+  const dockMovedRef = useRef(false);
   const [expression, setExpression] = useState("");
   const [quickActions, setQuickActions] = useState(() => loadMathLabQuickActions(typeof window === "undefined" ? null : window.localStorage));
   const dimension: MathLabDimension = open ?? session?.tab ?? "2d";
@@ -179,6 +182,27 @@ export function MathLabEmbedDock({
       actions.selectTool3d(action.slice(3) as Tool3D);
     }
   };
+  const startDockDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (typeof event.button === "number" && event.button !== 0) return;
+    const startY = event.clientY;
+    const startPosition = dockY;
+    event.preventDefault();
+    event.stopPropagation();
+    const move = (nextEvent: PointerEvent) => {
+      const delta = nextEvent.clientY - startY;
+      if (Math.abs(delta) > 2) dockMovedRef.current = true;
+      setDockY(Math.max(10, Math.min(90, startPosition + delta * 100 / window.innerHeight)));
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end, { once: true });
+    window.addEventListener("pointercancel", end, { once: true });
+  };
+
   const quickActive = (action: MathLabQuickAction) => {
     if (session?.tab !== dimension) return false;
     if (action.startsWith("axis:")) return session.activeAxis === action.slice(5);
@@ -190,13 +214,16 @@ export function MathLabEmbedDock({
   return <>
     <aside data-testid="math-lab-embed-dock" data-dock-state={open ? "expanded" : "collapsed"}
       data-models-state={showModels ? "collapsed" : "hidden"} aria-label="数学实验课堂工具"
-      className={cn("pointer-events-auto absolute left-1 top-1/2 z-[95] flex w-14 -translate-y-1/2 flex-col items-center gap-2 rounded-xl border border-white/60 bg-paper/95 p-1.5 text-ink-700 shadow-2xl backdrop-blur", className)}
+      style={{ top: `${dockY}%` }}
+      className={cn("pointer-events-auto absolute left-1 z-[95] flex w-12 -translate-y-1/2 cursor-grab touch-none flex-col items-center gap-1 rounded-xl border border-white/60 bg-paper/95 p-1 text-ink-700 shadow-2xl backdrop-blur active:cursor-grabbing", className)}
       onPointerDown={(event) => event.stopPropagation()}>
+      <button type="button" aria-label="上下移动 2D 和 3D 工具" title="上下拖动调整位置"
+        className="flex h-4 w-9 cursor-grab touch-none items-center justify-center rounded text-ink-400 hover:bg-mist active:cursor-grabbing"
+        onPointerDown={startDockDrag}><GripHorizontal className="h-3.5 w-3.5" aria-hidden="true" /></button>
       {(["3d", "2d"] as MathLabDimension[]).map((item) => <button key={item} type="button"
-        className={cn("flex h-10 w-11 items-center justify-center rounded-lg text-sm font-bold tracking-wide hover:bg-gold-50", open === item && "bg-ink-900 text-gold-300")}
-        aria-label={item.toUpperCase()} title={`${item.toUpperCase()}工具`} aria-expanded={open === item}
-        onClick={() => setOpen(open === item ? null : item)}>
-        {item === "3d" ? <Cone className="mr-0.5 h-4 w-4" aria-hidden="true" /> : <Slash className="mr-0.5 h-4 w-4" aria-hidden="true" />}
+        className={cn("flex h-10 w-10 items-center justify-center rounded-lg text-sm font-bold tracking-wide hover:bg-gold-50", open === item && "bg-ink-900 text-gold-300")}
+        aria-label={item.toUpperCase()} title={`${item.toUpperCase()}工具；上下拖动调整位置`} aria-expanded={open === item}
+        onClick={() => { setOpen((current) => current === item ? null : item); dockMovedRef.current = false; }}>
         {item.toUpperCase()}
       </button>)}
     </aside>
@@ -221,8 +248,8 @@ export function MathLabEmbedDock({
                   onClick={() => { setToolsCollapsed((current) => !current); setActiveGroup(null); setAdvancedOpen(false); }}>
                   {toolsCollapsed ? <ChevronDown className="mr-0.5 inline h-3.5 w-3.5" /> : <ChevronUp className="mr-0.5 inline h-3.5 w-3.5" />}{toolsCollapsed ? "展开" : "折叠"}
                 </button>
-                {dimension === "3d" && <button type="button" aria-label="添加新实验" className="rounded px-2 py-1 text-[11px] font-medium text-gold-800 hover:bg-paper"
-                  onClick={() => { onAddExperiment(dimension); setOpen(null); }}><FlaskConical className="mr-0.5 inline h-3.5 w-3.5" />添加新实验</button>}
+                <button type="button" aria-label="添加新实验" className="rounded px-2 py-1 text-[11px] font-medium text-gold-800 hover:bg-paper"
+                  onClick={() => onAddExperiment(dimension)}><FlaskConical className="mr-0.5 inline h-3.5 w-3.5" />添加新实验</button>
                 {!toolsCollapsed && dimension === "3d" && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
                   aria-label={session?.showAxes ? "隐藏坐标系" : "显示坐标系"} aria-pressed={session?.showAxes ?? true}
                   title="一键隐藏或显示原来的三维坐标系，不影响网格与作图坐标轴"
@@ -270,10 +297,6 @@ export function MathLabEmbedDock({
                         aria-label={item.label} onChange={() => toggleQuickAction(item.action)} className="h-3.5 w-3.5 accent-[#b8860b]" />
                       <item.icon className="h-3.5 w-3.5" />{item.label}
                     </label>)}
-                    {group.id === "auxiliary" && dimension === "2d" && <button type="button" className="mt-1 flex items-center gap-2 rounded border-t border-ink-100 px-2 py-2 text-left text-xs font-semibold text-gold-800 hover:bg-gold-50"
-                      onClick={() => { onAddExperiment(dimension); setOpen(null); }}>
-                      <FlaskConical className="h-4 w-4" />添加新实验
-                    </button>}
                     {group.id === "components" && <>
                       {solidDisplays.map((display) => <button key={display.id} type="button" aria-pressed={activeDisplayId === display.id}
                         className="rounded px-2 py-1 text-left text-xs text-ink-600 hover:bg-mist" onClick={() => { onSelectSolidDisplay(display.id); setOpen(null); }}>

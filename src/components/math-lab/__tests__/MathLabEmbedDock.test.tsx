@@ -1,7 +1,17 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MathLabEmbedDock } from "@/components/math-lab/MathLabEmbedDock";
 import { useMathLabEmbedStore } from "@/stores/mathLabEmbed";
+
+class TestPointerEvent extends MouseEvent {
+  pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 0;
+  }
+}
+beforeAll(() => { vi.stubGlobal("PointerEvent", TestPointerEvent); });
+afterAll(() => { vi.unstubAllGlobals(); });
 
 function resetStore() {
   useMathLabEmbedStore.setState({
@@ -59,11 +69,45 @@ describe("MathLabEmbedDock 2D/3D classroom tools", () => {
     expect(screen.getByRole("checkbox", { name: "x轴" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "y轴" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "z轴" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "添加新实验" }));
+    expect(screen.getByRole("checkbox", { name: "吸附" })).toBeInTheDocument();
+    const quick = screen.getByRole("region", { name: "快捷工具区域" });
+    fireEvent.click(within(quick).getByRole("button", { name: "添加新实验" }));
     expect(onAddExperiment).toHaveBeenCalledWith("2d");
+    expect(screen.getByRole("dialog", { name: "2D工具" })).toBeInTheDocument();
   });
 
-  it("provides all 3D groups, xyz axes, components and a new 3D experiment", () => {
+  it("2D 按钮没有图标，整组按钮可上下拖动", async () => {
+    render(<MathLabEmbedDock />);
+    const dock = screen.getByTestId("math-lab-embed-dock");
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 1000 });
+    const buttons = Array.from(dock.querySelectorAll("button"));
+    expect(buttons.filter((button) => ["2D", "3D"].includes(button.getAttribute("aria-label") || "")).every((button) => !button.querySelector("svg"))).toBe(true);
+    const handle = screen.getByRole("button", { name: "上下移动 2D 和 3D 工具" });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 500, button: 0, detail: 1 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 200 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientY: 200 });
+    await waitFor(() => expect(dock.style.top).not.toBe("50%"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    expect(screen.getByRole("dialog", { name: "2D工具" })).toBeInTheDocument();
+  });
+
+  it("圆锥曲线位于度量之前，折叠后仍保留右上角关闭按钮", () => {
+    render(<MathLabEmbedDock />);
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    const groups = screen.getByRole("group", { name: "工具组" });
+    const buttons = Array.from(groups.querySelectorAll("button"), (button) => button.textContent);
+    expect(buttons.indexOf("圆锥曲线")).toBeLessThan(buttons.indexOf("度量"));
+    fireEvent.click(screen.getByRole("button", { name: "圆锥曲线" }));
+    for (const label of ["椭圆", "双曲线", "抛物线"]) expect(screen.getByRole("checkbox", { name: label })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "折叠" }));
+    const close = screen.getByRole("button", { name: "关闭弹窗" });
+    expect(close).toBeInTheDocument();
+    fireEvent.click(close);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("provides all 3D groups, xyz axes, components and a new 3D experiment", async () => {
     const onAddExperiment = vi.fn();
     render(<MathLabEmbedDock showModels onAddExperiment={onAddExperiment} />);
     fireEvent.click(screen.getByRole("button", { name: "3D" }));
@@ -78,8 +122,8 @@ describe("MathLabEmbedDock 2D/3D classroom tools", () => {
     fireEvent.click(screen.getByRole("button", { name: "添加新实验" }));
     expect(onAddExperiment).toHaveBeenCalledWith("3d");
 
-    fireEvent.click(screen.getByRole("button", { name: "3D" }));
-    fireEvent.click(screen.getByRole("button", { name: "组件" }));
+    expect(screen.getByRole("dialog", { name: "3D工具" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "组件" }));
     expect(screen.getByTestId("math-lab-embed-dock-models")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "正方体" })).toBeInTheDocument();
   });

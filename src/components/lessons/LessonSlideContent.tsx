@@ -6,6 +6,7 @@ import type {
   LessonSlideQuestionSnapshot,
   LessonSlideTextRegion,
 } from "@/types";
+import { GripHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MathHtml } from "@/components/ui/MathHtml";
 import { QuestionSupplementaryDetails } from "@/components/question/QuestionSupplementaryDetails";
@@ -22,6 +23,13 @@ interface LessonSlideContentProps {
   editable?: boolean;
   selectedTextRegion?: LessonSlideTextRegion | null;
   onSelectTextRegion?: (region: LessonSlideTextRegion) => void;
+  /** 在设计画布直接编辑指定题目的内容。 */
+  onEditQuestion?: (
+    questionIndex: number,
+    section: Exclude<LessonQuestionContentSection, "supplementary">,
+    optionIndex?: number,
+  ) => void;
+  onQuestionLayoutChange?: (questionIndex: number, layout: { x: number; y: number; width: number }) => void;
   onExtractInlineImage?: (region: "title" | "content", image: HTMLImageElement, root: HTMLElement) => void;
   onExtractQuestionImage?: (
     questionIndex: number,
@@ -40,6 +48,8 @@ export function LessonSlideContent({
   editable = false,
   selectedTextRegion,
   onSelectTextRegion,
+  onEditQuestion,
+  onQuestionLayoutChange,
   onExtractInlineImage,
   onExtractQuestionImage,
   className,
@@ -123,7 +133,8 @@ export function LessonSlideContent({
         {questions.map((item, index) => <LessonQuestionContent key={`${item.questionId}-${index}`}
           slide={slide} item={item} questionNumber={questionNumber === undefined ? undefined : questionNumber + index}
           visibility={visibility} editable={editable} selectedTextRegion={selectedTextRegion}
-          onSelectTextRegion={onSelectTextRegion} onExtractQuestionImage={onExtractQuestionImage}
+          onSelectTextRegion={onSelectTextRegion} onEditQuestion={onEditQuestion}
+          onQuestionLayoutChange={onQuestionLayoutChange} onExtractQuestionImage={onExtractQuestionImage}
           questionIndex={index}
           compact={multiple} />)}
       </div>
@@ -160,7 +171,8 @@ interface LessonQuestionContentProps extends Omit<LessonSlideContentProps, "ques
 
 function LessonQuestionContent({
   slide, item, visibility, questionNumber, editable = false,
-  selectedTextRegion, onSelectTextRegion, onExtractQuestionImage, compact, questionIndex,
+  selectedTextRegion, onSelectTextRegion, onEditQuestion, onQuestionLayoutChange,
+  onExtractQuestionImage, compact, questionIndex,
 }: LessonQuestionContentProps) {
   const question: LessonSlideQuestionSnapshot = item.snapshot;
   const textRegionProps = (
@@ -184,7 +196,13 @@ function LessonQuestionContent({
           return;
         }
       }
-      if (region !== "answer" && region !== "analysis") onSelectTextRegion?.(region);
+      if (onEditQuestion) {
+        const option = event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-question-option-index]")
+          : null;
+        const targetSection = section || (region === "title" || region === "content" ? "stem" : region);
+        onEditQuestion(questionIndex, targetSection, option ? Number(option.dataset.questionOptionIndex) : undefined);
+      } else if (region !== "answer" && region !== "analysis") onSelectTextRegion?.(region);
     } : undefined,
     className: cn(
       editable && "cursor-text select-text rounded outline-none transition-shadow [&_img]:cursor-move",
@@ -197,8 +215,42 @@ function LessonQuestionContent({
 
   return (
     <section aria-label={questionNumber ? `第 ${questionNumber} 题` : "课堂题目"}
-        data-question-id={item.questionId}
-        className={cn("h-full overflow-hidden px-[4%] pb-[4%] pt-[2.5%]", compact && "h-auto overflow-visible border-b border-ink-200 px-0 pb-4 pt-3 last:border-b-0")}>
+        data-question-id={item.questionId} data-question-index={questionIndex} data-question-layout={item.layout ? "custom" : "flow"}
+        style={item.layout ? { left: `${item.layout.x}%`, top: `${item.layout.y}%`, width: `${item.layout.width}%` } : undefined}
+        className={cn("h-full overflow-hidden px-[4%] pb-[4%] pt-[2.5%]",
+          compact && "h-auto overflow-visible border-b border-ink-200 px-0 pb-4 pt-3 last:border-b-0",
+          item.layout && "absolute z-[3] rounded-lg bg-paper/95 p-3 shadow-sm ring-1 ring-gold-200")}>
+        {onQuestionLayoutChange && item.layout && <button type="button" data-question-drag-handle data-testid={`question-drag-handle-${questionIndex}`}
+          aria-label={`拖动第 ${questionIndex + 1} 题位置`} title="拖动调整题目位置"
+          className="absolute right-1 top-1 z-10 cursor-grab touch-none rounded bg-paper/90 p-1 text-ink-400 shadow-sm hover:text-ink-700 active:cursor-grabbing"
+          onPointerDown={(event) => {
+            if (!onQuestionLayoutChange || !item.layout || (typeof event.button === "number" && event.button !== 0)) return;
+            const canvas = event.currentTarget.closest<HTMLElement>("[data-lesson-slide-canvas]");
+            if (!canvas) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const initial = item.layout;
+            const start = { x: event.clientX, y: event.clientY };
+            const move = (nextEvent: PointerEvent) => {
+              const rect = canvas.getBoundingClientRect();
+              if (rect.width <= 0 || rect.height <= 0) return;
+              onQuestionLayoutChange(questionIndex, {
+                ...initial,
+                x: Math.max(0, Math.min(100 - initial.width, initial.x + (nextEvent.clientX - start.x) * 100 / rect.width)),
+                y: Math.max(0, initial.y + (nextEvent.clientY - start.y) * 100 / rect.height),
+              });
+            };
+            const end = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", end);
+              window.removeEventListener("pointercancel", end);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", end, { once: true });
+            window.addEventListener("pointercancel", end, { once: true });
+          }}>
+          <GripHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>}
         <div className={cn("w-full space-y-5", compact && "space-y-3")}>
           <div className="flex w-full items-start gap-3">
             {questionNumber !== undefined && (
@@ -251,18 +303,18 @@ function LessonQuestionContent({
           {(visibility.answer || visibility.analysis) && (
             <div className="grid w-full grid-cols-1 gap-4 border-t border-ink-100 pt-4 sm:grid-cols-2">
               {visibility.answer && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                <div {...textRegionProps("answer")} className={cn("rounded-lg border border-emerald-200 bg-emerald-50 p-3", textRegionProps("answer").className)}>
                   <div className="mb-1 text-xs font-medium text-emerald-700">参考答案</div>
-                  <MathHtml {...textRegionProps("answer")}
+                  <MathHtml
                     className={cn("question-answer-content text-sm font-medium text-emerald-900", textRegionProps("answer").className)}>
                     {question.answer || "暂无答案"}
                   </MathHtml>
                 </div>
               )}
               {visibility.analysis && (
-                <div className="rounded-lg border border-gold-200 bg-gold-50 p-3">
+                <div {...textRegionProps("analysis")} className={cn("rounded-lg border border-gold-200 bg-gold-50 p-3", textRegionProps("analysis").className)}>
                   <div className="mb-1 text-xs font-medium text-gold-700">解析</div>
-                  <MathHtml {...textRegionProps("analysis")}
+                  <MathHtml
                     className={cn("text-sm text-ink-800", textRegionProps("analysis").className)}>
                     {question.analysis || "暂无解析"}
                   </MathHtml>

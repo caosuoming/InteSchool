@@ -129,6 +129,33 @@ describe("offline lesson courseware export", () => {
     }
   });
 
+  it("preserves per-question content and custom positions in offline presentation", async () => {
+    const original = lesson().slides[0];
+    const custom = {
+      ...original, id: "custom-layout", type: "question" as const, title: "可编辑多题页", questionId: "q1",
+      questionSnapshot: { stem: "新第一题", type: "single" as const, options: ["新 A", "新 B"], answer: "答案一", analysis: "解析一" },
+      questionItems: [
+        { questionId: "q1", snapshot: { stem: "新第一题", type: "single" as const, options: ["新 A", "新 B"], answer: "答案一", analysis: "解析一" }, layout: { x: 14, y: 18, width: 68 } },
+        { questionId: "q2", snapshot: { stem: "第二题新位置", type: "short" as const, answer: "答案二", analysis: "解析二" }, layout: { x: 22, y: 52, width: 62 } },
+      ], elements: [],
+    };
+    const { html } = await buildOfflineLessonCoursewareHtml(lesson({ slides: [custom] }));
+    const deck = JSON.parse(html.match(/var deck=(.*?);\nvar mathLabSubject=/s)?.[1] ?? "") as LessonCourseware;
+    expect(deck.slides[0].questionItems?.map((item) => item.layout)).toEqual([{ x: 14, y: 18, width: 68 }, { x: 22, y: 52, width: 62 }]);
+    const noop = vi.fn();
+    const context = new Proxy({}, { get: () => noop, set: () => true });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+    try {
+      document.body.innerHTML = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+      new Function(html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "")();
+      expect(document.querySelector('[data-element-id="built-stem-0"]')).toHaveStyle({ left: "14%", top: "18%", width: "68%" });
+      expect(document.querySelector('[data-element-id="built-option-0-0"]')).toHaveStyle({ left: "14%", top: "18%", width: "68%" });
+      expect(document.querySelector('[data-element-id="built-stem-1"]')).toHaveStyle({ left: "22%", top: "52%", width: "62%" });
+      expect(document.body.textContent).toContain("新 A");
+      expect(document.body.textContent).toContain("第二题新位置");
+    } finally { getContext.mockRestore(); }
+  });
+
   it("inlines slide media so it remains available offline", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,

@@ -733,7 +733,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
     const screen = localPoint(event.clientX, event.clientY);
     const pointHit = nearestPoint2D(document, screen, transform);
     const pointObject = pointHit ? document.objects.find((object) => object.id === pointHit) : null;
-    const canDragPoint = pointHit && isPoint(pointObject) && pointObject.kind === "free";
+    const canDragPoint = pointHit && isPoint(pointObject) && (pointObject.kind === "free" || pointObject.kind === "on-curve");
     const target = event.currentTarget;
     try {
       target.setPointerCapture?.(event.pointerId);
@@ -929,7 +929,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
       )}
       {!readOnly && !hideHint && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
-        平移：拖动画布 · 缩放：滚轮 · 拖动自由点可实时更新依赖对象
+        平移：拖动画布 · 缩放：滚轮 · 拖动自由点/曲线点可实时更新依赖对象
       </div>
       )}
     </div>

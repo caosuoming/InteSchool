@@ -18,7 +18,7 @@ export const DEFAULT_MATH_LAB_QUICK_ACTIONS: Record<MathLabDimension, MathLabQui
   "3d": ["3d:move", "3d:point", "3d:edge", "axis:x", "axis:y", "axis:z"],
 };
 
-const TOOL_IDS_2D: Tool2D[] = ["move", "point", "segment", "line", "ray", "polygon", "circle", "midpoint", "intersection", "perpendicular", "parallel", "length", "angle", "area"];
+const TOOL_IDS_2D: Tool2D[] = ["move", "point", "segment", "line", "ray", "polygon", "circle", "midpoint", "intersection", "perpendicular", "parallel", "length", "angle", "area", "ellipse", "hyperbola", "parabola", "snap"];
 const TOOL_IDS_3D: Tool3D[] = ["move", "point", "edge", "face", "midpoint", "distance", "angle", "area", "volume"];
 const MODEL_IDS: MathModelId[] = ["cube", "cuboid", "parallelepiped", "prism", "regularPrism", "pyramid", "tetrahedron", "cylinder", "cone"];
 const VALID_ACTIONS = new Set<MathLabQuickAction>([

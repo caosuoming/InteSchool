@@ -177,14 +177,36 @@ export function addConic2D(document: GeoDocument, kind: ConicObject["kind"], par
   return resolveConic2D({ objects: [...document.objects, conic] }, conic) ? append(document, conic) : null;
 }
 
+export function conicLatex2D(document: GeoDocument, object: ConicObject): string {
+  const geometry = resolveConic2D(document, object);
+  if (!geometry) return "";
+  const number = (value: number) => {
+    const rounded = Math.abs(value) < 1e-9 ? 0 : Number(value.toFixed(4));
+    return String(rounded);
+  };
+  const u = geometry.rotation === 0 ? "x" : "x'";
+  const v = geometry.rotation === 0 ? "y" : "y'";
+  const centered = (variable: string, value: number) => Math.abs(value) < 1e-9
+    ? variable
+    : `(${variable}${value > 0 ? "-" : "+"}${number(Math.abs(value))})`;
+  const x = centered(u, geometry.center.x);
+  const y = centered(v, geometry.center.y);
+  const equation = object.kind === "ellipse"
+    ? `\\frac{${x}^{2}}{${number(geometry.a ** 2)}}+\\frac{${y}^{2}}{${number(geometry.b ** 2)}}=1`
+    : object.kind === "hyperbola"
+      ? `\\frac{${x}^{2}}{${number(geometry.a ** 2)}}-\\frac{${y}^{2}}{${number(geometry.b ** 2)}}=1`
+      : `${y}^{2}=${number(4 * geometry.a)}${x}`;
+  return geometry.rotation === 0 ? equation : `${equation},\\quad \\theta=${number(geometry.rotation)}`;
+}
+
 export function conicSamples2D(document: GeoDocument, object: ConicObject): Vec2[][] {
   const geometry = resolveConic2D(document, object);
   if (!geometry) return [];
   const transform = (x: number, y: number): Vec2 => addVectors(geometry.center, rotateVector({ x, y }, geometry.rotation));
   if (object.kind === "parabola") {
     const extent = Math.max(6, Math.abs(geometry.a) * 12);
-    return [Array.from({ length: 161 }, (_, index) => {
-      const y = -extent + index / 160 * extent * 2;
+    return [Array.from({ length: 321 }, (_, index) => {
+      const y = -extent + index / 320 * extent * 2;
       return transform(y * y / (4 * geometry.a), y);
     })];
   }
@@ -194,8 +216,8 @@ export function conicSamples2D(document: GeoDocument, object: ConicObject): Vec2
       return transform(geometry.a * Math.cos(angle), geometry.b * Math.sin(angle));
     })];
   }
-  return [-1, 1].map((sign) => Array.from({ length: 161 }, (_, index) => {
-    const t = -2.2 + index / 160 * 4.4;
+  return [-1, 1].map((sign) => Array.from({ length: 321 }, (_, index) => {
+    const t = -2.2 + index / 320 * 4.4;
     return transform(sign * geometry.a * Math.cosh(t), geometry.b * Math.sinh(t));
   }));
 }

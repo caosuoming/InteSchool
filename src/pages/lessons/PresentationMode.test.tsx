@@ -1909,17 +1909,13 @@ describe("PresentationMode", () => {
         initialIndex={0}
         students={[]}
         relatedQuestionsById={{}}
+        coursewareSubject="语文"
         onExit={vi.fn()}
       />,
     );
 
-    const dock = screen.getByTestId("math-lab-embed-dock");
-    expect(dock).toHaveAttribute("data-dock-state", "collapsed");
-    // 工具栏折叠在整个上课页面的左侧
-    expect(dock.className).toContain("left-1");
-    expect(dock.className).toContain("absolute");
-    // 非数学课件不展示常见数学模型折叠区
-    expect(dock).toHaveAttribute("data-models-state", "hidden");
+    // 非数学课件不显示 2D/3D 工具；课件中的既有实验仍可查看。
+    expect(screen.queryByTestId("math-lab-embed-dock")).not.toBeInTheDocument();
     // 嵌入内容里不再有左下角注释
     expect(screen.queryByText(/拖动自由点可实时更新依赖对象/)).not.toBeInTheDocument();
 
@@ -1967,6 +1963,12 @@ describe("PresentationMode", () => {
     expect(screen.getByRole("button", { name: "2D" })).toBeInTheDocument();
   });
 
+  it("非数学课件不显示 2D/3D 工具入口", () => {
+    render(<PresentationMode slides={slides} initialIndex={0} students={[]} relatedQuestionsById={{}} coursewareSubject="语文" onExit={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "2D" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "3D" })).not.toBeInTheDocument();
+  });
+
   it("adds independent blank 2D and 3D math experiment windows from auxiliary tools", async () => {
     const user = userEvent.setup();
     render(
@@ -1983,6 +1985,9 @@ describe("PresentationMode", () => {
       await user.click(screen.getByRole("button", { name: dimension }));
       await user.click(screen.getByRole("button", { name: "辅助" }));
       await user.click(screen.getByRole("button", { name: "添加新实验" }));
+      expect(await screen.findByRole("dialog", { name: `${dimension}工具` })).toBeInTheDocument();
+      if (dimension === "2D") await user.click(screen.getByRole("button", { name: "2D" }));
+      else await user.click(screen.getByRole("button", { name: "2D" }));
     }
     const experiments = screen.getAllByTestId("math-lab-embed");
     expect(experiments).toHaveLength(2);

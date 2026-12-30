@@ -439,7 +439,7 @@ function asPresentationText(
   suffix: string,
   content: string,
   position: Pick<LessonSlideElement, "x" | "y" | "width" | "height">,
-  options?: Pick<Extract<LessonSlideElement, { kind: "text" }>, "fontSize" | "textAlign" | "questionSection">,
+  options?: Pick<Extract<LessonSlideElement, { kind: "text" }>, "fontSize" | "textAlign" | "questionSection" | "questionIndex">,
 ): LessonSlideElement {
   return {
     id: `${PRESENTATION_ELEMENT_PREFIX}-${slide.id}-${suffix}`,
@@ -482,16 +482,16 @@ function getPresentationElements(slide: LessonSlide): LessonSlideElement[] {
     const optionWidth = question.options && question.options.length > 1 ? 43 : 90;
       return [
         asPresentationText(slide, "stem", question.stem, { x: 5, y: 5, width: 90, height: 23 },
-          { fontSize: slide.textStyles?.stem?.fontSize || 26, questionSection: "stem" }),
+          { fontSize: slide.textStyles?.stem?.fontSize || 26, questionSection: "stem", questionIndex: 0 }),
         ...(question.options || []).map((option, index) => asPresentationText(
           slide, `option-${index}`, `<strong>${String.fromCharCode(65 + index)}.</strong> ${option}`,
           { x: 5 + (index % 2) * 47, y: 32 + Math.floor(index / 2) * 15, width: optionWidth, height: 12 },
-          { fontSize: slide.textStyles?.options?.fontSize || 20, questionSection: "options" },
+          { fontSize: slide.textStyles?.options?.fontSize || 20, questionSection: "options", questionIndex: 0 },
         )),
         asPresentationText(slide, "answer", `<strong>参考答案</strong><br />${question.answer || "暂无答案"}`,
-          { x: 5, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "answer" }),
+          { x: 5, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "answer", questionIndex: 0 }),
         asPresentationText(slide, "analysis", `<strong>解析</strong><br />${question.analysis || "暂无解析"}${question.summary ? `<br /><strong>总结</strong><br />${question.summary}` : ""}`,
-          { x: 53, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "analysis" }),
+          { x: 53, y: 68, width: 42, height: 24 }, { fontSize: 18, questionSection: "analysis", questionIndex: 0 }),
         ...existing,
     ];
   }
@@ -2929,14 +2929,9 @@ export function PresentationMode({
 
         {linkedBoardIndex === null && renderMainWriting("z-10")}
 
-        {!hasMathLabElement && <div className="pointer-events-auto absolute left-1 top-1/2 z-[95] -translate-y-1/2">
-          <MathLabEmbedDock showModels={mathCourseware} solidDisplays={[]} activeDisplayId={null}
-            onAddExperiment={addMathLabExperiment}
-            onSelectSolidDisplay={() => undefined} />
-        </div>}
-        {hasMathLabElement && (
-          <MathLabEmbedDock showModels={mathCourseware} solidDisplays={solidDisplays}
-            activeDisplayId={solidDisplays.some((item) => item.id === selectedElementId) ? selectedElementId : null}
+        {mathCourseware && (
+          <MathLabEmbedDock showModels solidDisplays={hasMathLabElement ? solidDisplays : []}
+            activeDisplayId={hasMathLabElement && solidDisplays.some((item) => item.id === selectedElementId) ? selectedElementId : null}
             onAddExperiment={addMathLabExperiment}
             onSelectSolidDisplay={(id) => { setSelectedElementId(id); useMathLabEmbedStore.getState().selectSession(id); }} />
         )}

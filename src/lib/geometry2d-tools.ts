@@ -33,6 +33,7 @@ import {
 } from "./geometry2d";
 import { apply2DExtendedToolClick } from "./geometry2d-extended-tools";
 import { conicSamples2D, resolveConic2D } from "./geometry2d-extended";
+import { addPointOnCurve, snapPoints2D } from "./geometry2d-constraints";
 
 export type Tool2D =
   | "move"
@@ -69,7 +70,8 @@ export type Tool2D =
   | "rotate"
   | "translate"
   | "dilate"
-  | "slope";
+  | "slope"
+  | "snap";
 
 export interface Tool2DClickInput {
   document: GeoDocument;
@@ -356,9 +358,11 @@ function pickOrCreatePoint(
   document: GeoDocument,
   pointId: string | null,
   world: Vec2,
+  objectId?: string | null,
 ): { document: GeoDocument; id: string; created: boolean } {
   if (pointId) return { document, id: pointId, created: false };
-  const added = addPoint(document, world);
+  const constrained = objectId ? addPointOnCurve(document, objectId, world) : null;
+  const added = constrained || addPoint(document, world);
   return { document: added.document, id: added.id, created: true };
 }
 
@@ -392,13 +396,31 @@ export function apply2DToolClick(input: Tool2DClickInput): Tool2DClickResult {
   let changed = false;
 
   if (tool === "point") {
-    const added = addPoint(document, world);
+    const target = input.objectId ? document.objects.find((object) => object.id === input.objectId) : null;
+    const added = target && (isLinear(target) || isCircle(target) || isConic(target) || target.type === "arc")
+      ? addPointOnCurve(document, target.id, world)
+      : null;
+    if (target && !added) return resetPending(document, input.selectedId, false, "该对象暂不支持曲线上取点");
+    const created = added || addPoint(document, world);
     return {
-      document: added.document,
+      document: created.document,
       pendingIds: [],
-      selectedId: added.id,
+      selectedId: created.id,
+      message: added ? "已创建曲线上的点，拖动时会始终沿曲线移动" : undefined,
       changed: true,
     };
+  }
+
+  if (tool === "snap") {
+    if (!input.pointId) return resetPending(document, input.selectedId ?? null, false, "请依次选择两个点，再点击“吸附”合并");
+    if (pendingIds.length === 0) {
+      return { document, pendingIds: [input.pointId], selectedId: input.pointId, changed: false, message: "已选择第一个点，请选择第二个点" };
+    }
+    if (pendingIds[0] === input.pointId) return resetPending(document, pendingIds[0], false, "请选择两个不同的点");
+    const snapped = snapPoints2D(document, pendingIds[0], input.pointId);
+    return snapped
+      ? { document: snapped.document, pendingIds: [], selectedId: snapped.id, changed: true, message: "已合并为一个点，相关线、圆、多边形和度量已同步" }
+      : resetPending(document, input.selectedId ?? null, false, "无法合并：请检查点与曲线约束");
   }
 
   if (tool === "move") {
@@ -511,7 +533,7 @@ export function apply2DToolClick(input: Tool2DClickInput): Tool2DClickResult {
   }
 
   if (tool === "segment" || tool === "line" || tool === "ray" || tool === "circle") {
-    const picked = pickOrCreatePoint(document, input.pointId, world);
+    const picked = pickOrCreatePoint(document, input.pointId, world, input.objectId);
     document = picked.document;
     changed = changed || picked.created;
     if (pendingIds.length === 0) {
@@ -537,7 +559,7 @@ export function apply2DToolClick(input: Tool2DClickInput): Tool2DClickResult {
       const added = addPolygon(document, pendingIds);
       return { document: added.document, pendingIds: [], selectedId: added.id, changed: true };
     }
-    const picked = pickOrCreatePoint(document, existingPoint, world);
+    const picked = pickOrCreatePoint(document, existingPoint, world, input.objectId);
     document = picked.document;
     changed = changed || picked.created;
     if (pendingIds.includes(picked.id)) {
@@ -616,6 +638,7 @@ export const TOOL2D_LABELS: Record<Tool2D, string> = {
   translate: "按向量平移",
   dilate: "位似缩放",
   slope: "度量斜率",
+  snap: "吸附",
 };
 
 export const TOOL2D_HINTS: Record<Tool2D, string> = {
@@ -654,4 +677,5 @@ export const TOOL2D_HINTS: Record<Tool2D, string> = {
   translate: "选择点或图形，再依次选择向量的起点和终点",
   dilate: "选择点或图形，再选择位似中心；默认比例为 2",
   slope: "点击一条直线或线段，度量其斜率",
+  snap: "依次选择两个点后点击吸附，合并为一个点并更新所有关联；曲线点仍受曲线约束",
 };

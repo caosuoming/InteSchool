@@ -45,6 +45,7 @@ import type {
   LessonSlide,
   LessonSlideElement,
   LessonSlideTextRegion,
+  LessonQuestionContentSection,
   Basket,
   Material,
   MaterialType,
@@ -75,6 +76,7 @@ import {
   getLessonSlideQuestions,
   mergeLessonQuestionSlides,
   updateLessonSlideQuestion,
+  setLessonQuestionLayout,
   type LessonQuestionPageMode,
 } from "@/lib/lesson-slide-questions";
 import { detachLessonInlineImage } from "@/lib/lesson-inline-image";
@@ -295,6 +297,19 @@ export function LessonEditorPage() {
   const [previewMode, setPreviewMode] = useState(() => searchParams.get("preview") === "1");
   const [isEditorFullscreen, setIsEditorFullscreen] = useState(false);
   const editorFullscreenRef = useRef(false);
+
+  // 画布内直接编辑题目内容；选项单元格也是独立编辑目标。
+  const [questionContentEditTarget, setQuestionContentEditTarget] = useState<{
+    questionIndex: number;
+    section: Exclude<LessonQuestionContentSection, "supplementary">;
+    optionIndex?: number;
+  } | null>(null);
+  const [questionContentDraft, setQuestionContentDraft] = useState("");
+  const questionContentEditorRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (!questionContentEditTarget) return;
+    questionContentEditorRef.current?.focus({ preventScroll: true });
+  }, [questionContentEditTarget]);
 
   // 题目公式编辑器（编辑题干/答案/解析）
   const [formulaEditTarget, setFormulaEditTarget] = useState<{
@@ -587,6 +602,43 @@ export function LessonEditorPage() {
     if (extracted) setSelectedElementId(extracted.id);
     setSelectedTextRegion(null);
   };
+
+  const openQuestionContentEditor = (
+    questionIndex: number,
+    section: Exclude<LessonQuestionContentSection, "supplementary">,
+    optionIndex?: number,
+  ) => {
+    if (!currentSlide) return;
+    const snapshot = getLessonSlideQuestions(currentSlide)[questionIndex]?.snapshot;
+    if (!snapshot) return;
+    setSelectedElementId(null);
+    setSelectedTextRegion(null);
+    setQuestionContentEditTarget({ questionIndex, section, optionIndex });
+    setQuestionContentDraft(section === "options" ? snapshot.options?.[optionIndex ?? 0] || "" : snapshot[section] || "");
+  };
+  const changeQuestionContentDraft = (value: string) => {
+    setQuestionContentDraft(value);
+    if (!currentSlide || !questionContentEditTarget) return;
+    const { questionIndex, section, optionIndex } = questionContentEditTarget;
+    const snapshot = getLessonSlideQuestions(currentSlide)[questionIndex]?.snapshot;
+    if (!snapshot) return;
+    const patch = section === "options"
+      ? { options: (snapshot.options || []).map((option, index) => index === (optionIndex ?? 0) ? value : option) }
+      : { [section]: value };
+    const slideId = currentSlide.id;
+    const updated = updateLessonSlideQuestion(currentSlide, questionIndex, patch);
+    setSlides((previous) => previous.map((slide) => slide.id === slideId ? updated : slide));
+  };
+  const changeQuestionLayout = (questionIndex: number, layout: { x: number; y: number; width: number }) => {
+    if (!currentSlide) return;
+    const slideId = currentSlide.id;
+    setSlides((previous) => previous.map((slide) => slide.id === slideId
+      ? { ...slide, ...setLessonQuestionLayout(slide, questionIndex, layout) }
+      : slide));
+  };
+  const questionContentEditLabel = questionContentEditTarget
+    ? `第 ${questionContentEditTarget.questionIndex + 1} 题${questionContentEditTarget.section === "stem" ? "题干" : questionContentEditTarget.section === "options" ? `选项 ${String.fromCharCode(65 + (questionContentEditTarget.optionIndex ?? 0))}` : questionContentEditTarget.section === "answer" ? "答案" : "解析"}`
+    : "";
 
   const visibleCurrentElements = currentSlide?.elements || [];
 
@@ -1386,9 +1438,9 @@ export function LessonEditorPage() {
     setCurrentIndex(selectedIndex >= 0 ? selectedIndex : Math.min(index, next.length - 1));
   };
 
-  const updateCurrentSlide = (patch: Partial<LessonSlide>) => {
+  const updateCurrentSlide = (patch: Partial<LessonSlide> | ((slide: LessonSlide) => Partial<LessonSlide>)) => {
     setSlides((prev) =>
-      prev.map((s, i) => (i === currentIndex ? { ...s, ...patch } : s)),
+      prev.map((s, i) => (i === currentIndex ? { ...s, ...(typeof patch === "function" ? patch(s) : patch) } : s)),
     );
   };
 
@@ -1903,6 +1955,8 @@ export function LessonEditorPage() {
                       }}
                       onExtractInlineImage={extractContentImage}
                       onExtractQuestionImage={extractQuestionImage}
+                      onEditQuestion={openQuestionContentEditor}
+                      onQuestionLayoutChange={changeQuestionLayout}
                     />
                   </LessonSlideCanvas>
                 )}
@@ -2025,6 +2079,8 @@ export function LessonEditorPage() {
                     onMergeSlide={mergeWithNext}
                     onDeleteSlide={() => deleteSlide(currentIndex)}
                     onOpenFormulaEditor={openFormulaEditor}
+                    onEditQuestion={openQuestionContentEditor}
+                    onQuestionLayoutChange={changeQuestionLayout}
                     onSetAnimationOrder={setAnimationOrder}
                     onToggleStudent={toggleStudent}
                     onLoadRelatedQuestions={loadRelatedQuestions}
@@ -2246,6 +2302,30 @@ export function LessonEditorPage() {
           ));
         }}
       />
+
+      {questionContentEditTarget && <div
+        role="dialog" aria-modal="false" aria-label={`编辑${questionContentEditLabel}`}
+        className="absolute bottom-4 left-1/2 z-[160] w-[min(680px,85vw)] -translate-x-1/2 rounded-xl border border-gold-200 bg-paper p-3 shadow-2xl"
+        onPointerDown={(event) => event.stopPropagation()}>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <label htmlFor="lesson-question-content-editor" className="text-sm font-medium text-ink-800">编辑{questionContentEditLabel}（支持 KaTeX 公式）</label>
+          <button type="button" aria-label="关闭题目编辑" className="rounded px-2 py-1 text-ink-500 hover:bg-mist"
+            onClick={() => setQuestionContentEditTarget(null)}>×</button>
+        </div>
+        <textarea id="lesson-question-content-editor" ref={questionContentEditorRef} aria-label={`${questionContentEditLabel}内容`}
+          className="input-base min-h-28 w-full resize-y text-sm" value={questionContentDraft}
+          onChange={(event) => changeQuestionContentDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setQuestionContentEditTarget(null); } }} />
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          {questionContentEditTarget.section !== "options" &&
+            <Button variant="outline" size="sm" onClick={() => {
+              const target = questionContentEditTarget as typeof questionContentEditTarget & { section: "stem" | "answer" | "analysis" };
+              setQuestionContentEditTarget(null);
+              openFormulaEditor(target.section, target.questionIndex);
+            }}>公式编辑器</Button>}
+          <Button variant="gold" size="sm" onClick={() => setQuestionContentEditTarget(null)}>完成编辑</Button>
+        </div>
+      </div>}
 
       {/* 公式编辑器弹窗 */}
       <Modal
