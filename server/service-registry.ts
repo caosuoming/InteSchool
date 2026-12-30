@@ -32,6 +32,7 @@ import { quotaService } from "./domain/quota.js";
 import { reflectionService } from "./domain/reflection.js";
 import { resourceFolderService } from "./domain/resourceFolder.js";
 import { resourceExportService } from "./domain/resource-export.js";
+import { resourceReclassificationService } from "./domain/resource-reclassification.js";
 import { scannerService } from "./domain/scanner.js";
 import { schoolService } from "./domain/school.js";
 import { schoolBackupService } from "./domain/schoolBackup.js";
@@ -75,6 +76,7 @@ export const serviceRegistry = {
   reflection: reflectionService,
   resourceFolder: resourceFolderService,
   resourceExport: resourceExportService,
+  resourceReclassification: resourceReclassificationService,
   scanner: scannerService,
   school: schoolService,
   schoolBackup: schoolBackupService,

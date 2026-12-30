@@ -3,7 +3,7 @@ import { personalResourceScopeId } from "../../src/lib/personal-resource-scope.j
 import type { AppState, TeacherRecord } from "../types.js";
 
 const teacherIndexes = new WeakMap<readonly TeacherRecord[], Map<string, TeacherRecord>>();
-const LEGACY_SUBJECT_CUTOFF = "2026-12-25T01:40:03Z";
+const LEGACY_SUBJECT_CUTOFF = Date.parse("2026-12-25T01:40:03Z");
 const DIRECTORY_COLLECTIONS = ["chapters", "knowledgePoints", "thoughtMethods", "errorReasons", "schoolChapters", "schoolKnowledgePoints"] as const;
 const DIRECTORY_FIELDS = ["chapterIds", "knowledgePointIds", "thoughtMethodIds", "errorReasonIds"] as const;
 
@@ -129,7 +129,8 @@ export const SUBJECT_RESOURCE_COLLECTIONS = [
 ] as const;
 
 function legacyReviewRequired(resource: Record<string, unknown>): boolean {
-  return typeof recordDate(resource) !== "string" || recordDate(resource)! < LEGACY_SUBJECT_CUTOFF;
+  const created = Date.parse(recordDate(resource) || "");
+  return !Number.isFinite(created) || created < LEGACY_SUBJECT_CUTOFF;
 }
 
 function recordDate(resource: Record<string, unknown>): string | undefined {
@@ -146,16 +147,15 @@ export function isSubjectScopedResource(state: AppState, teacher: TeacherRecord,
   const subject = selectedSubject(teacher);
   if (!subject) return true;
   if (typeof resource.schoolId === "string" && resource.schoolId !== teacherResourceScope(teacher)) return true;
-  const inferred = resource.subjectReviewRequired === true
-    ? inferResourceSubject(state, { ...resource, subject: undefined })
-    : inferResourceSubject(state, resource);
+  const needsReview = resource.subjectReviewRequired === true && legacyReviewRequired(resource);
+  const inferred = inferResourceSubject(state, needsReview ? { ...resource, subject: undefined } : resource);
   if (inferred) return inferred === subject;
   // 只有 #1772 学科隔离上线前的历史记录才能使用“待确认但保持可见”兜底。
   // 新记录即使因复制残留旧标记，也必须严格按已明确记录的学科隔离。
-  if (resource.subjectReviewRequired === true && legacyReviewRequired(resource)) {
+  if (needsReview) {
     const owner = teacherById(state.teachers, resource.teacherId);
     const available = owner ? affiliationSubjects(owner, resourceAffiliation(owner, resource)) : [];
-    return !available.length || available.includes(subject);
+    return available.length ? available.includes(subject) : inheritedResourceSubject(state, resource) === subject;
   }
   return inheritedResourceSubject(state, resource) === subject;
 }
@@ -189,7 +189,7 @@ export function backfillResourceSubjectsByInference(state: AppState): number {
     if (!Array.isArray(records)) continue;
     state[collection] = (records as Record<string, unknown>[]).map((record) => {
       const stored = typeof record.subject === "string" && record.subject.trim();
-      if (stored && !legacyReviewRequired(record) && record.subjectReviewRequired !== true) return record;
+      if (stored && (record.subjectReviewedAt || !legacyReviewRequired(record))) return record;
       const explicit = inferResourceSubject(state, stored ? { ...record, subject: undefined } : record);
       const inferred = explicit || (stored ? record.subject as string : resourceSubject(state, record));
       const reviewRequired = !explicit && legacyReviewRequired(record);
@@ -217,7 +217,7 @@ export function historicalResourceReclassification(state: AppState, teacherId: s
   const changes: ResourceReclassificationChange[] = [];
   for (const collection of SUBJECT_RESOURCE_COLLECTIONS) {
     for (const record of (state[collection] || []) as Array<Record<string, unknown>>) {
-      if (record.teacherId !== teacherId || typeof record.id !== "string") continue;
+      if (record.teacherId !== teacherId || typeof record.id !== "string" || record.subjectReviewedAt) continue;
       const from = typeof record.subject === "string" ? record.subject.trim() : "";
       const explicit = inferResourceSubject(state, { ...record, subject: undefined });
       const inherited = resourceSubject(state, { ...record, subject: undefined });

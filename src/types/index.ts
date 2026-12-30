@@ -50,6 +50,13 @@ export interface TeacherAffiliation {
   joinedAt: string;
 }
 
+export type SubjectReviewState = {
+  /** 历史资源无法确定学科；仅在本人获批学科下暂时可见。 */
+  subjectReviewRequired?: boolean;
+  /** 用户明确确认后，启动迁移不再覆盖其选择。 */
+  subjectReviewedAt?: string;
+};
+
 export type ResourceQuotaKey = "question" | "examPaper" | "lecture" | "courseware" | "material";
 export type ExamUsageQuotaKey = "examRoom" | "invigilation" | "gradeStatistics";
 
@@ -1688,7 +1695,7 @@ export interface QuestionAdaptationInput {
   summary: string;
 }
 
-export interface Question {
+export interface Question extends SubjectReviewState {
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -1828,7 +1835,7 @@ export interface QuestionAnnotationSummary {
   missingThoughtMethodCount: number;
 }
 
-export interface ExamPaper {
+export interface ExamPaper extends SubjectReviewState {
   /** 批量标注专用接口提供的题目属性缺失统计。 */
   annotationSummary?: QuestionAnnotationSummary;
   /** 摘要列表中的数量；完整正文只在详情接口返回。 */
@@ -1943,7 +1950,7 @@ export interface ExamPaper {
 export type CoursewareType = "ppt" | "ggb" | "pdf" | "video" | "image" | "other";
 
 /** 课件 */
-export interface Courseware {
+export interface Courseware extends SubjectReviewState {
   /** 列表卡片使用的受限长度摘要，不替代详情正文。 */
   contentPreview?: string;
   /** 用户上传的资源卡片封面。 */
@@ -1998,7 +2005,7 @@ export interface Courseware {
 export type MaterialType = "text" | "image" | "audio" | "video" | "webpage" | "pdf" | "link" | "file" | "knowledgeBlock" | "mathLab";
 
 /** 素材 */
-export interface Material {
+export interface Material extends SubjectReviewState {
   /** 列表卡片使用的受限长度摘要，不替代详情正文。 */
   contentPreview?: string;
   /** 用户上传的资源卡片封面。 */
@@ -2099,7 +2106,7 @@ export type ShareableResourceType = "question" | "examPaper" | "lecture" | "cour
 /** 我的资源中支持专辑整理的资源类型。 */
 export type ResourceFolderType = "examPaper" | "lecture" | "courseware";
 
-export interface ResourceFolder {
+export interface ResourceFolder extends SubjectReviewState {
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -2571,7 +2578,7 @@ export interface LectureColumnTemplate {
 
 export type LectureStatus = "draft" | "published";
 
-export interface Lecture {
+export interface Lecture extends SubjectReviewState {
   /** 批量标注专用接口提供的题目属性缺失统计。 */
   annotationSummary?: QuestionAnnotationSummary;
   /** 摘要列表中的顶层章节数；完整章节只在详情接口返回。 */
@@ -2700,7 +2707,7 @@ export interface LectureFilter {
   typeId?: string;
 }
 
-export interface Basket {
+export interface Basket extends SubjectReviewState {
   /** 教师创建资源时所属学科；历史记录未设置时归入原任教学科。 */
   subject?: string;
   id: string;
@@ -2759,7 +2766,7 @@ export interface DashboardPendingTodos {
   unscannedPapers: Array<Pick<ExamPaper, "id" | "title" | "updatedAt"> & { hasAnswerSheet: boolean }>;
 }
 
-export interface DocumentRecord {
+export interface DocumentRecord extends SubjectReviewState {
   id: string;
   teacherId: string;
   schoolId: string;

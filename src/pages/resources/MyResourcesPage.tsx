@@ -12,14 +12,14 @@ import {
   PlayCircle, Copy, MessageSquareText, Star, Video,
   ShoppingCart, CheckSquare, Square, Plus, X,
   Layout, Network, LayoutGrid, List,
-  Gift, Users, Pencil, Check,
+  Gift, Users, Pencil, Check, Tags,
   Folder, FolderPlus, FolderMinus, ArrowUp, ArrowDown, Download, FlaskConical,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "@/stores/ui";
 import { lessonCoursewareService, loadEditableCoursewarePptSlides } from "@/services/lessonCourseware";
 import { questionService } from "@/services/question";
-import { readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
+import { clearResourceCache, readResourceCache, resourceCacheKey, writeResourceCache } from "@/lib/resource-cache";
 import { loadQuestionDirectory, useQuestionDirectory, writeQuestionDirectory } from "@/lib/question-directory";
 import { prepService } from "@/services/prep";
 import { examPaperService } from "@/services/examPaper";
@@ -96,6 +96,9 @@ import {
   type ConfigurableResourceAction,
 } from "@/components/resource/ConfigurableResourceActions";
 import { Badge } from "@/components/ui/Badge";
+import { resourceReclassificationService } from "@/services/resourceReclassification";
+import { ResourceSubjectPicker, type ResourceSubjectTarget } from "@/components/resource/ResourceSubjectPicker";
+import { ResourceSubjectClassificationModal } from "@/components/resource/ResourceSubjectClassificationModal";
 import { useSchoolResourceOptions } from "@/hooks/useSchoolResourceOptions";
 import { useQuestionTypeOptions } from "@/hooks/useQuestionTypeOptions";
 import { useDocumentTypeOptions } from "@/hooks/useDocumentTypeOptions";
@@ -157,7 +160,7 @@ type DocumentMetadataTarget =
   | { resourceType: "lecture"; resource: Lecture }
   | { resourceType: "courseware"; resource: Courseware };
 
-interface AnswerSheetLibraryItem {
+interface AnswerSheetLibraryItem extends Pick<ExamPaper, "subject" | "subjectReviewRequired"> {
   id: string;
   title: string;
   sourceId: string;
@@ -628,6 +631,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const [knowledgeVideoTarget, setKnowledgeVideoTarget] = useState<Material | null>(null);
   const [documentMetadataTarget, setDocumentMetadataTarget] = useState<DocumentMetadataTarget | null>(null);
   const [savingDocumentMetadata, setSavingDocumentMetadata] = useState(false);
+  const [subjectTarget, setSubjectTarget] = useState<ResourceSubjectTarget | null>(null);
+  const [batchSubjectIds, setBatchSubjectIds] = useState<string[] | null>(null);
+  const [showSubjectClassification, setShowSubjectClassification] = useState(false);
 
   // 所有试卷/讲义（含拆解副本），用于查找源资源的拆解副本
   const [allExamPapers, setAllExamPapers] = useState<ExamPaper[]>([]);
@@ -1969,6 +1975,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         sourceTitle: paper.title,
         answerSheetRevisionId: paper.answerSheetRevisionId,
         coverUrl: paper.answerSheetCoverUrl,
+        subject: paper.subject,
+        subjectReviewRequired: paper.subjectReviewRequired,
         chapterIds: paper.chapterIds,
         knowledgePointIds: paper.knowledgePointIds,
         grade: paper.grade,
@@ -1987,6 +1995,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         sourceTitle: lecture.title,
         answerSheetRevisionId: lecture.answerSheetRevisionId,
         coverUrl: lecture.answerSheetCoverUrl,
+        subject: lecture.subject,
+        subjectReviewRequired: lecture.subjectReviewRequired,
         chapterIds: lecture.chapterIds,
         knowledgePointIds: lecture.knowledgePointIds,
         grade: lecture.grade,
@@ -2528,6 +2538,36 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
   const selectedResourceRefs = (): BatchResourceRef[] =>
     [...resourceSelections].map(parseBatchResourceKey);
 
+  const subjectActionFor = (
+    resourceType: ResourceSubjectTarget["resourceType"],
+    resourceId: string,
+    title: string,
+    resource: Pick<ResourceSubjectTarget, "subject" | "subjectReviewRequired"> = {},
+  ) => ({
+    key: "changeSubject",
+    label: resource.subjectReviewRequired ? "选择学科" : "切换学科",
+    ariaLabel: `选择学科：${title}`,
+    icon: <Tags />,
+    onClick: () => setSubjectTarget({ resourceType, resourceId, title, ...resource }),
+    tone: "teal" as const,
+  });
+
+  const refreshClassifiedResources = async () => {
+    clearResourceCache();
+    await refreshResourceViews();
+    if (activeTab === "basket") await loadBaskets();
+  };
+  const subjectPickerTarget = batchSubjectIds
+    ? { ...subjectTarget!, subjectReviewRequired: false } : subjectTarget;
+  const saveBatchSubjectSelection = async (subject: string) => {
+    if (!batchSubjectIds || !subjectTarget) return;
+    await resourceReclassificationService.assignSubjects(batchSubjectIds.map((key) => {
+      const ref = parseBatchResourceKey(key);
+      return { resourceType: ref.resourceType, resourceId: ref.resourceId, subject };
+    }));
+    setResourceSelections(new Set());
+  };
+
   const donationItemsFor = (refs: BatchResourceRef[], albumId?: string): DonationItem[] => refs
     .filter((item) => !platformCopyKeys.has(batchResourceKey(item.resourceType, item.resourceId)))
     .map((item) => albumId ? { ...item, albumId } : item);
@@ -2816,6 +2856,13 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       case "share":
         void handleBatchShare();
         break;
+      case "changeSubject": {
+        const refs = selectedResourceRefs();
+        if (refs.length) setSubjectTarget({ resourceType: refs[0].resourceType, resourceId: refs[0].resourceId,
+          title: `批量切换 ${refs.length} 个已选资源的学科` });
+        setBatchSubjectIds(refs.map((ref) => `${ref.resourceType}:${ref.resourceId}`));
+        break;
+      }
       case "delete":
         void handleBatchDelete();
         break;
@@ -3341,6 +3388,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             {selectedResourceStudentIds.length > 0 && <span>({selectedResourceStudentIds.length}人)</span>}
           </Button>
         )}
+        action={<Button variant="outline" size="sm" onClick={() => setShowSubjectClassification(true)}><Tags className="w-3.5 h-3.5" />学科归类</Button>}
         icon={<Library className="w-5 h-5" />}
       />
 
@@ -3510,6 +3558,16 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                           >
                             <Star className="w-3 h-3" fill={b.isDefault ? "currentColor" : "none"} />
                           </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSubjectTarget({ resourceType: "basket", resourceId: b.id, title: b.name,
+                                subject: b.subject, subjectReviewRequired: b.subjectReviewRequired });
+                            }}
+                            className="p-1 rounded text-ink-300 hover:bg-teal-50 hover:text-teal-600"
+                            title="选择学科"
+                            aria-label={`选择学科：${b.name}`}
+                          ><Tags className="w-3 h-3" /></button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -3804,6 +3862,14 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                                 />
                               )}
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => setSubjectTarget({ resourceType: "question", resourceId: q.id, title: q.stem,
+                                subject: q.subject, subjectReviewRequired: q.subjectReviewRequired })}
+                              className="p-1 rounded text-ink-300 hover:text-teal-600 hover:bg-teal-50 flex-shrink-0"
+                              title="选择学科"
+                              aria-label="选择题目学科"
+                            ><Tags className="w-4 h-4" /></button>
                             <button
                               type="button"
                               onClick={() => void openBasketResourceEditor("question", q)}
@@ -4283,7 +4349,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   : "若历史资源未显示，可切换顶栏学科或按教师任教关系检查资源归属。"}</span>
                 <div className="flex gap-2">
                   <button type="button" className="text-gold-700 hover:underline" onClick={() => window.dispatchEvent(new Event("inteschool:open-subject-picker"))}>切换学科</button>
-                  <button type="button" className="text-gold-700 hover:underline" onClick={() => navigate("/profile?reclassify=1")}>重新归类历史资源</button>
+                  <button type="button" className="text-gold-700 hover:underline" onClick={() => setShowSubjectClassification(true)}>归类待确认资源</button>
                 </div>
               </div>
             </div>
@@ -4339,6 +4405,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                     onSave={(file) => saveCover(item, file)} /> : undefined}
                   description={`${item.sourceType === "examPaper" ? "试卷" : "讲义"}：${item.sourceTitle}`}
                   alwaysShowActions={cardMode}
+                  additionalActions={[subjectActionFor(item.sourceType, item.sourceId, item.title, item)]}
                   titleIcon={<Layout className="h-4 w-4 text-gold-600" />}
                   titleActions={(
                     <div className="flex flex-wrap items-center gap-2">
@@ -4457,7 +4524,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       onEditProperties={() => setDocumentMetadataTarget({ resourceType: "lecture", resource: mainLecture })}
                       onViewReflections={() => setViewingReflections({ title: mainLecture.title, list: reflectionsMap[mainLecture.id] || [] })}
                       onDuplicate={() => openDuplicate("lecture", mainLecture.id, mainLecture.title)}
-                      additionalActions={folderActionsFor("lecture", item.id, mainLecture.title)}
+                      additionalActions={[subjectActionFor("lecture", mainLecture.id, mainLecture.title, mainLecture), ...folderActionsFor("lecture", item.id, mainLecture.title)]}
                       alwaysShowActions
                       compactActions
                       configurableActions
@@ -4469,7 +4536,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                       titleBadge={hasExtractCopy
                         ? { text: "拆解稿", variant: "gold" }
                         : (!isExtracted && item.originalFileUrl
-                          ? { text: "上传原稿", variant: "amber" }
+                          ? { text: "未拆解原稿", variant: "amber" }
                           : undefined)}
                       onAddToLesson={() => void addToSchoolLesson("lecture", mainLecture)}
                     />
@@ -4557,6 +4624,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                         onViewReflections={() => setViewingReflections({ title: copy.title, list: reflectionsMap[copy.id] || [] })}
                         onDuplicate={() => openDuplicate("examPaper", copy.id, copy.title)}
                         additionalActions={[
+                          subjectActionFor("examPaper", copy.id, copy.title, copy),
                           ...folderActionsFor("examPaper", item.id, copy.title),
                           {
                             key: "convertToLecture",
@@ -4657,6 +4725,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                           configurableActions
                           detailsPresentation="titleTooltip"
                           additionalActions={[
+                            subjectActionFor("examPaper", item.id, item.title, item),
                             ...folderActionsFor("examPaper", item.id, item.title),
                             {
                               key: "answerSheet",
@@ -4674,7 +4743,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                             },
                           ]}
                           titleBadge={!isExtracted && item.originalFileUrl
-                            ? { text: "上传原稿", variant: "amber" }
+                            ? { text: "未拆解原稿", variant: "amber" }
                             : undefined}
                           onAddToLesson={() => void addToSchoolLesson("examPaper", item)}
                         />
@@ -4798,6 +4867,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   onViewReflections={() => setViewingReflections({ title: item.title, list: reflectionsMap[item.id] || [] })}
                   onDuplicate={() => openDuplicate("courseware", item.id, item.title)}
                   additionalActions={[
+                    subjectActionFor("courseware", item.id, item.title, item),
                     {
                       key: "downloadOffline",
                       label: "下载脱机课件",
@@ -4860,16 +4930,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
                   onDelete={() => handleDelete(item.id)}
                   onRename={(title) => handleRenameResource("material", item.id, title)}
                   alwaysShowActions
-                  additionalActions={item.type === MATH_LAB_MATERIAL_TYPE
-                    ? [{
+                  additionalActions={[
+                    subjectActionFor("material", item.id, item.title, item),
+                    ...(item.type === MATH_LAB_MATERIAL_TYPE ? [{
                         key: "openMathLab",
                         label: "打开数学实验",
                         ariaLabel: `打开数学实验：${item.title}`,
                         icon: <FlaskConical />,
                         onClick: () => navigate(`/math-lab?material=${item.id}`),
                         tone: "gold" as const,
-                      }]
-                    : []}
+                      }] : []),
+                  ]}
                 />
               ))}
             </div>
@@ -4905,6 +4976,9 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
         </div>
       </ResizableSidebarLayout>
       )}
+
+      <ResourceSubjectPicker target={subjectPickerTarget} batchCount={batchSubjectIds?.length} onClose={() => { setSubjectTarget(null); setBatchSubjectIds(null); }} onSaved={refreshClassifiedResources} onSaveBatch={saveBatchSubjectSelection} />
+      {showSubjectClassification && <ResourceSubjectClassificationModal onClose={() => setShowSubjectClassification(false)} onSaved={refreshClassifiedResources} />}
 
       {documentMetadataTarget && (
         <DocumentMetadataModal
@@ -4991,6 +5065,7 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             )}
             {selectedQuestionPairRefs() && <option value="mergeQuestions">合并两题</option>}
             <option value="share">批量分享</option>
+            <option value="changeSubject">批量切换学科</option>
             <option value="delete">批量删除</option>
             <option value="donate">捐赠到平台</option>
             {resourceSelections.size >= 2 && <option value="folder">创建专辑</option>}

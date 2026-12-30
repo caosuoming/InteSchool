@@ -47,7 +47,9 @@ function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): v
   const inheritedElsewhere = resourceSubject(state, { teacherId: teacher.id }) === subject
     ? ` OR NOT coalesce(school_id = ANY(${where.param(schoolIds)}::text[]), false)` : "";
   const affiliation = teacher.affiliations.find((item) => item.id === teacher.currentAffiliationId) || teacher.affiliations.find((item) => item.isCurrent);
-  const approvedSubjects = Array.isArray(affiliation?.subjects) ? affiliation.subjects.filter((item): item is string => typeof item === "string") : [];
+  const approvedSubjects = affiliation && (!affiliation.status || affiliation.status === "active")
+    ? (Array.isArray(affiliation?.subjects) && affiliation.subjects.length ? affiliation.subjects : [affiliation?.subject])
+      .filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim()) : [];
   const approved = where.param(JSON.stringify(approvedSubjects));
   where.clauses.push(`(
     school_id IS DISTINCT FROM ${scope}

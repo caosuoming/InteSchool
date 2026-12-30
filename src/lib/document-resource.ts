@@ -3,7 +3,7 @@ import type { ExamPaper, Lecture } from "../types/index.js";
 export type DocumentCategory = "uploaded" | "extracted" | "authored";
 
 export const documentCategoryOptions: Array<{ value: DocumentCategory; label: string }> = [
-  { value: "uploaded", label: "上传原稿" },
+  { value: "uploaded", label: "未拆解原稿" },
   { value: "extracted", label: "拆解稿" },
   { value: "authored", label: "自编或副本" },
 ];

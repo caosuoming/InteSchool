@@ -97,6 +97,10 @@ export const db = {
   reset(): void {
     throw new Error("生产环境不支持通过业务服务重置数据库");
   },
+  /** Mutable state only for domain mutations inside runWithState; queries use backend indexes. */
+  readState(): AppState {
+    return currentState();
+  },
   snapshot(): AppState {
     return structuredClone(currentState());
   },
