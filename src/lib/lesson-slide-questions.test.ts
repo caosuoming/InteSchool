@@ -5,6 +5,7 @@ import {
   getLessonSlideQuestions,
   mergeLessonQuestionSlides,
   moveLessonSlideQuestion,
+  setLessonQuestionLayout,
   updateLessonSlideQuestion,
 } from "./lesson-slide-questions";
 
@@ -70,6 +71,25 @@ describe("多题页与多页合并", () => {
     expect(reordered.questionItems?.map((item) => item.questionId)).toEqual(["q3", "q1", "q2"]);
     expect(reordered.questionId).toBe("q3");
     expect(reordered.questionSnapshot?.stem).toBe("q3题干");
+  });
+
+  it("单题和多题页的选项与位置可保存，排序保持位置与图片归属", () => {
+    const [single] = createLessonQuestionSlides([question("q1")], "single");
+    const editedSingle = updateLessonSlideQuestion(single, 0, { options: ["新 A", "新 B"] });
+    expect(editedSingle.questionSnapshot?.options).toEqual(["新 A", "新 B"]);
+    const positionedSingle = { ...editedSingle, ...setLessonQuestionLayout(editedSingle, 0, { x: 12, y: 20, width: 70 }) };
+    expect(positionedSingle.questionItems?.[0].layout).toEqual({ x: 12, y: 20, width: 70 });
+
+    const [multi] = createLessonQuestionSlides([question("q1"), question("q2")], "multiple");
+    multi.elements = [{ id: "image-q2", kind: "image", src: "/q2.png", x: 60, y: 20, width: 25, height: 20, questionSection: "stem", questionIndex: 1 }];
+    const positioned = { ...multi, ...setLessonQuestionLayout(multi, 1, { x: 20, y: 30, width: 65 }) };
+    const optionEdited = updateLessonSlideQuestion(positioned, 1, { options: ["修改后的第二题 A", "第二题 B"] });
+    const moved = { ...optionEdited, ...moveLessonSlideQuestion(optionEdited, 1, 0) };
+    expect(moved.questionItems?.[0].snapshot.options?.[0]).toBe("修改后的第二题 A");
+    expect(moved.questionId).toBe("q2");
+    expect(moved.questionItems?.[0].layout).toEqual({ x: 20, y: 30, width: 65 });
+    expect(moved.questionSnapshot).toEqual(moved.questionItems?.[0].snapshot);
+    expect(moved.elements?.[0]).toMatchObject({ src: "/q2.png", questionIndex: 0 });
   });
 
   it("从题目指定区域移出图片并保留其他文字、公式与图片", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +19,8 @@ interface MathLabPropertiesPanelProps {
   style?: GeoStyle;
   /** 已选对象的值描述，例如“5.00 长度”。 */
   summary?: string;
+  /** 几何对象的可编辑模型读取结果，例如圆锥曲线方程。 */
+  detail?: ReactNode;
   extraHint?: string;
   onStyleChange: (objectId: string, patch: GeoStylePatch) => void;
   onRename: (objectId: string, label: string) => void;
@@ -35,6 +37,7 @@ export function MathLabPropertiesPanel({
   kindLabel,
   style,
   summary,
+  detail,
   extraHint,
   onStyleChange,
   onRename,
@@ -216,6 +219,7 @@ export function MathLabPropertiesPanel({
       )}
 
       {summary && <div className="break-words border-t border-ink-100 pt-1.5">{summary}</div>}
+      {detail && <div className="overflow-x-auto border-t border-ink-100 pt-1.5">{detail}</div>}
       {extraHint && <div className="text-ink-500">{extraHint}</div>}
     </div>
   );

@@ -21,6 +21,7 @@ import {
   Hexagon,
   Layers,
   Maximize,
+  Magnet,
   Minus,
   MousePointer2,
   Move,
@@ -78,7 +79,7 @@ export const MATH_LAB_2D_TOOL_ICONS: Record<Tool2D, LucideIcon> = {
   semicircle: CircleDashed, sector: Slice, "regular-polygon": Hexagon,
   ellipse: Ellipsis, hyperbola: Activity, parabola: FunctionSquare, "convex-hull": Shapes,
   "reflect-line": FlipHorizontal2, "reflect-point": Focus, rotate: RotateCcw,
-  translate: Move, dilate: Scaling, slope: Tangent,
+  translate: Move, dilate: Scaling, slope: Tangent, snap: Magnet,
 };
 
 export const MATH_LAB_3D_TOOL_ICONS: Record<Tool3D, LucideIcon> = {

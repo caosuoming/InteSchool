@@ -3337,10 +3337,19 @@ export interface LessonSlideQuestionSnapshot {
   explanationVideo?: QuestionVideoReference | null;
 }
 
+/** 单题页和多题页共用的逐题画布布局；未设置时保持历史流式排版。 */
+export interface LessonSlideQuestionLayout {
+  x: number;
+  y: number;
+  width: number;
+}
+
 /** 多题页中的一道有序题目；题目快照独立，编辑其中一题不会影响其他题。 */
 export interface LessonSlideQuestionItem {
   questionId?: string;
   snapshot: LessonSlideQuestionSnapshot;
+  /** 在设计页拖动题目正文后保存的位置；上课与脱机课件复用同一坐标。 */
+  layout?: LessonSlideQuestionLayout;
 }
 
 /** 课件页 - 每一页内容 */

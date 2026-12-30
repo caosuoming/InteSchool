@@ -1,8 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LessonSlide } from "@/types";
 import { LessonSlideContent } from "./LessonSlideContent";
+
+class TestPointerEvent extends MouseEvent {
+  pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 0;
+  }
+}
+beforeAll(() => { vi.stubGlobal("PointerEvent", TestPointerEvent); });
+afterAll(() => { vi.unstubAllGlobals(); });
 
 const slide: LessonSlide = {
   id: "slide-question-1",
@@ -159,14 +169,45 @@ describe("LessonSlideContent", () => {
         } },
       ],
     };
-    render(<LessonSlideContent slide={multiple} editable questionVisibility={{ options: true }}
-      onSelectTextRegion={onSelectTextRegion} onExtractQuestionImage={onExtractQuestionImage} />);
-
+    const onEditQuestion = vi.fn();
+    const onQuestionLayoutChange = vi.fn();
+    render(<LessonSlideContent slide={{ ...multiple, questionItems: multiple.questionItems!.map((item, index) => index === 1 ? { ...item, layout: { x: 12, y: 20, width: 70 } } : item) }}
+      editable questionVisibility={{ options: true }} onSelectTextRegion={onSelectTextRegion}
+      onEditQuestion={onEditQuestion} onQuestionLayoutChange={onQuestionLayoutChange}
+      onExtractQuestionImage={onExtractQuestionImage} />);
+    const secondStem = screen.getAllByText("第二题")[0].closest("section")!;
+    expect(secondStem).toHaveStyle({ left: "12%", top: "20%", width: "70%" });
+    await user.click(screen.getAllByText("第二题")[0]);
+    expect(onEditQuestion).toHaveBeenCalledWith(1, "stem", undefined);
+    await user.click(screen.getAllByText("选项 B")[1]);
+    expect(onEditQuestion).toHaveBeenCalledWith(1, "options", 1);
     await user.click(screen.getByText("题干内容"));
-    expect(onSelectTextRegion).toHaveBeenCalledWith("stem");
+    expect(onSelectTextRegion).not.toHaveBeenCalled();
     await user.click(screen.getByAltText("第二题图"));
     expect(onExtractQuestionImage).toHaveBeenCalledWith(
       1, "stem", expect.any(HTMLImageElement), expect.any(HTMLElement), undefined,
     );
+  });
+
+  it("supports direct editing and dragging single and multiple question layouts", async () => {
+    const user = userEvent.setup();
+    const onEditQuestion = vi.fn();
+    const onQuestionLayoutChange = vi.fn();
+    const single: LessonSlide = { ...slide, questionItems: [{ questionId: "question-1", snapshot: slide.questionSnapshot!, layout: { x: 10, y: 12, width: 80 } }] };
+    render(<LessonSlideContent slide={single} editable questionVisibility={{ options: true, answer: true, analysis: true }}
+      onEditQuestion={onEditQuestion} onQuestionLayoutChange={onQuestionLayoutChange} />);
+    const question = screen.getByText("题干内容").closest("section")!;
+    await user.click(screen.getAllByText("参考答案")[1]);
+    expect(onEditQuestion).toHaveBeenCalledWith(0, "answer", undefined);
+    await user.click(screen.getByText("详细解析"));
+    expect(onEditQuestion).toHaveBeenCalledWith(0, "analysis", undefined);
+    const handle = screen.getByTestId("question-drag-handle-0");
+    const canvas = handle.parentElement!;
+    canvas.setAttribute("data-lesson-slide-canvas", "");
+    Object.defineProperty(canvas, "getBoundingClientRect", { value: () => ({ left: 0, top: 0, width: 1000, height: 500 }) });
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, detail: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 200, clientY: 150 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 200, clientY: 150 });
+    await waitFor(() => expect(onQuestionLayoutChange).toHaveBeenCalledWith(0, { x: 20, y: 22, width: 80 }));
   });
 });

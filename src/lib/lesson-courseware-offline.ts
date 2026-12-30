@@ -416,10 +416,10 @@ function presentationElements(slide){
     if(!multi.length)return existing;
     var items=[];
     multi.forEach(function(item,i){var q=item.snapshot;
-      items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem"});
-      (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options"});});
-      if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer"});
-      if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis"});
+      items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem",questionIndex:i});
+      (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options",questionIndex:i});});
+      if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer",questionIndex:i});
+      if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis",questionIndex:i});
     });
     return items.concat(existing.filter(function(e){return !e.questionSection;}));
   }
@@ -433,22 +433,22 @@ function presentationElements(slide){
     var items=[];
     if(questions.length>1){
       questions.forEach(function(item,i){var q=item.snapshot;
-        items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem"});
-        (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options"});});
-        if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer"});
-        if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis"});
+        items.push({id:"built-stem-"+i,kind:"text",content:"<strong>"+(i+1)+".</strong> "+(q.stem||""),x:5,y:3+i*25,width:90,height:9,fontSize:16,questionSection:"stem",questionIndex:i});
+        (q.options||[]).forEach(function(option,j){items.push({id:"built-option-"+i+"-"+j,kind:"text",content:"<strong>"+String.fromCharCode(65+j)+".</strong> "+option,x:5+(j%2)*47,y:10+i*25+Math.floor(j/2)*4,width:43,height:6,fontSize:14,questionSection:"options",questionIndex:i});});
+        if(q.answer)items.push({id:"built-answer-"+i,kind:"text",content:"<strong>"+(i+1)+". 参考答案</strong><br>"+q.answer,x:5,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"answer",questionIndex:i});
+        if(q.analysis||q.summary||q.board)items.push({id:"built-analysis-"+i,kind:"text",content:"<strong>"+(i+1)+". 解析</strong><br>"+(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:""),x:53,y:16+i*25,width:42,height:8,fontSize:12,questionSection:"analysis",questionIndex:i});
       });
       return items.concat(existing);
     }
     var q=questions[0].snapshot;
-    items.push({id:"built-stem",kind:"text",content:q.stem||"",x:5,y:5,width:90,height:23,fontSize:(slide.textStyles&&slide.textStyles.stem&&slide.textStyles.stem.fontSize)||26,questionSection:"stem"});
+    items.push({id:"built-stem",kind:"text",content:q.stem||"",x:5,y:5,width:90,height:23,fontSize:(slide.textStyles&&slide.textStyles.stem&&slide.textStyles.stem.fontSize)||26,questionSection:"stem",questionIndex:i});
     (q.options||[]).forEach(function(option,i){
       items.push({id:"built-option-"+i,kind:"text",content:"<strong>"+String.fromCharCode(65+i)+".</strong> "+option,x:5+(i%2)*47,y:32+Math.floor(i/2)*15,width:(q.options&&q.options.length>1)?43:90,height:12,fontSize:(slide.textStyles&&slide.textStyles.options&&slide.textStyles.options.fontSize)||20,questionSection:"options"});
     });
-    if(q.answer) items.push({id:"built-answer",kind:"text",content:"<strong>参考答案</strong><br>"+q.answer,x:5,y:68,width:42,height:24,fontSize:18,questionSection:"answer"});
+    if(q.answer) items.push({id:"built-answer",kind:"text",content:"<strong>参考答案</strong><br>"+q.answer,x:5,y:68,width:42,height:24,fontSize:18,questionSection:"answer",questionIndex:i});
     if(q.analysis||q.summary||q.board){
       var body=(q.analysis||"")+(q.summary?"<br><strong>总结</strong><br>"+q.summary:"")+(q.board?"<br><strong>板书</strong><br>"+q.board:"");
-      items.push({id:"built-analysis",kind:"text",content:"<strong>解析</strong><br>"+body,x:53,y:68,width:42,height:24,fontSize:18,questionSection:"analysis"});
+      items.push({id:"built-analysis",kind:"text",content:"<strong>解析</strong><br>"+body,x:53,y:68,width:42,height:24,fontSize:18,questionSection:"analysis",questionIndex:i});
     }
     return items.concat(existing);
   }
@@ -1272,7 +1272,11 @@ function renderSlide(){
   else {
     shownElements(slide).forEach(function(element){
       var node=document.createElement("div");node.className="element "+element.kind+(selectedElementId===element.id?" selected":"");node.setAttribute("data-element-id",element.id||"");styleElement(node,element);
-      if(slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1&&element.questionSection&&element.kind==="text"){node.style.position="relative";node.style.left="4%";node.style.top="auto";node.style.width="92%";node.style.height="auto";node.style.minHeight=element.questionSection==="stem"?"70px":"45px";node.style.margin="12px 0";}
+      var customQuestion=slide.type==="question"&&element.questionSection&&slide.questionItems&&slide.questionItems.find(function(item){return item.layout;});
+      if(customQuestion){
+        var questionIndex=Number(element.questionIndex||0), layout=slide.questionItems[questionIndex]&&slide.questionItems[questionIndex].layout;
+        if(layout){node.style.position="absolute";node.style.left=layout.x+"%";node.style.top=layout.y+"%";node.style.width=layout.width+"%";node.style.height="auto";node.style.minHeight="0";node.style.margin="0";node.style.zIndex="3";node.style.background="#fffef8";}
+      } else if(slide.type==="question"&&slide.questionItems&&slide.questionItems.length>1&&element.questionSection&&element.kind==="text"){node.style.position="relative";node.style.left="4%";node.style.top="auto";node.style.width="92%";node.style.height="auto";node.style.minHeight=element.questionSection==="stem"?"70px":"45px";node.style.margin="12px 0";}
       if(element.kind==="text"){
         if(element.href){var a=document.createElement("a");a.href=element.href;a.target="_blank";a.rel="noopener";appendRich(a,element.content);node.appendChild(a);}
         else appendRich(node,element.content);

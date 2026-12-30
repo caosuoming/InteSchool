@@ -71,11 +71,17 @@ export function Modal({
         )}
       >
         {!title && !description && (
-          <div
-            data-modal-drag-handle
-            className="absolute inset-x-0 top-0 z-10 h-3 cursor-move touch-none select-none"
-            aria-hidden="true"
-          />
+          <>
+            <div
+              data-modal-drag-handle
+              className="absolute inset-x-0 top-0 z-10 h-3 cursor-move touch-none select-none"
+              aria-hidden="true"
+            />
+            <button type="button" aria-label="关闭弹窗" data-modal-drag-ignore onClick={onClose}
+              className="absolute right-2 top-2 z-20 rounded-md bg-paper/90 p-1.5 text-ink-500 shadow-sm hover:bg-mist hover:text-ink-800">
+              <X className="h-4 w-4" />
+            </button>
+          </>
         )}
         {(title || description) && (
           <div

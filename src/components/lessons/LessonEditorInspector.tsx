@@ -28,6 +28,7 @@ import type {
   LessonSlide,
   LessonSlideElement,
   LessonSlideTextRegion,
+  LessonQuestionContentSection,
   Question,
   SchoolClass,
   Student,
@@ -80,7 +81,7 @@ interface LessonEditorInspectorProps {
   onCutElement: () => void;
   onPasteElement: () => void;
   onUpdateTextStyle: (region: LessonSlideTextRegion, fontSize: number) => void;
-  onUpdateSlide: (patch: Partial<LessonSlide>) => void;
+  onUpdateSlide: (patch: Partial<LessonSlide> | ((slide: LessonSlide) => Partial<LessonSlide>)) => void;
   onAddText: () => void;
   onAddImage: (file: File) => void;
   onAddLink: () => void;
@@ -90,7 +91,9 @@ interface LessonEditorInspectorProps {
   onSplitSlide: () => void;
   onMergeSlide: () => void;
   onDeleteSlide: () => void;
-  onOpenFormulaEditor: (field: "stem" | "answer" | "analysis", questionIndex?: number) => void;
+  onOpenFormulaEditor: (field: "stem" | "answer" | "analysis", questionIndex?: number, optionIndex?: number) => void;
+  onEditQuestion: (questionIndex: number, section: Exclude<LessonQuestionContentSection, "supplementary">, optionIndex?: number) => void;
+  onQuestionLayoutChange: (questionIndex: number, layout: { x: number; y: number; width: number }) => void;
   onSetAnimationOrder: (elementId: string, order: number) => void;
   onToggleStudent: (studentId: string) => void;
   onLoadRelatedQuestions: () => void;
@@ -240,6 +243,8 @@ export function LessonEditorInspector({
   onMergeSlide,
   onDeleteSlide,
   onOpenFormulaEditor,
+  onEditQuestion,
+  onQuestionLayoutChange,
   onSetAnimationOrder,
   onToggleStudent,
   onLoadRelatedQuestions,
@@ -746,7 +751,10 @@ export function LessonEditorInspector({
             )}
             {slide.type === "question" && getLessonSlideQuestions(slide).length > 0 && (
               <LessonQuestionListEditor key={slide.id} slide={slide} onUpdateSlide={onUpdateSlide}
-                onOpenFormulaEditor={(field, index) => onOpenFormulaEditor(field, index)} />
+                onOpenFormulaEditor={(field, index, optionIndex) => optionIndex === undefined
+                  ? onOpenFormulaEditor(field, index)
+                  : onOpenFormulaEditor(field, index, optionIndex)}
+                onEditQuestion={onEditQuestion} onQuestionLayoutChange={onQuestionLayoutChange} />
             )}
             <div className="border-t border-ink-100 pt-3">
               <div className="mb-3 text-xs font-medium text-ink-600">页面控制</div>

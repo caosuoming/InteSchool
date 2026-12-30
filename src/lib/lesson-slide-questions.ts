@@ -3,6 +3,7 @@ import type {
   LessonQuestionContentSection,
   LessonSlide,
   LessonSlideQuestionItem,
+  LessonSlideQuestionLayout,
   LessonSlideQuestionSnapshot,
   Question,
 } from "@/types";
@@ -16,7 +17,7 @@ export function getLessonSlideQuestions(slide: LessonSlide | null | undefined): 
   if (!slide || slide.type !== "question") return [];
   if (slide.questionItems?.length) return slide.questionItems;
   return slide.questionSnapshot
-    ? [{ questionId: slide.questionId, snapshot: slide.questionSnapshot }]
+    ? [{ questionId: slide.questionId, snapshot: slide.questionSnapshot, layout: slide.questionItems?.[0]?.layout }]
     : [];
 }
 
@@ -54,6 +55,11 @@ function firstQuestionCompatibility(items: LessonSlideQuestionItem[]): Pick<Less
     questionSnapshot: items[0]?.snapshot,
     questionItems: items,
   };
+}
+
+export function setLessonQuestionLayout(slide: LessonSlide, index: number, layout?: LessonSlideQuestionLayout): Partial<LessonSlide> {
+  return firstQuestionCompatibility(getLessonSlideQuestions(slide).map((item, position) =>
+    position === index ? { ...item, layout } : item));
 }
 
 /** 更新同页任意一道题，并始终保持旧客户端使用的首题字段与 questionItems 一致。 */

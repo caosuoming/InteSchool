@@ -62,6 +62,8 @@ import { formatNumber } from "@/lib/expression";
 import type { AppearanceMode } from "@/stores/settings";
 import type { ReactNode } from "react";
 import { GeoCanvas2D, geometryExpressionHint, type GeoCanvas2DClickPayload, type GeoCanvas2DHandle } from "./GeoCanvas2D";
+import { conicLatex2D } from "@/lib/geometry2d-extended";
+import { MathHtml } from "@/components/ui/MathHtml";
 import type { MathLabViewAction } from "./MathLabToolCatalog";
 import { mathLabPalette } from "./palette";
 
@@ -97,7 +99,7 @@ function objectStyleKind(object: GeoObject): GeoStyleKind {
 }
 
 function objectKindLabel(object: GeoObject): string {
-  if (isPoint(object)) return object.kind === "free" ? "自由点" : object.kind === "midpoint" ? "中点" : object.kind === "derived" ? "派生点" : "交点";
+  if (isPoint(object)) return object.kind === "free" ? "自由点" : object.kind === "on-curve" ? "曲线上的点" : object.kind === "midpoint" ? "中点" : object.kind === "derived" ? "派生点" : "交点";
   if (isLinear(object)) return object.type === "segment" ? "线段" : object.type === "line" ? "直线" : "射线";
   if (isArc(object)) return object.style?.fillOpacity !== undefined ? "扇形" : "圆弧";
   if (isConic(object)) return object.kind === "ellipse" ? "椭圆" : object.kind === "hyperbola" ? "双曲线" : "抛物线";
@@ -494,6 +496,7 @@ export function MathLab2DPanel({
               kindLabel={objectKindLabel(selectedObject)}
               style={selectedObject.style}
               summary={formatObjectValue(document, selectedObject)}
+              detail={isConic(selectedObject) ? <MathHtml>{`$$${conicLatex2D(document, selectedObject)}$$`}</MathHtml> : undefined}
               extraHint={isPoint(selectedObject) && selectedObject.kind === "free"
                 ? `坐标 (${formatNumber(selectedObject.x)}, ${formatNumber(selectedObject.y)})，可在画布上直接拖动。`
                 : undefined}

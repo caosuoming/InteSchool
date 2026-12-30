@@ -22,12 +22,22 @@ import { getLessonSlideQuestions, moveLessonSlideQuestion } from "@/lib/lesson-s
 import { MathHtml } from "@/components/ui/MathHtml";
 import { Button } from "@/components/ui/Button";
 
+import type { LessonQuestionContentSection } from "@/types";
+import { Input } from "@/components/ui/Input";
+
 type EditableQuestionField = "stem" | "answer" | "analysis";
+type EditableQuestionSection = Exclude<LessonQuestionContentSection, "supplementary">;
 
 interface LessonQuestionListEditorProps {
   slide: LessonSlide;
-  onUpdateSlide: (patch: Partial<LessonSlide>) => void;
-  onOpenFormulaEditor: (field: EditableQuestionField, questionIndex: number) => void;
+  onUpdateSlide: (patch: Partial<LessonSlide> | ((slide: LessonSlide) => Partial<LessonSlide>)) => void;
+  onOpenFormulaEditor: (
+    field: EditableQuestionField,
+    questionIndex: number,
+    optionIndex?: number,
+  ) => void;
+  onEditQuestion: (questionIndex: number, section: EditableQuestionSection, optionIndex?: number) => void;
+  onQuestionLayoutChange: (questionIndex: number, layout: { x: number; y: number; width: number }) => void;
 }
 
 function SortableQuestionEditor({
@@ -37,13 +47,19 @@ function SortableQuestionEditor({
   stem,
   onMove,
   onOpenFormulaEditor,
+  onEditQuestion,
+  onQuestionLayoutChange,
+  layout,
 }: {
   id: string;
   index: number;
   count: number;
   stem: string;
   onMove: (to: number) => void;
-  onOpenFormulaEditor: (field: EditableQuestionField) => void;
+  onOpenFormulaEditor: (field: EditableQuestionField, optionIndex?: number) => void;
+  onEditQuestion: (section: EditableQuestionSection, optionIndex?: number) => void;
+  onQuestionLayoutChange: (layout: { x: number; y: number; width: number }) => void;
+  layout?: { x: number; y: number; width: number };
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style: CSSProperties = {
@@ -76,6 +92,10 @@ function SortableQuestionEditor({
         </div>
       </div>
       <MathHtml className="line-clamp-2 text-xs leading-5 text-ink-600">{stem || "暂无题干"}</MathHtml>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button variant="outline" size="sm" className="h-7 px-1 text-[11px]" onClick={() => onEditQuestion("stem")}>画布编辑题干与选项</Button>
+        <Button variant="outline" size="sm" className="h-7 px-1 text-[11px]" onClick={() => onEditQuestion("answer")}>画布编辑答案解析</Button>
+      </div>
       <div className="grid grid-cols-3 gap-1.5">
         {(["stem", "answer", "analysis"] as const).map((field) => (
           <Button key={field} variant="outline" size="sm" className="h-7 px-1 text-[11px]"
@@ -85,12 +105,33 @@ function SortableQuestionEditor({
           </Button>
         ))}
       </div>
+      <button type="button" className="w-full rounded border border-dashed border-ink-200 px-2 py-1 text-[11px] text-ink-500 hover:border-gold-300"
+        aria-label={`${layout ? "恢复" : "启用"}第 ${index + 1} 题自由位置`}
+        onClick={() => onQuestionLayoutChange(layout ? { x: 4, y: 4 + index * 25, width: 92 } : { x: 4, y: 4 + index * 25, width: 92 })}>
+        {layout ? `位置 ${Math.round(layout.x)}%, ${Math.round(layout.y)}%（画布可拖动）` : "在画布中调整题目位置"}
+      </button>
+      {layout && <div className="grid grid-cols-3 gap-1.5">
+        {(["x", "y", "width"] as const).map((field) => <label key={field} className="text-[10px] text-ink-500">
+          {{ x: "横坐标", y: "纵坐标", width: "宽度%" }[field]}
+          <Input aria-label={`第 ${index + 1} 题${field === "x" ? "横坐标" : field === "y" ? "纵坐标" : "宽度"}`}
+            type="number" min={0} max={100} step={1} value={Math.round(layout[field])}
+            onChange={(event) => {
+              const value = Number(event.target.value);
+              if (!Number.isFinite(value)) return;
+              const next = { ...layout };
+              if (field === "width") next.width = Math.max(20, Math.min(100, value));
+              else if (field === "x") next.x = Math.max(0, Math.min(100 - next.width, value));
+              else next.y = Math.max(0, Math.min(100, value));
+              onQuestionLayoutChange(next);
+            }} />
+        </label>)}
+      </div>}
     </li>
   );
 }
 
 /** 同页每道题独立编辑，可拖拽排序，也提供上下移动按钮作为无障碍替代。 */
-export function LessonQuestionListEditor({ slide, onUpdateSlide, onOpenFormulaEditor }: LessonQuestionListEditorProps) {
+export function LessonQuestionListEditor({ slide, onUpdateSlide, onOpenFormulaEditor, onEditQuestion, onQuestionLayoutChange }: LessonQuestionListEditorProps) {
   const questions = getLessonSlideQuestions(slide);
   const [ids, setIds] = useState(() => questions.map((_, index) => `lesson-question-${index}`));
   const stableIds = ids.length === questions.length
@@ -103,7 +144,7 @@ export function LessonQuestionListEditor({ slide, onUpdateSlide, onOpenFormulaEd
   const move = (from: number, to: number) => {
     if (from === to || !questions[from] || !questions[to]) return;
     setIds((current) => arrayMove(current, from, to));
-    onUpdateSlide(moveLessonSlideQuestion(slide, from, to));
+    onUpdateSlide((latest) => moveLessonSlideQuestion(latest, from, to));
   };
   const dragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
@@ -119,7 +160,9 @@ export function LessonQuestionListEditor({ slide, onUpdateSlide, onOpenFormulaEd
             {questions.map((item, index) => (
               <SortableQuestionEditor key={stableIds[index]} id={stableIds[index]} index={index} count={questions.length}
                 stem={item.snapshot.stem} onMove={(to) => move(index, to)}
-                onOpenFormulaEditor={(field) => onOpenFormulaEditor(field, index)} />
+                layout={item.layout} onEditQuestion={(section, optionIndex) => onEditQuestion(index, section, optionIndex)}
+                onQuestionLayoutChange={(layout) => onQuestionLayoutChange(index, layout)}
+                onOpenFormulaEditor={(field, optionIndex) => onOpenFormulaEditor(field, index, optionIndex)} />
             ))}
           </ol>
         </SortableContext>
