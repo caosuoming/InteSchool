@@ -40,7 +40,7 @@ describe("答题卡物理打印模板", () => {
     const { container } = render(<AnswerSheetCalibrationDots side={side} />);
     const dots = container.querySelectorAll<HTMLElement>("[data-answer-sheet-calibration]");
     expect(dots).toHaveLength(2);
-    expect(ANSWER_SHEET_TEMPLATE_VERSION).toBe(3);
+    expect(ANSWER_SHEET_TEMPLATE_VERSION).toBe(4);
     expect(ANSWER_SHEET_CONTENT_MARGIN_MM).toBe(15);
     expect(ANSWER_SHEET_CALIBRATION_INSET_MM).toBeGreaterThanOrEqual(5);
     for (const dot of dots) {
