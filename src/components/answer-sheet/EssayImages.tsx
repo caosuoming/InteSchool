@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { answerSheetImageWrap, type AnswerSheetImageLayout } from "@/lib/answer-sheet";
 import { renderMathHtml } from "@/lib/math-html";
+import { clampAnswerSheetContentPoint } from "@/lib/answer-sheet-resize";
 
 interface EssayImage {
   src: string;
@@ -93,17 +94,11 @@ function MovableEssayImage({
         width: clamp(start.layout.width + dx, 40, Math.min(maxWidth, maxHeightWidth)),
       });
     } else {
-      const paper = event.currentTarget.closest<HTMLElement>(".answer-sheet-paper");
-      const bounds = paper?.getBoundingClientRect();
-      const rect = event.currentTarget.getBoundingClientRect();
       let x = start.layout.x + dx;
       let y = start.layout.y + dy;
-      if (bounds?.width && bounds.height && rect.width && rect.height) {
-        const baseLeft = rect.left - currentLayout.current.x;
-        const baseTop = rect.top - currentLayout.current.y;
-        x = clamp(x, bounds.left - baseLeft, bounds.right - rect.width - baseLeft);
-        y = clamp(y, bounds.top - baseTop, bounds.bottom - rect.height - baseTop);
-      }
+      const position = clampAnswerSheetContentPoint(event.currentTarget, x, y);
+      x = position.x;
+      y = position.y;
       updateLayout({ ...start.layout, x, y });
     }
   };

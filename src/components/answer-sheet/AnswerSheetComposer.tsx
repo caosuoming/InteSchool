@@ -50,7 +50,8 @@ import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
 import { AnswerSheetFiducialMarkers } from "./AnswerSheetFiducialMarkers";
 import { AnswerSheetCalibrationDots, AnswerSheetLegacyCalibrationDots } from "@/lib/answer-sheet-template";
-import { ANSWER_SHEET_CONTENT_MARGIN_MM, ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
+import { ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION, ANSWER_SHEET_CONTENT_MARGIN_MM, ANSWER_SHEET_LEGACY_TEMPLATE_VERSION, ANSWER_SHEET_PRINT_TEMPLATE_VERSION, ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
+import { answerSheetResizeBounds, clampAnswerSheetHeight } from "@/lib/answer-sheet-resize";
 import {
   answerSheetSnapshotTemplateVersion,
   captureAnswerSheetLayout,
@@ -451,6 +452,8 @@ function AnswerBox({
   height,
   width,
   resizableBoth = false,
+  boundedResize = false,
+  onResizeGestureChange,
   onHeightChange,
   onWidthChange,
   children,
@@ -468,6 +471,9 @@ function AnswerBox({
   height?: number;
   width?: number;
   resizableBoth?: boolean;
+  /** Only new templates may alter saved geometry; frozen pages stay byte-for-byte in layout. */
+  boundedResize?: boolean;
+  onResizeGestureChange?: (resizing: boolean) => void;
   onHeightChange?: (height: number) => void;
   onWidthChange?: (width: number) => void;
   children?: ReactNode;
@@ -476,32 +482,120 @@ function AnswerBox({
   const resizePendingRef = useRef(false);
   const manualResizeRef = useRef<{
     pointerId: number; startY: number; initialHeight: number; previousHeight: string;
+    maxHeight: number;
   } | null>(null);
+  const resizeBoundsRef = useRef<ReturnType<typeof answerSheetResizeBounds> | null>(null);
+  const moveResizeRef = useRef<(event: PointerEvent) => void>(() => undefined);
+  const finishGestureRef = useRef<(event: PointerEvent) => void>(() => undefined);
+  const finishNativeResizeRef = useRef<() => void>(() => undefined);
+  const minHeightPx = (compact ? 13 : 30) * MM_TO_CSS_PX;
+  const measureBounds = useCallback(() => {
+    if (!boxRef.current) return { minHeight: minHeightPx, maxHeight: minHeightPx };
+    const bounds = answerSheetResizeBounds(boxRef.current, minHeightPx);
+    const parentStyle = boxRef.current.parentElement
+      ? window.getComputedStyle(boxRef.current.parentElement) : null;
+    const bottomSpace = parentStyle ? Number.parseFloat(parentStyle.paddingBottom) || 0 : 0;
+    return { ...bounds, maxHeight: Math.max(minHeightPx, bounds.maxHeight - bottomSpace) };
+  }, [minHeightPx]);
+  const boundedSize = useCallback((rect: DOMRect) => {
+    if (!boundedResize || !boxRef.current) return { height: rect.height, width: rect.width };
+    const bounds = resizeBoundsRef.current ?? measureBounds();
+    return {
+      height: clampAnswerSheetHeight(rect.height, bounds),
+      width: Math.min(rect.width, boxRef.current.parentElement?.getBoundingClientRect().width || rect.width),
+    };
+  }, [boundedResize, measureBounds]);
   const saveSize = useCallback(() => {
     if (!editable || !boxRef.current) return;
     const rect = boxRef.current.getBoundingClientRect();
-    const nextHeight = Math.round(rect.height);
+    const size = boundedSize(rect);
+    resizeBoundsRef.current = null;
+    if (boundedResize) {
+      boxRef.current.style.height = `${size.height}px`;
+      if (resizableBoth) boxRef.current.style.width = `${size.width}px`;
+    }
+    const nextHeight = Math.round(size.height);
     if (onHeightChange && nextHeight > 0 && nextHeight !== height) onHeightChange(nextHeight);
-    const nextWidth = Math.round(rect.width);
+    const nextWidth = Math.round(size.width);
     if (resizableBoth && onWidthChange && nextWidth > 0 && nextWidth !== width) onWidthChange(nextWidth);
-  }, [editable, height, onHeightChange, onWidthChange, resizableBoth, width]);
+  }, [boundedResize, boundedSize, editable, height, onHeightChange, onWidthChange, resizableBoth, width]);
+
+  const startBoundedResize = useCallback(() => {
+    if (!boundedResize || !editable || !boxRef.current) return;
+    const bounds = measureBounds();
+    resizeBoundsRef.current = bounds;
+    boxRef.current.style.maxHeight = `${bounds.maxHeight}px`;
+  }, [boundedResize, editable, measureBounds]);
+
+  const startManualResize = (event: React.PointerEvent<HTMLElement>) => {
+    if (!editable || event.button !== 0 || !boxRef.current) return;
+    event.stopPropagation();
+    onResizeGestureChange?.(true);
+    startBoundedResize();
+    manualResizeRef.current = {
+      pointerId: event.pointerId, startY: event.clientY,
+      initialHeight: boxRef.current.getBoundingClientRect().height,
+      previousHeight: boxRef.current.style.height,
+      maxHeight: resizeBoundsRef.current?.maxHeight ?? Number.POSITIVE_INFINITY,
+    };
+    boxRef.current.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  };
+
+  // Stable listeners survive pagination and ChoiceOptions' frequent render cycles.
+  // The latest handlers are read through refs, never by rebinding a live pointer gesture.
+  useEffect(() => {
+    const move = (event: PointerEvent) => moveResizeRef.current(event);
+    const finish = (event: PointerEvent) => finishGestureRef.current(event);
+    const finishNative = () => finishNativeResizeRef.current();
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", finish, true);
+    window.addEventListener("pointerup", finishNative, true);
+    window.addEventListener("pointercancel", finishNative, true);
+    return () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", finish, true);
+      window.removeEventListener("pointerup", finishNative, true);
+      window.removeEventListener("pointercancel", finishNative, true);
+    };
+  }, []);
 
   useEffect(() => {
-    if (!editable) return undefined;
-    // Native CSS resize can finish outside the box; its pointerup does not always
-    // target the resized element. Persist the dimensions at the window level.
-    const finishResize = () => {
+    finishNativeResizeRef.current = () => {
       if (!resizePendingRef.current) return;
       resizePendingRef.current = false;
       saveSize();
     };
-    window.addEventListener("pointerup", finishResize, true);
-    window.addEventListener("pointercancel", finishResize, true);
-    return () => {
-      window.removeEventListener("pointerup", finishResize, true);
-      window.removeEventListener("pointercancel", finishResize, true);
+    moveResizeRef.current = (event: PointerEvent) => {
+      if (!editable) return;
+      const resizing = manualResizeRef.current;
+      const box = boxRef.current;
+      if (!box || !resizing || resizing.pointerId !== event.pointerId) return;
+      const requested = Math.round(resizing.initialHeight + event.clientY - resizing.startY);
+      const nextHeight = boundedResize
+        ? clampAnswerSheetHeight(requested, { minHeight: minHeightPx, maxHeight: resizing.maxHeight })
+        : Math.max(30 * MM_TO_CSS_PX, requested);
+      box.style.height = `${nextHeight}px`;
     };
-  }, [editable, saveSize]);
+    finishGestureRef.current = (event: PointerEvent) => {
+      if (!editable) return;
+      const resizing = manualResizeRef.current;
+      const box = boxRef.current;
+      if (!box || !resizing || resizing.pointerId !== event.pointerId) return;
+      manualResizeRef.current = null;
+      resizePendingRef.current = false;
+      if (event.type === "pointercancel") {
+        box.style.height = resizing.previousHeight;
+        resizeBoundsRef.current = null;
+      } else {
+        saveSize();
+      }
+      onResizeGestureChange?.(false);
+      if (box.hasPointerCapture?.(event.pointerId)) box.releasePointerCapture(event.pointerId);
+    };
+  });
 
   return (
     <div
@@ -513,36 +607,21 @@ function AnswerBox({
         minHeight: compact ? "13mm" : "30mm",
         minWidth: resizableBoth ? "32mm" : undefined,
         maxWidth: maxWidthMm ? `${maxWidthMm}mm` : "100%",
-        resize: editable ? (resizableBoth ? "both" : "vertical") : "none",
-        overflow: children ? "visible" : "hidden",
+        // The score-cell owns a JS pointer gesture; native resize must not compete for it.
+        resize: editable && !manualResizeRef.current ? (resizableBoth ? "both" : "vertical") : "none",
+        overflow: children && !boundedResize ? "visible" : "hidden",
       }}
-      onPointerMove={(event) => {
-        const resizing = manualResizeRef.current;
-        if (resizing && resizing.pointerId === event.pointerId) {
-          event.currentTarget.style.height = `${Math.max(30 * MM_TO_CSS_PX, Math.round(resizing.initialHeight + event.clientY - resizing.startY))}px`;
-          return;
-        }
-      }}
-      onPointerCancel={(event) => {
-        if (manualResizeRef.current?.pointerId !== event.pointerId) return;
-        event.currentTarget.style.height = manualResizeRef.current.previousHeight;
-        manualResizeRef.current = null;
-        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-      }}
+      data-answer-sheet-content-frame={boundedResize ? "" : undefined}
       onPointerDown={(event) => {
         if (!editable || event.button !== 0) return;
+        startBoundedResize();
         const rect = event.currentTarget.getBoundingClientRect();
         resizePendingRef.current = event.clientX >= rect.right - 24
           && event.clientX <= rect.right && event.clientY >= rect.bottom - 24
           && event.clientY <= rect.bottom;
       }}
       onPointerUp={(event) => {
-        if (manualResizeRef.current && manualResizeRef.current.pointerId === event.pointerId) {
-          manualResizeRef.current = null;
-          saveSize();
-          if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-          return;
-        }
+        if (manualResizeRef.current) return;
         if (event.target === event.currentTarget) saveSize();
         resizePendingRef.current = false;
       }}
@@ -550,23 +629,13 @@ function AnswerBox({
       data-answer-box-style={boxStyle}
       data-answer-sheet-region={lined ? "fill" : "essay"}
     >
-      {editable && children && (
+      {editable && children && !boundedResize && (
         <button
           type="button"
           aria-label={`调整第${number}题答题框高度`}
           className="no-print absolute bottom-0 right-0 z-10 h-[5mm] w-[5mm] cursor-ns-resize touch-none border-l border-t border-ink-300 bg-white/90"
           title="拖动调整答题框高度"
-          onPointerDown={(event) => {
-            if (event.button !== 0 || !boxRef.current) return;
-            event.stopPropagation();
-            manualResizeRef.current = {
-              pointerId: event.pointerId, startY: event.clientY,
-              initialHeight: boxRef.current.getBoundingClientRect().height,
-              previousHeight: boxRef.current.style.height,
-            };
-            boxRef.current.setPointerCapture?.(event.pointerId);
-            event.preventDefault();
-          }}
+          onPointerDown={startManualResize}
         />
       )}
       {!hideNumber && (
@@ -585,8 +654,21 @@ function AnswerBox({
       {lined && <span className="answer-sheet-fill-rule" style={!showScore ? { right: "2mm" } : undefined} data-testid="fill-answer-rule" aria-hidden="true" />}
       {showScore && (
         <div
-          className="pointer-events-none absolute bottom-0 right-0 flex h-[9mm] w-[13mm] items-center justify-center border-l border-t border-ink-800 bg-white text-[8px] text-ink-500"
+          className={`absolute bottom-0 right-0 flex h-[9mm] w-[13mm] items-center justify-center border-l border-t border-ink-800 bg-white text-[8px] text-ink-500 ${editable && boundedResize ? "cursor-ns-resize touch-none" : "pointer-events-none"}`}
           aria-label={`第${number}题评分框`}
+          role={editable && boundedResize ? "button" : undefined}
+          tabIndex={editable && boundedResize ? 0 : undefined}
+          title={editable && boundedResize ? "向下拖动扩大作答区（不越过下一题或页边距）" : undefined}
+          onPointerDown={editable && boundedResize ? startManualResize : undefined}
+          onKeyDown={editable && boundedResize ? (event) => {
+            if (!boxRef.current || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+            event.preventDefault();
+            startBoundedResize();
+            const current = boxRef.current.getBoundingClientRect().height || minHeightPx;
+            const delta = event.key === "ArrowDown" ? MM_TO_CSS_PX : -MM_TO_CSS_PX;
+            boxRef.current.style.height = `${clampAnswerSheetHeight(current + delta, measureBounds())}px`;
+            saveSize();
+          } : undefined}
         >
           得分
         </div>
@@ -625,6 +707,7 @@ function DraggableQuestionContent({
     <div
       className={`answer-sheet-question-content ${className || ""}`}
       data-answer-sheet-editable={editable ? "true" : "false"}
+      data-answer-sheet-content-frame=""
     >
       <QuestionImages
         markup={children}
@@ -658,7 +741,8 @@ function ChoiceOptions({
   onImageLayoutChange,
   onBlankLayoutChange,
   optionFiducials = false,
-}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots"; optionFiducials?: boolean }) {
+  alignWithStem = false,
+}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots"; optionFiducials?: boolean; alignWithStem?: boolean }) {
   const options = useMemo(
     () => question.options?.length ? question.options : (labelStyle === "brackets" ? Array(4).fill("") as string[] : []),
     [question.options, labelStyle],
@@ -707,8 +791,9 @@ function ChoiceOptions({
   if (!options.length) return null;
 
   return (
-    <div className="pl-7">
-      <div ref={rootRef} className="space-y-1.5" data-testid="choice-option-layout">
+    <div className={alignWithStem ? "grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-start" : "pl-7"}>
+      {alignWithStem && <span className="answer-sheet-question-number answer-sheet-option-number-spacer invisible shrink-0 font-mono font-semibold" aria-hidden="true">{questionNumberText(question.label || number)}</span>}
+      <div ref={rootRef} className="min-w-0 space-y-1.5" data-testid="choice-option-layout">
         {rows.map((row) => (
           <div
             key={row[0]}
@@ -751,34 +836,34 @@ function ChoiceOptions({
   );
 }
 
-function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: boolean }) {
+function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-2" data-testid="inline-choice-question" data-answer-sheet-question>
-      <div className="flex items-start gap-0 text-xs text-ink-800">
+      <div className="flex items-start gap-0 text-xs text-ink-800" data-testid="choice-question-stem">
         <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
         <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
           {question.stem}
         </DraggableQuestionContent>
       </div>
-      <ChoiceOptions {...props} labelStyle="brackets" />
+      <ChoiceOptions {...props} alignWithStem={props.alignOptionsWithStem} labelStyle="brackets" />
     </div>
   );
 }
 
-function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boolean }) {
+function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-1.5" data-testid="concentrated-choice-question" data-answer-sheet-question>
-      <div className="flex items-start gap-0 text-xs text-ink-800">
+      <div className="flex items-start gap-0 text-xs text-ink-800" data-testid="choice-question-stem">
         <span className="answer-sheet-question-number shrink-0 font-mono font-semibold">{questionNumberText(question.label || number)}</span>
         <DraggableQuestionContent className="answer-sheet-question-stem min-w-0 flex-1 whitespace-pre-wrap" editable={editable}
         number={question.label || number} part="stem" imageLayouts={imageLayouts} blankLayouts={blankLayouts} onImageLayoutChange={onImageLayoutChange} onBlankLayoutChange={onBlankLayoutChange}>
           {question.stem}
         </DraggableQuestionContent>
       </div>
-      <ChoiceOptions {...props} labelStyle="dots" />
+      <ChoiceOptions {...props} alignWithStem={props.alignOptionsWithStem} labelStyle="dots" />
     </div>
   );
 }
@@ -825,8 +910,12 @@ function AnswerField({
   imageLayouts,
   onImageLayoutChange,
   enhancedPrint,
+  boundedResize = false,
+  onResizeGestureChange,
 }: NumberedQuestion & {
   enhancedPrint: boolean;
+  boundedResize?: boolean;
+  onResizeGestureChange?: (resizing: boolean) => void;
   hideNumber?: boolean;
   boxStyle: AnswerSheetBoxStyle;
   editable: boolean;
@@ -855,6 +944,8 @@ function AnswerField({
       showScore={!isFillQuestion(question)}
       editable={editable}
       resizableBoth={isFillQuestion(question)}
+      boundedResize={boundedResize}
+      onResizeGestureChange={onResizeGestureChange}
       height={height}
       width={width}
       onHeightChange={onHeightChange}
@@ -888,8 +979,12 @@ function QuestionWithAnswer({
   onStemBlankLayoutChange,
   enhancedPrint,
   legacyEssayLayout = false,
+  boundedResize = false,
+  onResizeGestureChange,
 }: NumberedQuestion & {
   enhancedPrint: boolean;
+  boundedResize?: boolean;
+  onResizeGestureChange?: (resizing: boolean) => void;
   /** v2 锁定版仍把满分放在不换行题号块内，避免历史坐标漂移。 */
   legacyEssayLayout?: boolean;
   boxStyle: AnswerSheetBoxStyle;
@@ -952,6 +1047,8 @@ function QuestionWithAnswer({
             compact={isFillQuestion(question)}
             lined={isFillQuestion(question)}
             editable={editable}
+            boundedResize={boundedResize}
+            onResizeGestureChange={onResizeGestureChange}
             height={height}
             onHeightChange={onHeightChange}
           >
@@ -1071,6 +1168,12 @@ export function AnswerSheetComposer({
   const numberLayout = yantiNumberLayout(settings.studentNumberMode, settings.yantiSchoolCode, settings.studentNumberDigits);
   const [viewMode, setViewMode] = useState<"edit" | "preview">(initialViewMode);
   const [pageStarts, setPageStarts] = useState<number[]>([0]);
+  const [resizingAnswerBox, setResizingAnswerBox] = useState(false);
+  const resizingAnswerBoxRef = useRef(false);
+  const changeAnswerBoxResizing = useCallback((resizing: boolean) => {
+    resizingAnswerBoxRef.current = resizing;
+    setResizingAnswerBox(resizing);
+  }, []);
   const [publishing, setPublishing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [selectedChoiceId, setSelectedChoiceId] = useState("");
@@ -1115,14 +1218,14 @@ export function AnswerSheetComposer({
   );
   const columnWidthMm = pageGeometry.columnWidthMm;
   const pageContentHeightPx = pageGeometry.contentHeightMm * MM_TO_CSS_PX;
-  const pagePadding = templateVersion < ANSWER_SHEET_TEMPLATE_VERSION
+  const pagePadding = templateVersion < ANSWER_SHEET_PRINT_TEMPLATE_VERSION
     ? `${ANSWER_SHEET_CONTENT_MARGIN_MM}mm`
     : `${pageGeometry.verticalContentInsetMm}mm ${pageGeometry.contentMarginMm}mm`;
-  const showFooter = templateVersion < ANSWER_SHEET_TEMPLATE_VERSION;
+  const showFooter = templateVersion < ANSWER_SHEET_PRINT_TEMPLATE_VERSION;
   const isPreview = thumbnail || viewMode === "preview" || published || locked;
   const wideEditor = !isPreview && isWidePaper;
   // 新宽纸预览让页眉跨所有栏，二维码与最末栏共用右缘；v2 仍在第一栏内。
-  const fullWidthHeader = isWidePaper && templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION && !wideEditor;
+  const fullWidthHeader = isWidePaper && templateVersion >= ANSWER_SHEET_PRINT_TEMPLATE_VERSION && !wideEditor;
   const choiceRows = useMemo(
     () => groupChoiceRows(choiceItems, settings.concentratedChoiceDirection, columnWidthMm - 7),
     [choiceItems, columnWidthMm, settings.concentratedChoiceDirection],
@@ -1402,7 +1505,7 @@ export function AnswerSheetComposer({
   const enhancedPrint = !lockedSnapshot || Boolean(frozenLayout);
 
   const recalculatePagination = useCallback(() => {
-    if (frozenLayout || flowItems.length === 0 || pageContentHeightPx <= 0) return;
+    if (frozenLayout || resizingAnswerBoxRef.current || flowItems.length === 0 || pageContentHeightPx <= 0) return;
 
     const heights = flowItems.map((_, index) => {
       const node = flowItemRefs.current.get(index);
@@ -1451,12 +1554,12 @@ export function AnswerSheetComposer({
   ]);
 
   useEffect(() => {
-    if (frozenLayout || typeof ResizeObserver === "undefined") return undefined;
+    if (frozenLayout || resizingAnswerBoxRef.current || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(() => recalculatePagination());
     flowItemRefs.current.forEach((node) => observer.observe(node));
     if (headerRef.current) observer.observe(headerRef.current);
     return () => observer.disconnect();
-  }, [flowItems.length, frozenLayout, pageStarts, recalculatePagination]);
+  }, [flowItems.length, frozenLayout, pageStarts, recalculatePagination, resizingAnswerBox]);
 
   const logicalPages = useMemo(() => {
     if (frozenLayout) {
@@ -1562,6 +1665,8 @@ export function AnswerSheetComposer({
         <AnswerField
           {...item}
           enhancedPrint={enhancedPrint}
+          boundedResize={enhancedPrint && templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
+          onResizeGestureChange={changeAnswerBoxResizing}
           boxStyle={settings.answerBoxStyle}
           editable={!isPreview && !locked}
           height={settings.answerBoxHeights?.[question.id]}
@@ -1577,6 +1682,7 @@ export function AnswerSheetComposer({
     if (isChoiceQuestion(question)) {
       if (settings.choiceLayout === "inline") {
         return <InlineChoiceQuestion {...item} editable={!isPreview && !locked}
+          alignOptionsWithStem={templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
           imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
@@ -1584,6 +1690,7 @@ export function AnswerSheetComposer({
           breaks={settings.choiceOptionBreaks?.[question.id]} optionFiducials={false} />;
       }
       return <ChoiceQuestionText {...item} editable={!isPreview && !locked}
+        alignOptionsWithStem={templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
@@ -1609,8 +1716,10 @@ export function AnswerSheetComposer({
     return (
       <QuestionWithAnswer
         {...item}
-        enhancedPrint={enhancedPrint && templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION}
-        legacyEssayLayout={enhancedPrint && templateVersion < ANSWER_SHEET_TEMPLATE_VERSION}
+        enhancedPrint={enhancedPrint && templateVersion >= ANSWER_SHEET_PRINT_TEMPLATE_VERSION}
+        boundedResize={enhancedPrint && templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
+        onResizeGestureChange={changeAnswerBoxResizing}
+        legacyEssayLayout={enhancedPrint && templateVersion <= ANSWER_SHEET_LEGACY_TEMPLATE_VERSION}
         boxStyle={settings.answerBoxStyle}
         editable={!isPreview && !locked}
         height={settings.answerBoxHeights?.[question.id]}
@@ -1676,6 +1785,8 @@ export function AnswerSheetComposer({
                 maxWidthMm={fillAvailableMm}
                 editable={!isPreview && !locked}
                 resizableBoth
+                boundedResize={templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
+                onResizeGestureChange={changeAnswerBoxResizing}
                 height={settings.answerBoxHeights?.[item.question.id]}
                 width={settings.answerBoxWidths?.[item.question.id]}
                 onHeightChange={(height) => updateAnswerBoxHeight(item.question.id, height)}
@@ -1780,7 +1891,7 @@ export function AnswerSheetComposer({
                 data-editor-page={columnIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={columnIndex === 0} />}
-                {enhancedPrint && (templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION
+                {enhancedPrint && (templateVersion >= ANSWER_SHEET_PRINT_TEMPLATE_VERSION
                   ? <AnswerSheetCalibrationDots side={columnIndex === 0 ? "front" : "back"} />
                   : <AnswerSheetLegacyCalibrationDots side={columnIndex === 0 ? "front" : "back"} />)}
                 {renderColumn(indices, columnIndex)}
@@ -1801,7 +1912,7 @@ export function AnswerSheetComposer({
                 data-paper-page={sheetIndex + 1}
               >
                 {enhancedPrint && <AnswerSheetFiducialMarkers hasQrCode={sheetIndex === 0} />}
-                {enhancedPrint && (templateVersion >= ANSWER_SHEET_TEMPLATE_VERSION
+                {enhancedPrint && (templateVersion >= ANSWER_SHEET_PRINT_TEMPLATE_VERSION
                   ? <AnswerSheetCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />
                   : <AnswerSheetLegacyCalibrationDots side={sheetIndex === 0 ? "front" : "back"} />)}
                 {(!isWidePaper || fullWidthHeader) && sheetIndex === 0 && renderHeader()}

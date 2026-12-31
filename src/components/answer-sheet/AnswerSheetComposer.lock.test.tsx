@@ -140,6 +140,34 @@ describe("AnswerSheetComposer 版面锁定", () => {
     expect(container.querySelector("[data-testid='essay-question-stem'] .answer-sheet-question-stem")).toContainElement(score);
   });
 
+  it("v3 冻结选择题和图片仍按旧几何回放，不套用 v4 对齐与裁剪", () => {
+    const { container } = renderComposer({
+      locked: true,
+      sourceLayoutMode: "grouped",
+      snapshot: {
+        title: "v3 选项与图片冻结",
+        sourceLayoutMode: "grouped",
+        settings: { paperSize: "A4", a4Columns: 1, mode: "with-questions", studentNumberDigits: 8, choiceLayout: "inline" },
+        questions: [
+          { id: "old-choice", type: "single", stem: '旧题干<img src="/old-stem.png" alt="旧题干图">', options: ["甲", "乙"] },
+          { id: "old-essay", type: "essay", stem: '<p>旧解答</p><img src="/old-essay.png" alt="旧解答图">', score: 10 },
+        ],
+        layout: {
+          version: 1, templateVersion: 3,
+          flowKeys: ["group-heading-0", "question-old-choice", "group-heading-1", "question-old-essay"],
+          columnKeys: [["group-heading-0", "question-old-choice", "group-heading-1", "question-old-essay"]], sheetColumnCounts: [1],
+        },
+      },
+    });
+    expect(screen.getByTestId("choice-option-layout").parentElement).toHaveClass("pl-7");
+    expect(screen.getByTestId("choice-option-layout").parentElement).not.toHaveClass("grid");
+    expect(screen.getByTestId("answer-box")).toHaveStyle({ overflow: "visible" });
+    expect(screen.getByAltText("旧解答图").closest("[data-answer-sheet-content-frame]")).toBeNull();
+    expect(container.querySelector(".answer-sheet-paper")).toHaveAttribute("data-answer-sheet-template-version", "3");
+    expect(container.querySelectorAll("[data-answer-sheet-fiducial]")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: "第2题评分框" })).not.toBeInTheDocument();
+  });
+
   it("未锁定时保持原有编辑能力", () => {
     const onSettingsChange = vi.fn();
     renderComposer({ onSettingsChange });

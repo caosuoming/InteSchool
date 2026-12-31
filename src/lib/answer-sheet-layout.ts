@@ -1,4 +1,5 @@
 import type { AnswerSheetLayoutSnapshot, AnswerSheetSnapshotQuestion, ExamPaper, ExamPaperProject } from "../types/index.js";
+import { ANSWER_SHEET_TEMPLATE_VERSION, type AnswerSheetTemplateVersion } from "./answer-sheet-geometry.js";
 export type { AnswerSheetLayoutSnapshot } from "../types/index.js";
 
 /** 打印时的稳定流程键与实际分栏，防止字体或分页算法变化重排已打印题号。 */
@@ -28,14 +29,14 @@ export function captureAnswerSheetLayout(pages: readonly HTMLElement[]): AnswerS
   const sheetColumnCounts = sheetColumnKeys.map((keys) => keys.length);
   if (sheetColumnCounts.some((count) => count < 1)) return null;
   // 末页留空的栏仍是实际打印几何，保留 [] 使 sheetColumnCounts 能原样回放。
-  return { version: 1, templateVersion: 3, flowKeys, columnKeys, sheetColumnCounts };
+  return { version: 1, templateVersion: ANSWER_SHEET_TEMPLATE_VERSION, flowKeys, columnKeys, sheetColumnCounts };
 }
 
 /** 布局快照缺失模板字段就是 #1853 v2；新页面不能据此改写历史打印几何。 */
 export function answerSheetSnapshotTemplateVersion(
   layout: AnswerSheetLayoutSnapshot | null | undefined,
-): 2 | 3 {
-  return layout?.templateVersion === 3 ? 3 : 2;
+): AnswerSheetTemplateVersion {
+  return layout?.templateVersion === 4 ? 4 : layout?.templateVersion === 3 ? 3 : 2;
 }
 
 /** 快照与原始流程完全匹配才可启用，否则保留旧版兼容分页。 */
@@ -51,7 +52,8 @@ export function validAnswerSheetLayout(value: AnswerSheetLayoutSnapshot | null |
   if (!value || value.version !== 1 || !Array.isArray(value.flowKeys) || !Array.isArray(value.columnKeys)
     || value.flowKeys.length === 0 || value.flowKeys.some((key) => typeof key !== "string" || !key)
     || new Set(value.flowKeys).size !== value.flowKeys.length) return false;
-  if (value.templateVersion !== undefined && value.templateVersion !== 2 && value.templateVersion !== 3) return false;
+  if (value.templateVersion !== undefined && value.templateVersion !== 2
+    && value.templateVersion !== 3 && value.templateVersion !== 4) return false;
   const flattened = value.columnKeys.flat();
   return value.columnKeys.length > 0 && value.columnKeys.every((column) => Array.isArray(column)
     && column.every((key) => typeof key === "string" && Boolean(key)))

@@ -77,6 +77,37 @@ describe("AnswerSheetComposer", () => {
     expect(pages[1].querySelectorAll(".answer-sheet-fiducial-block")).toHaveLength(4);
   });
 
+  it.each(["inline", "concentrated"] as const)("%s 选择题选项与题干共用题号后的起始列", (choiceLayout) => {
+    renderComposer({
+      questions: [{ id: "align-choice", label: "10", type: "single", stem: "题干从这里开始", options: ["甲", "乙", "丙", "丁"] }],
+      initialSettings: { mode: "with-questions", choiceLayout },
+    });
+    const stem = screen.getByTestId("choice-question-stem");
+    const layout = screen.getByTestId("choice-option-layout");
+    const spacer = layout.previousElementSibling;
+    expect(spacer).toHaveTextContent("10.");
+    expect(spacer).toHaveAttribute("aria-hidden", "true");
+    expect(layout.parentElement).toHaveClass("grid", "grid-cols-[max-content_minmax(0,1fr)]");
+    expect(stem.querySelector(".answer-sheet-question-number")).toHaveTextContent(/^10\.$/);
+    expect(layout.parentElement).not.toHaveClass("pl-7");
+    expect(spacer).toHaveClass("answer-sheet-option-number-spacer", "font-mono", "font-semibold");
+  });
+
+  it("题干、选项和解答题图片均归属于可约束的内容框", () => {
+    renderComposer({
+      questions: [{
+        id: "contained", type: "single", stem: '<p>题干<img src="/stem.png" alt="题干图"></p>',
+        options: ['<p>很长选项内容</p><img src="/option.png" alt="选项图">', "乙"],
+      }, { id: "contained-essay", type: "essay", stem: '<p>解答</p><img src="/essay.png" alt="解答图">' }],
+      initialSettings: { mode: "with-questions" },
+    });
+    for (const alt of ["题干图", "选项图"]) {
+      expect(screen.getByAltText(alt).closest("[data-answer-sheet-content-frame]")).toHaveClass("answer-sheet-question-content");
+    }
+    expect(screen.getByAltText("解答图").closest("[data-answer-sheet-content-frame]")).toHaveClass("answer-sheet-answer-box");
+    expect(screen.getByTestId("answer-box")).toHaveStyle({ overflow: "hidden" });
+  });
+
   it("omits option fiducials and keeps two mid-page calibration dots clear of content", () => {
     const { container } = renderComposer({ initialSettings: { mode: "blank" } });
     for (const question of questions.slice(0, 2)) {
@@ -92,7 +123,7 @@ describe("AnswerSheetComposer", () => {
     }
     const paper = container.querySelector<HTMLElement>(".answer-sheet-paper")!;
     expect(paper.style.padding).toBe("20mm 15mm");
-    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "3");
+    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "4");
   });
 
   it.each(["blank", "with-questions"] as const)("prints the full score after every essay number in %s mode", (mode) => {
@@ -847,6 +878,53 @@ describe("AnswerSheetComposer", () => {
     expect(previewEssay).toHaveStyle({ height: "260px", resize: "none" });
   });
 
+  it("lets the essay score cell grow downward but never over the next question or page content edge", () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    const onSettingsChange = vi.fn();
+    const { container, rerender } = renderComposer({
+      questions: [
+        { id: "resize-first", type: "essay", stem: "第一题", score: 10 },
+        { id: "resize-next", type: "essay", stem: "下一题", score: 10 },
+      ],
+      initialSettings: { mode: "with-questions" },
+      onSettingsChange,
+    });
+    const box = container.querySelector<HTMLElement>('[data-question-id="resize-first"] [data-testid="answer-box"]')!;
+    const nextFlow = container.querySelector<HTMLElement>('[data-flow-key="question-resize-next"]')!;
+    const column = box.closest<HTMLElement>(".answer-sheet-preview-column")!;
+    const paper = box.closest<HTMLElement>(".answer-sheet-paper")!;
+    const getRect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(paper, "getBoundingClientRect").mockReturnValue(getRect(0, 0, 800, 1000));
+    vi.spyOn(column, "getBoundingClientRect").mockReturnValue(getRect(30, 20, 700, 960));
+    vi.spyOn(box, "getBoundingClientRect").mockImplementation(() => getRect(40, 300, 500, Number.parseFloat(box.style.height) || 100));
+    vi.spyOn(nextFlow, "getBoundingClientRect").mockReturnValue(getRect(30, 440, 700, 100));
+    box.parentElement!.style.paddingBottom = "20px";
+
+    const score = screen.getByRole("button", { name: "第1题评分框" });
+    fireEvent.pointerDown(score, { button: 0, pointerId: 41, clientX: 500, clientY: 395 });
+    expect(box).toHaveStyle({ maxHeight: "120px" });
+    fireEvent.pointerMove(box, { pointerId: 41, clientX: 500, clientY: 900 });
+    expect(box).toHaveStyle({ height: "120px" });
+    // Pagination/font measurements may render again during a live gesture.
+    rerender(<AnswerSheetComposer title="高一数学期中考试" resourceType="exam-paper" resourceId="paper-1" resourceLabel="试卷"
+      questions={[{ id: "resize-first", type: "essay", stem: "第一题", score: 10 }, { id: "resize-next", type: "essay", stem: "下一题", score: 10 }]}
+      initialSettings={{ mode: "with-questions" }} onSettingsChange={onSettingsChange} onBack={vi.fn()} />);
+    expect(box).toHaveStyle({ height: "120px" });
+    fireEvent.pointerMove(box, { pointerId: 41, clientX: 500, clientY: 1200 });
+    expect(box).toHaveStyle({ height: "120px" });
+    fireEvent.pointerUp(box, { pointerId: 41, clientX: 500, clientY: 1200 });
+    expect(onSettingsChange).toHaveBeenLastCalledWith(expect.objectContaining({ answerBoxHeights: { "resize-first": 120 } }));
+    expect(onSettingsChange).not.toHaveBeenCalledWith(expect.objectContaining({ score: expect.anything() }));
+
+    fireEvent.pointerDown(score, { button: 0, pointerId: 42, clientX: 500, clientY: 415 });
+    fireEvent.keyDown(score, { key: "ArrowDown" });
+    expect(box).toHaveStyle({ height: "120px" });
+    fireEvent.pointerCancel(box, { pointerId: 42 });
+    expect(onSettingsChange).toHaveBeenCalledTimes(1);
+  });
+
   it("persists both width and height when resizing concentrated fill areas", () => {
     const onSettingsChange = vi.fn();
     renderComposer({
@@ -1495,7 +1573,7 @@ describe("AnswerSheetComposer", () => {
     });
   });
 
-  it("allows essay images to move outside their answer box and retains manual height resizing", () => {
+  it("keeps essay images inside their answer box and retains score-cell height resizing", () => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     const onSettingsChange = vi.fn();
     renderComposer({
@@ -1504,9 +1582,9 @@ describe("AnswerSheetComposer", () => {
       onSettingsChange,
     });
     const box = screen.getByTestId("answer-box");
-    expect(box).toHaveStyle({ overflow: "visible" });
+    expect(box).toHaveStyle({ overflow: "hidden" });
     expect(box).toContainElement(screen.getByAltText("插图"));
-    const resizeHandle = screen.getByRole("button", { name: "调整第1题答题框高度" });
+    const resizeHandle = screen.getByRole("button", { name: "第1题评分框" });
     vi.spyOn(box, "getBoundingClientRect").mockImplementation(() => ({
       height: Number.parseInt(box.style.height, 10) || 150, width: 300,
     } as DOMRect));
@@ -1518,7 +1596,7 @@ describe("AnswerSheetComposer", () => {
       answerBoxHeights: { essay: 210 },
     }));
     fireEvent.click(screen.getByRole("button", { name: "预览答题卡" }));
-    expect(screen.getByTestId("answer-box")).toHaveStyle({ overflow: "visible", height: "210px" });
+    expect(screen.getByTestId("answer-box")).toHaveStyle({ overflow: "hidden", height: "210px" });
     expect(screen.queryByRole("button", { name: "调整第1题答题框高度" })).not.toBeInTheDocument();
   });
 

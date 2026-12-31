@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type FocusEvent, type PointerEvent } from "
 import "katex/dist/katex.min.css";
 import { renderMathHtml } from "@/lib/math-html";
 import { answerSheetImageWrap, type AnswerSheetInlineBlankLayout, type AnswerSheetInlineImageLayout } from "@/lib/answer-sheet";
+import { clampAnswerSheetContentPoint } from "@/lib/answer-sheet-resize";
 
 interface QuestionImagesProps {
   markup: string;
@@ -85,20 +86,6 @@ type Drag = {
   startY: number;
 };
 
-function clampToPaper(drag: Drag, x: number, y: number) {
-  const paper = drag.element.closest<HTMLElement>(".answer-sheet-paper");
-  if (!paper) return { x, y };
-  const bounds = paper.getBoundingClientRect();
-  const rect = drag.element.getBoundingClientRect();
-  if (!bounds.width || !bounds.height || !rect.width || !rect.height) return { x, y };
-  const baseLeft = rect.left - Number(drag.element.dataset.dragX ?? drag.x);
-  const baseTop = rect.top - Number(drag.element.dataset.dragY ?? drag.y);
-  return {
-    x: Math.max(bounds.left - baseLeft, Math.min(x, bounds.right - rect.width - baseLeft)),
-    y: Math.max(bounds.top - baseTop, Math.min(y, bounds.bottom - rect.height - baseTop)),
-  };
-}
-
 export function QuestionImages({ markup, className, editable, number, part, fullScore, layouts, blankLayouts, onLayoutChange, onBlankLayoutChange }: QuestionImagesProps) {
   const html = useMemo(
     () => buildImageMarkup(markup, editable, number, part, layouts, blankLayouts, fullScore),
@@ -164,7 +151,7 @@ export function QuestionImages({ markup, className, editable, number, part, full
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
-    const position = clampToPaper(drag, drag.x + event.clientX - drag.startX, drag.y + event.clientY - drag.startY);
+    const position = clampAnswerSheetContentPoint(drag.element, drag.x + event.clientX - drag.startX, drag.y + event.clientY - drag.startY);
     drag.element.style.transform = `translate(${position.x}px, ${position.y}px)`;
     drag.element.dataset.dragX = String(position.x);
     drag.element.dataset.dragY = String(position.y);
@@ -175,7 +162,7 @@ export function QuestionImages({ markup, className, editable, number, part, full
     if (!drag || event.pointerId !== drag.pointerId) return;
     dragRef.current = null;
     const position = event.type === "pointerup"
-      ? clampToPaper(drag, drag.x + event.clientX - drag.startX, drag.y + event.clientY - drag.startY)
+      ? clampAnswerSheetContentPoint(drag.element, drag.x + event.clientX - drag.startX, drag.y + event.clientY - drag.startY)
       : { x: drag.x, y: drag.y };
     if (event.type === "pointerup") {
       onLayoutChange(drag.index, { ...readImage(drag.index), ...position });

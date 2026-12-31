@@ -508,6 +508,48 @@
   border-left: 1px solid #cbd5e1;
 }
 
+/* #1869 v4：只约束新页面，已打印 v2/v3 的识别坐标不因新 CSS 重排。 */
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-question-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] [data-answer-sheet-question] {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-question-content .question-rich-content,
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-question-content .question-rich-content * {
+  max-width: 100%;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-choice-option .question-rich-content,
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-choice-option .question-rich-content * {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-inline-image,
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-inline-blank,
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-essay-image {
+  max-width: 100%;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-answer-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-question-stem .katex-display,
+.answer-sheet-paper[data-answer-sheet-template-version="4"] .answer-sheet-choice-option-content .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.answer-sheet-paper[data-answer-sheet-template-version="4"] [role="button"][aria-label$="评分框"]:focus-visible {
+  outline: 2px solid #334e68;
+  outline-offset: -2px;
+}
+
 .answer-sheet-paper-a4 { page: answer-sheet-a4; }
 .answer-sheet-paper-16k { page: answer-sheet-16k; }
 .answer-sheet-paper-a3 { page: answer-sheet-a3; }
