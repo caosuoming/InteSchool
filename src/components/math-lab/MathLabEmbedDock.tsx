@@ -326,6 +326,8 @@ export function MathLabEmbedDock({
               <ToolButton label="清空画布" onClick={actions.clear}><X className="h-4 w-4" /></ToolButton>
               {session.selectedObjectLabel && <><ToolButton label={session.selectedObjectVisible ? `隐藏 ${session.selectedObjectLabel}` : `显示 ${session.selectedObjectLabel}`} onClick={actions.toggleSelectedVisible}>{session.selectedObjectVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</ToolButton>
                 <ToolButton label={`删除 ${session.selectedObjectLabel}`} onClick={actions.deleteSelected}><Trash2 className="h-4 w-4" /></ToolButton></>}
+              {dimension === "2d" && <ToolButton label="吸附" hint={TOOL2D_HINTS.snap} active={session.selectedCount > 1} onClick={actions.snap2d}><Magnet className="h-4 w-4" /></ToolButton>}
+              {session.selectedCount > 1 && <span role="status" className="self-center text-xs text-ink-500">已选 {session.selectedCount} 个对象，连续点击可增删选中，空白点击清空</span>}
               {session.canFinish && <ToolButton label={session.finishLabel} onClick={actions.finishPending}><Waypoints className="h-4 w-4" /></ToolButton>}
             </section>
           </div>}

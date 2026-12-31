@@ -10,7 +10,7 @@ import {
 } from "@/components/math-lab/MathLabPanelHandle";
 import { mathLabPalette, hexWithAlpha } from "@/components/math-lab/palette";
 import type { SolidDocument } from "@/lib/geometry3d";
-import type { GeoDocument } from "@/lib/geometry2d";
+import { isPoint, type GeoDocument } from "@/lib/geometry2d";
 
 function installPointerEventPolyfill() {
   if (typeof window.PointerEvent === "function") return;
@@ -257,6 +257,86 @@ describe("MathLab2DPanel", () => {
     render(<MathLab2DPanel appearance="light" initialDocument={document} />);
     expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
     expect(screen.getByText(/5 长度/)).toBeInTheDocument();
+  });
+});
+
+describe("MathLab2DPanel multi-selection", () => {
+  function MultiSelectionUndoHarness() {
+    const actionRef = useRef<MathLabPanelHandle>(null);
+    const initialDocument: GeoDocument = { objects: [
+      { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+      { id: "p2", type: "point", label: "B", kind: "free", x: 2, y: 0, parents: [], visible: true },
+      { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p1", "p2"], visible: true },
+    ] };
+    return <>
+      <button type="button" onClick={() => actionRef.current?.undo()}>撤销吸附</button>
+      <MathLab2DPanel appearance="light" initialDocument={initialDocument} actionRef={actionRef} />
+    </>;
+  }
+
+  beforeEach(() => {
+    installPointerEventPolyfill();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(createFakeContext() as never);
+  });
+
+  it("multi-selects points, clears on blank and merges all selected points with references", () => {
+    const document: GeoDocument = {
+      objects: [
+        { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+        { id: "p2", type: "point", label: "B", kind: "free", x: 2, y: 0, parents: [], visible: true },
+        { id: "p3", type: "point", label: "C", kind: "free", x: 4, y: 0, parents: [], visible: true },
+        { id: "p4", type: "point", label: "D", kind: "free", x: 0, y: 2, parents: [], visible: true },
+        { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p2", "p3"], visible: true },
+      ],
+    };
+    render(<MathLab2DPanel appearance="light" initialDocument={document} />);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    clickCanvas(canvas, 480, 290);
+    clickCanvas(canvas, 576, 290);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("p1,p2");
+    clickCanvas(canvas, 10, 10);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("");
+    clickCanvas(canvas, 480, 290);
+    clickCanvas(canvas, 576, 290);
+    clickCanvas(canvas, 672, 290);
+    const multiSelection = screen.getByTestId("math-lab-2d-multi-selection");
+    fireEvent.click(within(multiSelection).getByRole("button", { name: "吸附" }));
+    const result = JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!) as GeoDocument;
+    expect(result.objects.filter(isPoint).map((point) => point.id)).toEqual(["p1", "p4"]);
+    expect(result.objects.find((object) => object.id === "s1")).toMatchObject({ parents: ["p1", "p1"] });
+    expect(screen.getByTestId("math-lab-2d-hint")).toHaveTextContent("3 个点合并");
+  });
+
+  it("undoes the whole snap transaction and keeps the surviving object selected", () => {
+    render(<MultiSelectionUndoHarness />);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    clickCanvas(canvas, 480, 290);
+    clickCanvas(canvas, 576, 290);
+    fireEvent.click(within(screen.getByTestId("math-lab-2d-multi-selection")).getByRole("button", { name: "吸附" }));
+    expect(JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!).objects).toHaveLength(2);
+    expect(screen.getByTestId("math-lab-properties")).toHaveTextContent("已选对象：A");
+    fireEvent.click(screen.getByRole("button", { name: "撤销吸附" }));
+    expect(JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!).objects).toHaveLength(3);
+    expect(screen.getByTestId("math-lab-properties")).toHaveTextContent("已选对象：A");
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("");
+  });
+
+  it("snaps a free point onto a selected segment regardless of selection order", () => {
+    const document: GeoDocument = {
+      objects: [
+        { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+        { id: "p2", type: "point", label: "B", kind: "free", x: 2, y: 0, parents: [], visible: true },
+        { id: "p3", type: "point", label: "C", kind: "free", x: 3, y: 1, parents: [], visible: true },
+        { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p1", "p2"], visible: true },
+      ],
+    };
+    render(<MathLab2DPanel appearance="light" initialDocument={document} />);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    clickCanvas(canvas, 528, 290);
+    clickCanvas(canvas, 624, 242);
+    fireEvent.click(within(screen.getByTestId("math-lab-2d-multi-selection")).getByRole("button", { name: "吸附" }));
+    const result = JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!) as GeoDocument;
+    expect(result.objects.find((object) => object.id === "p3")).toMatchObject({ kind: "on-curve", parents: ["s1"], x: 2, y: 0, parameter: 1 });
   });
 });
 

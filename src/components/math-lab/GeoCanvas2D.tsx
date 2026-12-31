@@ -29,7 +29,7 @@ import {
 import { conicSamples2D } from "@/lib/geometry2d-extended";
 import { formatNumber } from "@/lib/expression";
 import { objectValue } from "@/lib/geometry2d";
-import { axisLabelScreenPoint } from "@/lib/math-lab-classroom";
+import { axisLabelScreenPoint, extendScreenAxis } from "@/lib/math-lab-classroom";
 import type { MathLabPalette } from "./palette";
 import { hexWithAlpha } from "./palette";
 
@@ -50,6 +50,7 @@ interface GeoCanvas2DProps {
   tool: Tool2D;
   pendingIds: string[];
   selectedId: string | null;
+  selectedIds?: string[];
   palette: MathLabPalette;
   showGrid: boolean;
   showAxes?: boolean;
@@ -144,12 +145,20 @@ function drawGrid(
   const right = (viewport.width - transform.originX) / transform.scale;
   const bottom = (transform.originY - viewport.height) / transform.scale;
   const top = transform.originY / transform.scale;
+  if (![left, right, bottom, top, transform.scale].every(Number.isFinite)) return;
   const stepCandidates = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
   const step = stepCandidates.find((value) => value * transform.scale >= 26) || 100;
   const startX = Math.floor(left / step) * step;
   const startY = Math.floor(bottom / step) * step;
+  // 视口之外不循环绘制刻度，避免极端平移/缩放导致超范围循环或非有限坐标。
+  const gridXs = Number.isFinite(startX) && Math.ceil((right - startX) / step) >= 0 && Math.ceil((right - startX) / step) < 5000
+    ? Array.from({ length: Math.ceil((right - startX) / step) + 1 }, (_, index) => startX + index * step)
+    : [];
+  const gridYs = Number.isFinite(startY) && Math.ceil((top - startY) / step) >= 0 && Math.ceil((top - startY) / step) < 5000
+    ? Array.from({ length: Math.ceil((top - startY) / step) + 1 }, (_, index) => startY + index * step)
+    : [];
   ctx.lineWidth = 1;
-  if (showGrid) for (let x = startX; x <= right; x += step) {
+  if (showGrid) for (const x of gridXs) {
     const screenX = transform.originX + x * transform.scale;
     const isAxis = Math.abs(x) < 1e-9;
     ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
@@ -158,7 +167,7 @@ function drawGrid(
     ctx.lineTo(Math.round(screenX) + 0.5, viewport.height);
     ctx.stroke();
   }
-  if (showGrid) for (let y = startY; y <= top; y += step) {
+  if (showGrid) for (const y of gridYs) {
     const screenY = transform.originY - y * transform.scale;
     const isAxis = Math.abs(y) < 1e-9;
     ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
@@ -170,29 +179,43 @@ function drawGrid(
   if (!showAxes) return;
   ctx.fillStyle = palette.mutedText;
   ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-  for (let x = startX; x <= right; x += step) {
+  for (const x of gridXs) {
     if (Math.abs(x) < step / 2) continue;
     const screenX = transform.originX + x * transform.scale;
     ctx.fillText(formatNumber(x, 3), screenX + 3, Math.min(Math.max(transform.originY + 14, 14), viewport.height - 6));
   }
-  for (let y = startY; y <= top; y += step) {
+  for (const y of gridYs) {
     if (Math.abs(y) < step / 2) continue;
     const screenY = transform.originY - y * transform.scale;
     ctx.fillText(formatNumber(y, 3), Math.min(Math.max(transform.originX + 5, 5), viewport.width - 30), screenY - 4);
   }
-  ctx.strokeStyle = palette.axis;
-  ctx.lineWidth = 1.5;
   const origin = worldToScreen({ x: 0, y: 0 }, transform);
-  ctx.beginPath();
-  ctx.moveTo(0, origin.y);
-  ctx.lineTo(viewport.width, origin.y);
-  ctx.moveTo(origin.x, 0);
-  ctx.lineTo(origin.x, viewport.height);
-  ctx.stroke();
+  if ([origin.x, origin.y].every(Number.isFinite)) {
+    ctx.strokeStyle = palette.axis;
+    ctx.lineWidth = 1.5;
+    if (origin.y >= 0 && origin.y <= viewport.height) {
+      ctx.beginPath();
+      ctx.moveTo(0, origin.y);
+      ctx.lineTo(viewport.width, origin.y);
+      ctx.stroke();
+    }
+    if (origin.x >= 0 && origin.x <= viewport.width) {
+      ctx.beginPath();
+      ctx.moveTo(origin.x, 0);
+      ctx.lineTo(origin.x, viewport.height);
+      ctx.stroke();
+    }
+  }
   ctx.fillStyle = palette.mutedText;
   ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText("x", viewport.width - 16, origin.y - 8);
-  ctx.fillText("y", origin.x + 8, 14);
+  if ([origin.x, origin.y].every(Number.isFinite)) {
+    if (origin.y >= 0 && origin.y <= viewport.height) {
+      ctx.fillText("x", viewport.width - 16, Math.max(14, Math.min(viewport.height - 8, origin.y - 8)));
+    }
+    if (origin.x >= 0 && origin.x <= viewport.width) {
+      ctx.fillText("y", Math.max(5, Math.min(viewport.width - 16, origin.x + 8)), 14);
+    }
+  }
 }
 
 interface ResolvedObjectStyle {
@@ -277,10 +300,12 @@ function drawObjects(
   viewport: { width: number; height: number },
   palette: MathLabPalette,
   selectedId: string | null,
+  selectedIds: string[] = [],
 ) {
+  const selectedSet = new Set([...selectedIds, ...(selectedId ? [selectedId] : [])]);
   for (const object of document.objects) {
     if (!object.visible) continue;
-    const selected = object.id === selectedId;
+    const selected = selectedSet.has(object.id);
     const style = resolveObjectStyle(object, palette, selected);
     if (object.type === "function") {
       const left = (0 - transform.originX) / transform.scale;
@@ -405,11 +430,23 @@ function drawObjects(
       ctx.lineTo(bounds.x2, bounds.y2);
       strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       ctx.setLineDash([]);
+      if (object.style?.axis) {
+        const from = { x: bounds.x1, y: bounds.y1 };
+        const to = extendScreenAxis(from, { x: bounds.x2, y: bounds.y2 });
+        ctx.strokeStyle = selected ? palette.selection : style.color;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+      }
       if (object.type === "ray" || object.style?.arrow) {
         drawArrowHead(
           ctx,
           { x: bounds.x1, y: bounds.y1 },
-          object.type === "ray" ? {
+          object.style?.axis ? extendScreenAxis(
+            { x: bounds.x1, y: bounds.y1 },
+            { x: bounds.x2, y: bounds.y2 },
+          ) : object.type === "ray" ? {
             x: bounds.x1 + (bounds.x2 - bounds.x1) * 0.001,
             y: bounds.y1 + (bounds.y2 - bounds.y1) * 0.001,
           } : { x: bounds.x2, y: bounds.y2 },
@@ -578,6 +615,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
   tool,
   pendingIds,
   selectedId,
+  selectedIds = [],
   palette,
   showGrid,
   showAxes = true,
@@ -698,11 +736,11 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
     ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, viewport.width, viewport.height);
     if (showGrid || showAxes) drawGrid(ctx, transform, viewport, palette, showGrid, showAxes);
-    drawObjects(ctx, document, transform, viewport, palette, selectedId);
+    drawObjects(ctx, document, transform, viewport, palette, selectedId, selectedIds);
     if (tool !== "move") {
       drawPendingDraft(ctx, document, pendingIds, draft, tool, transform, palette);
     }
-  }, [document, draft, palette, pendingIds, selectedId, showAxes, showGrid, tool, transform, viewport]);
+  }, [document, draft, palette, pendingIds, selectedId, selectedIds, showAxes, showGrid, tool, transform, viewport]);
 
   const finishClick = useCallback((screen: Vec2) => {
     const world = {
@@ -712,6 +750,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
     const pointHit = nearestPoint2D(document, screen, transform);
     const objectHit = pointHit ? null : nonPointHit2D(document, screen, transform, viewport);
     const hitId = pointHit || objectHit || hitTest2D(document, screen, transform, viewport);
+    if (!hitId) onSelectObject(null);
     if (tool === "move") {
       onSelectObject(hitId);
       return;
@@ -929,7 +968,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
       )}
       {!readOnly && !hideHint && (
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/85 px-2 py-1 text-[11px] text-ink-500">
-        平移：拖动画布 · 缩放：滚轮 · 拖动自由点/曲线点可实时更新依赖对象
+        平移：拖动画布 · 缩放：滚轮 · 连续点击可多选，空白点击清空 · 拖动点更新依赖对象
       </div>
       )}
     </div>

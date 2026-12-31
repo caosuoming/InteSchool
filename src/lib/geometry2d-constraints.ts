@@ -33,7 +33,7 @@ function pointAtParameter(document: GeoDocument, object: GeoObject, parameter: n
   if (isLinear(object)) {
     const line = resolveLinearGeometry(document, object.id);
     if (!line) return null;
-    const t = object.type === "segment" ? Math.max(0, Math.min(1, parameter)) : Math.max(0, parameter);
+    const t = object.type === "segment" ? Math.max(0, Math.min(1, parameter)) : object.type === "ray" ? Math.max(0, parameter) : parameter;
     if (object.kind === "two-point") {
       const first = pointById(document, object.parents[0]);
       const second = pointById(document, object.parents[1]);
@@ -84,7 +84,7 @@ export function projectPointToCurve(document: GeoDocument, objectId: string, wor
       if (!first || !second) return null;
       parameter /= distance(first, second);
     }
-    parameter = object.type === "segment" ? Math.max(0, Math.min(1, parameter)) : Math.max(0, parameter);
+    parameter = object.type === "segment" ? Math.max(0, Math.min(1, parameter)) : object.type === "ray" ? Math.max(0, parameter) : parameter;
     return { point: pointAtParameter(document, object, parameter)!, parameter };
   }
   if (isCircle(object) || isArc(object)) {
@@ -183,4 +183,99 @@ export function snapPoints2D(document: GeoDocument, firstId: string, secondId: s
     if (!resolved) return null;
   }
   return { document: next, id: firstId };
+}
+
+function isSupportedSnapTarget(object: GeoObject | undefined): boolean {
+  return Boolean(object && (isLinear(object) || isCircle(object) || isArc(object) || isConic(object)));
+}
+
+/** 一次吸附必须留下完整、无环的依赖图，不能保存仅看似重合的损坏文档。 */
+function hasValidDependencies(document: GeoDocument): boolean {
+  const objects = new Map(document.objects.map((object) => [object.id, object]));
+  if (objects.size !== document.objects.length) return false;
+  for (const object of document.objects) {
+    if (object.type === "function") continue;
+    if (object.parents.some((id) => id === object.id || !objects.has(id))) return false;
+  }
+  const visited = new Map<string, "visiting" | "done">();
+  const visit = (id: string): boolean => {
+    if (visited.get(id) === "done") return true;
+    if (visited.get(id) === "visiting") return false;
+    visited.set(id, "visiting");
+    const object = objects.get(id)!;
+    const valid = object.type === "function" || object.parents.every(visit);
+    visited.set(id, "done");
+    return valid;
+  };
+  return document.objects.every((object) => visit(object.id));
+}
+
+export interface SnapSelection2DResult {
+  document: GeoDocument;
+  id: string;
+  mergedPointCount: number;
+  targetId?: string;
+}
+
+/**
+ * 对一次选择做原子吸附：多个点合并，或把合并点持久约束到一条线、圆或圆锥曲线。
+ * 先根据选择快照计算，再统一重定向引用；不会逐对吸附导致父对象在中途变化。
+ */
+export function snapSelection2D(document: GeoDocument, selectedIds: string[]): SnapSelection2DResult | null {
+  const selected = [...new Set(selectedIds)]
+    .map((id) => document.objects.find((object) => object.id === id))
+    .filter((object): object is GeoObject => Boolean(object));
+  if (selected.length < 2) return null;
+  const points = selected.filter(isPoint);
+  const targets = selected.filter(isSupportedSnapTarget);
+  if (targets.length > 1 || points.length === 0 || targets.length === 0 && points.length < 2) return null;
+  if (selected.length !== points.length + targets.length) return null;
+  const target = targets[0];
+  const constrainedTargets = [...new Set(points.flatMap((point) => point.kind === "on-curve" ? [point.parents[0]] : []))];
+  if (constrainedTargets.length > 2 || target && constrainedTargets.some((id) => id !== target.id)) return null;
+
+  // 保留旧版两个曲线点合并为真实交点的能力。
+  if (!target && points.length === 2 && constrainedTargets.length === 2) {
+    const snapped = snapPoints2D(document, points[0].id, points[1].id);
+    return snapped && hasValidDependencies(snapped.document)
+      ? { ...snapped, mergedPointCount: 2 }
+      : null;
+  }
+  if (!target && constrainedTargets.length === 2) return null;
+  const targetId = target?.id ?? constrainedTargets[0];
+  const first = points[0];
+  const removed = new Set(points.slice(1).map((point) => point.id));
+  const redirected = document.objects.flatMap((object): GeoObject[] => {
+    if (removed.has(object.id)) return [];
+    if (object.id === first.id) return [{ ...first, parents: targetId ? [targetId] : [] }];
+    if (object.type === "function") return [object];
+    return [{ ...object, parents: object.parents.map((id) => removed.has(id) ? first.id : id) } as GeoObject];
+  });
+  // 必须先删除旧点，再校验重定向后的图：不能让refreshDocument递归求解环。
+  if (!hasValidDependencies({ objects: redirected })) return null;
+  const anchorPoint = targetId
+    ? points.find((point) => point.kind === "on-curve" && point.parents[0] === targetId) ?? first
+    : points.find((point) => point.kind === "free") ?? first;
+  const anchor = pointById(document, anchorPoint.id);
+  if (!anchor) return null;
+  const projected = targetId ? projectPointToCurve(document, targetId, anchor) : null;
+  if (targetId && !projected || projected && ![projected.point.x, projected.point.y, projected.parameter].every(Number.isFinite)) return null;
+  const merged: PointObject = targetId && projected
+    ? {
+      ...first, kind: "on-curve", parents: [targetId], ...projected.point,
+      parameter: projected.parameter, branch: projected.branch, operation: undefined,
+    }
+    : {
+      ...first, kind: "free", parents: [], x: anchor.x, y: anchor.y,
+      parameter: undefined, branch: undefined, operation: undefined,
+    };
+  const resolvedObjects = redirected.map((object) => object.id === first.id ? merged : object);
+  const next = refreshDocument({ objects: resolvedObjects });
+  if (!hasValidDependencies(next)) return null;
+  return {
+    document: next,
+    id: first.id,
+    mergedPointCount: points.length,
+    targetId,
+  };
 }

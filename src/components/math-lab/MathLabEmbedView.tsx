@@ -34,6 +34,7 @@ import {
   type MathLabExperimentSnapshot,
 } from "@/lib/math-lab-material";
 import { genId } from "@/lib/service-utils";
+import { snapSelection2D } from "@/lib/geometry2d-constraints";
 
 /**
  * 课件 / 课堂中嵌入的数学实验：
@@ -91,6 +92,7 @@ export function MathLabEmbedView({
   const [pending2d, setPending2d] = useState<string[]>([]);
   const [pending3d, setPending3d] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selected2dIds, setSelected2dIds] = useState<string[]>([]);
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [hint, setHint] = useState("");
@@ -114,6 +116,7 @@ export function MathLabEmbedView({
     setHistory2d(createHistory(snapshot.geometry2d));
     setHistory3d(createHistory(snapshot.geometry3d));
     setSelectedId(null);
+    setSelected2dIds([]);
     setShowGrid(true);
     setShowAxes(true);
     setPending2d([]);
@@ -143,6 +146,7 @@ export function MathLabEmbedView({
     setHistory2d(createHistory(original.geometry2d));
     setHistory3d(createHistory(original.geometry3d));
     setSelectedId(null);
+    setSelected2dIds([]);
     setShowGrid(true);
     setShowAxes(true);
     setPending2d([]);
@@ -167,11 +171,42 @@ export function MathLabEmbedView({
     if (base) setHistory2d((current) => ({ past: [...current.past, base], present: current.present, future: [] }));
   }, []);
 
+  const selectObject2d = useCallback((objectId: string | null) => {
+    if (!objectId) {
+      setSelectedId(null);
+      setSelected2dIds([]);
+      return;
+    }
+    const next = selected2dIds.includes(objectId) ? selected2dIds.filter((id) => id !== objectId) : [...selected2dIds, objectId];
+    setSelected2dIds(next);
+    setSelectedId(next.at(-1) ?? null);
+  }, [selected2dIds]);
+
+  const snap2d = useCallback(() => {
+    setActiveAxis(null);
+    const ids = selected2dIds.length > 0 ? selected2dIds : selectedId ? [selectedId] : [];
+    const snapped = snapSelection2D(document2d, ids);
+    if (!snapped) {
+      setHint("吸附需要多个点，或点与一条线/圆锥曲线；请检查曲线是否依赖待合并点");
+      return;
+    }
+    editingRef.current = true;
+    setDocument2d(snapped.document);
+    setSelectedId(snapped.id);
+    setSelected2dIds([snapped.id]);
+    setPending2d([]);
+    setTool2d("move");
+    setHint(snapped.targetId
+      ? `已合并 ${snapped.mergedPointCount} 个点并形成持久曲线约束，关联对象已同步`
+      : `已将 ${snapped.mergedPointCount} 个点合并为一个点，关联对象已同步`);
+  }, [document2d, selected2dIds, selectedId, setDocument2d]);
+
   const handleToolClick2d = useCallback((payload: GeoCanvas2DClickPayload) => {
     if (activeAxis?.dimension === "2d" && activeAxis.axis !== "z") {
       const progress = selectCoordinateAxisPoint(pending2d, payload.pointId, activeAxis.axis);
       setPending2d(progress.pendingIds);
       setSelectedId(progress.selectedId);
+      setSelected2dIds([]);
       setHint(progress.message);
       if (progress.pointIds) {
         const created = addCoordinateAxis2D(document2d, activeAxis.axis, ...progress.pointIds);
@@ -179,6 +214,7 @@ export function MathLabEmbedView({
           editingRef.current = true;
           setDocument2d(created.document);
           setSelectedId(created.id);
+          setSelected2dIds([]);
         }
       }
       return;
@@ -198,6 +234,7 @@ export function MathLabEmbedView({
     });
     setPending2d(result.pendingIds);
     setSelectedId(result.selectedId);
+    setSelected2dIds([]);
     setHint(result.message || TOOL2D_HINTS[tool2d]);
     if (result.changed) { editingRef.current = true; setDocument2d(result.document); }
   }, [activeAxis, document2d, pending2d, selectedId, setDocument2d, tool2d]);
@@ -207,6 +244,7 @@ export function MathLabEmbedView({
       const progress = selectCoordinateAxisPoint(pending3d, payload.pointId, activeAxis.axis);
       setPending3d(progress.pendingIds);
       setSelectedId(progress.selectedId);
+      setSelected2dIds([]);
       setHint(progress.message);
       if (progress.pointIds) {
         const created = addCoordinateAxis3D(document3d, activeAxis.axis, ...progress.pointIds);
@@ -214,6 +252,7 @@ export function MathLabEmbedView({
           editingRef.current = true;
           setDocument3d(created.document);
           setSelectedId(created.id);
+          setSelected2dIds([]);
         }
       }
       return;
@@ -229,6 +268,7 @@ export function MathLabEmbedView({
     });
     setPending3d(result.pendingIds);
     setSelectedId(result.selectedId);
+    setSelected2dIds([]);
     setHint(result.message || TOOL3D_HINTS[tool3d]);
     if (result.changed) {
       editingRef.current = true;
@@ -244,11 +284,15 @@ export function MathLabEmbedView({
   }, []);
 
   const selectTool2d = useCallback((tool: Tool2D) => {
+    if (tool === "snap") {
+      snap2d();
+      return;
+    }
     setActiveAxis(null);
     setTool2d(tool);
     setPending2d([]);
     setHint(TOOL2D_HINTS[tool]);
-  }, []);
+  }, [snap2d]);
 
   const selectTool3d = useCallback((tool: Tool3D) => {
     setActiveAxis(null);
@@ -261,6 +305,7 @@ export function MathLabEmbedView({
     setActiveAxis(null);
     setTab(next);
     setSelectedId(null);
+    setSelected2dIds([]);
     setPending2d([]);
     setPending3d([]);
     setHint("");
@@ -284,6 +329,7 @@ export function MathLabEmbedView({
         : finishFace3D(document3d, pending3d);
       setPending3d(result.pendingIds);
       setSelectedId(result.selectedId);
+      setSelected2dIds([]);
       setHint(result.message || "已完成");
       if (result.changed) { editingRef.current = true; setDocument3d(result.document); }
       return;
@@ -291,6 +337,7 @@ export function MathLabEmbedView({
     const result = finishPolygon2D(document2d, pending2d);
     setPending2d(result.pendingIds);
     setSelectedId(result.selectedId);
+    setSelected2dIds([]);
     setHint(result.message || "已创建多边形");
     if (result.changed) { editingRef.current = true; setDocument2d(result.document); }
   }, [activeTab, document2d, document3d, pending2d, pending3d, setDocument2d, setDocument3d, tool3d]);
@@ -304,6 +351,7 @@ export function MathLabEmbedView({
     setTab("3d");
     setPending3d([]);
     setSelectedId(created.pointIds[0] || null);
+    setSelected2dIds([]);
     setHint("已插入立体模型，可拖动顶点变形");
   }, [document3d, setDocument3d, title]);
 
@@ -311,7 +359,7 @@ export function MathLabEmbedView({
     try {
       editingRef.current = true;
       const added = addFunction(document2d, expression);
-      setDocument2d(added.document); setTab("2d"); setSelectedId(added.id); setHint("已绘制函数图像");
+      setDocument2d(added.document); setTab("2d"); setSelectedId(added.id); setSelected2dIds([]); setHint("已绘制函数图像");
       return true;
     } catch (cause) {
       setHint(cause instanceof Error ? cause.message : "函数表达式无效");
@@ -325,6 +373,7 @@ export function MathLabEmbedView({
     if (dimension === "2d") setTool2d("point");
     setTab(dimension);
     setSelectedId(null);
+    setSelected2dIds([]);
     setPending2d([]);
     setPending3d([]);
     setHint(`请依次选取两个已有点作为 ${axis} 轴的起点和方向点`);
@@ -334,18 +383,18 @@ export function MathLabEmbedView({
     editingRef.current = true;
     if (activeTab === "3d") setHistory3d(undoHistory);
     else setHistory2d(undoHistory);
-    setPending2d([]); setPending3d([]); setSelectedId(null);
+    setPending2d([]); setPending3d([]); setSelected2dIds([]);
   }, [activeTab]);
   const redo = useCallback(() => {
     editingRef.current = true;
     if (activeTab === "3d") setHistory3d(redoHistory);
     else setHistory2d(redoHistory);
-    setPending2d([]); setPending3d([]); setSelectedId(null);
+    setPending2d([]); setPending3d([]); setSelected2dIds([]);
   }, [activeTab]);
   const clear = useCallback(() => {
     editingRef.current = true;
     if (activeTab === "3d") setDocument3d(EMPTY_3D); else setDocument2d(EMPTY_2D);
-    setPending2d([]); setPending3d([]); setSelectedId(null);
+    setPending2d([]); setPending3d([]); setSelected2dIds([]);
   }, [activeTab, setDocument2d, setDocument3d]);
   const toggleSelectedVisible = useCallback(() => {
     if (!selectedId) return;
@@ -363,7 +412,10 @@ export function MathLabEmbedView({
     editingRef.current = true;
     if (activeTab === "3d") setDocument3d(deleteSolidObject(document3d, selectedId));
     else setDocument2d(deleteObject(document2d, selectedId));
-    setSelectedId(null); setPending2d([]); setPending3d([]);
+    setSelectedId(null);
+    setSelected2dIds([]);
+    setPending2d([]);
+    setPending3d([]);
   }, [activeTab, document2d, document3d, selectedId, setDocument2d, setDocument3d]);
 
   const zoomIn = useCallback(() => {
@@ -414,11 +466,13 @@ export function MathLabEmbedView({
       objectCount: activeTab === "3d" ? document3d.objects.length : document2d.objects.length,
       selectedObjectLabel: (activeTab === "3d" ? document3d.objects : document2d.objects).find((item) => item.id === selectedId)?.label ?? "",
       selectedObjectVisible: (activeTab === "3d" ? document3d.objects : document2d.objects).find((item) => item.id === selectedId)?.visible ?? true,
+      selectedCount: activeTab === "2d" ? selected2dIds.length : selectedId ? 1 : 0,
       canUndo: activeTab === "3d" ? history3d.past.length > 0 : history2d.past.length > 0,
       canRedo: activeTab === "3d" ? history3d.future.length > 0 : history2d.future.length > 0,
       hint,
       actions: {
         selectTool2d,
+        snap2d,
         selectTool3d,
         switchTab,
         zoomIn,
@@ -468,6 +522,9 @@ export function MathLabEmbedView({
     sessionId,
     selectAxis,
     selectedId,
+    selected2dIds,
+    snap2d,
+    selectObject2d,
     showGrid,
     showAxes,
     snapshot,
@@ -506,6 +563,7 @@ export function MathLabEmbedView({
       data-toolbar-state="collapsed"
       data-math-lab-tab={activeTab}
       data-selected-id={selectedId ?? ""}
+      data-selected-ids={activeTab === "2d" ? selected2dIds.join(",") : selectedId ?? ""}
       data-active-tool={activeAxis?.dimension === activeTab ? `axis-${activeAxis.axis}` : activeTab === "3d" ? tool3d : tool2d}
       aria-label={title || "数学实验"}
       data-active-session={active ? "true" : "false"}
@@ -542,6 +600,7 @@ export function MathLabEmbedView({
             tool={tool2d}
             pendingIds={pending2d}
             selectedId={selectedId}
+            selectedIds={selected2dIds}
             palette={palette}
             showGrid={showGrid}
             fill
@@ -549,7 +608,7 @@ export function MathLabEmbedView({
             hideHint
             onShowGridChange={setShowGrid}
             onToolClick={handleToolClick2d}
-            onSelectObject={setSelectedId}
+            onSelectObject={selectObject2d}
             onPointDragStart={handlePointDragStart}
             onPointDrag={handlePointDrag}
             onPointDragEnd={handlePointDragEnd}

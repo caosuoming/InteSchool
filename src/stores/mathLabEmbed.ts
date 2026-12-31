@@ -6,6 +6,7 @@ import type { CoordinateAxis, MathLabDimension, MathLabQuickAction } from "@/lib
 
 export interface MathLabEmbedActions {
   selectTool2d: (tool: Tool2D) => void;
+  snap2d: () => void;
   selectTool3d: (tool: Tool3D) => void;
   switchTab: (tab: "2d" | "3d") => void;
   zoomIn: () => void;
@@ -40,6 +41,7 @@ export interface MathLabEmbedState {
   objectCount: number;
   selectedObjectLabel: string;
   selectedObjectVisible: boolean;
+  selectedCount: number;
   canUndo: boolean;
   canRedo: boolean;
   hint: string;
