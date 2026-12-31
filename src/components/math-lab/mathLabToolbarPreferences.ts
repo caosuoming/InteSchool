@@ -21,7 +21,7 @@ const VALID_TOOLS: MathLabQuickToolPreferences = {
     "center", "foot", "fixed-distance", "angle-bisector", "perpendicular-bisector",
     "circle-three-point", "arc", "circle-compass", "semicircle", "sector",
     "regular-polygon", "ellipse", "hyperbola", "parabola", "convex-hull",
-    "reflect-line", "reflect-point", "rotate", "translate", "dilate", "slope",
+    "reflect-line", "reflect-point", "rotate", "translate", "dilate", "slope", "snap",
   ],
   "3d": [
     "move", "point", "edge", "face", "midpoint", "distance", "angle", "area", "volume",

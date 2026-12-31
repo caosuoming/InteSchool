@@ -10,6 +10,7 @@ import {
 import {
   Eye,
   EyeOff,
+  Magnet,
   Plus,
   Trash2,
   Waypoints,
@@ -66,6 +67,7 @@ import { conicLatex2D } from "@/lib/geometry2d-extended";
 import { MathHtml } from "@/components/ui/MathHtml";
 import type { MathLabViewAction } from "./MathLabToolCatalog";
 import { mathLabPalette } from "./palette";
+import { snapSelection2D } from "@/lib/geometry2d-constraints";
 
 const TOOL_LABELS: Record<Tool2D, string> = TOOL2D_LABELS;
 const EMPTY_DOCUMENT: GeoDocument = { objects: [] };
@@ -140,6 +142,7 @@ export function MathLab2DPanel({
   const [tool, setTool] = useState<Tool2D>("move");
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [hint, setHint] = useState("");
@@ -173,6 +176,22 @@ export function MathLab2DPanel({
     setHistory((current) => commitHistory(current, next));
   }, []);
 
+  const handleSelectObject = useCallback((objectId: string | null, additive = true) => {
+    if (!additive) {
+      setSelectedId(objectId);
+      setSelectedIds(objectId ? [objectId] : []);
+      return;
+    }
+    if (!objectId) {
+      setSelectedId(null);
+      setSelectedIds([]);
+      return;
+    }
+    const next = selectedIds.includes(objectId) ? selectedIds.filter((id) => id !== objectId) : [...selectedIds, objectId];
+    setSelectedIds(next);
+    setSelectedId(next.at(-1) ?? null);
+  }, [selectedIds]);
+
   const handleToolClick = useCallback((payload: GeoCanvas2DClickPayload) => {
     const result = apply2DToolClick({
       document,
@@ -190,12 +209,31 @@ export function MathLab2DPanel({
     });
     setPendingIds(result.pendingIds);
     setSelectedId(result.selectedId);
+    setSelectedIds(result.selectedId ? [result.selectedId] : []);
     if (result.message) setHint(result.message);
     else setHint(TOOL2D_HINTS[tool]);
     if (result.changed) {
       setHistory((current) => commitHistory(current, result.document));
     }
   }, [document, pendingIds, selectedId, tool, toolParameter]);
+
+  const handleSnap = useCallback(() => {
+    setTool("move");
+    const ids = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
+    const snapped = snapSelection2D(document, ids);
+    if (!snapped) {
+      setHint("吸附需要多个点，或点与一条线/圆锥曲线；请检查曲线是否依赖待合并点");
+      return;
+    }
+    setHistory((current) => commitHistory(current, snapped.document));
+    setSelectedId(snapped.id);
+    setSelectedIds([snapped.id]);
+    setPendingIds([]);
+    setTool("move");
+    setHint(snapped.targetId
+      ? `已合并 ${snapped.mergedPointCount} 个点并形成持久曲线约束，关联对象已同步`
+      : `已将 ${snapped.mergedPointCount} 个点合并为一个点，关联对象已同步`);
+  }, [document, selectedId, selectedIds]);
 
   const handlePointDragStart = useCallback(() => {
     dragBaseRef.current = document;
@@ -225,11 +263,13 @@ export function MathLab2DPanel({
   const handleUndo = useCallback(() => {
     setHistory((current) => undoHistory(current));
     setPendingIds([]);
+    setSelectedIds([]);
   }, []);
 
   const handleRedo = useCallback(() => {
     setHistory((current) => redoHistory(current));
     setPendingIds([]);
+    setSelectedIds([]);
   }, []);
 
   const handleClear = useCallback(() => {
@@ -237,6 +277,7 @@ export function MathLab2DPanel({
     setHistory((current) => commitHistory(current, EMPTY_DOCUMENT));
     setPendingIds([]);
     setSelectedId(null);
+    setSelectedIds([]);
     setHint("画布已清空");
   }, [document.objects.length]);
 
@@ -244,6 +285,7 @@ export function MathLab2DPanel({
     const result = finishPolygon2D(document, pendingIds);
     setPendingIds(result.pendingIds);
     setSelectedId(result.selectedId);
+    setSelectedIds(result.selectedId ? [result.selectedId] : []);
     if (result.message) setHint(result.message);
     if (result.changed) setHistory((current) => commitHistory(current, result.document));
   }, [document, pendingIds]);
@@ -257,6 +299,7 @@ export function MathLab2DPanel({
       const added = addFunction(document, expression);
       applyDocument(added.document);
       setSelectedId(added.id);
+      setSelectedIds([added.id]);
       setExpression("");
       setExpressionError("");
       setHint("已绘制函数图像");
@@ -316,11 +359,15 @@ export function MathLab2DPanel({
   const handleDelete = useCallback((objectId: string) => {
     applyDocument(deleteObject(document, objectId));
     if (selectedId === objectId) setSelectedId(null);
+    setSelectedIds((current) => current.filter((id) => id !== objectId));
     setPendingIds((current) => current.filter((id) => id !== objectId));
   }, [applyDocument, document, selectedId]);
 
-  const handleSelectObject = useCallback((objectId: string | null) => {
+
+
+  const selectAlgebraObject = useCallback((objectId: string | null) => {
     setSelectedId(objectId);
+    setSelectedIds(objectId ? [objectId] : []);
   }, []);
 
   useImperativeHandle(actionRef, () => ({
@@ -359,6 +406,10 @@ export function MathLab2DPanel({
           onDynamicAction={handleDynamicAction}
           onToolParameterChange={setToolParameter}
           onSelectTool={(item) => {
+            if (item === "snap") {
+              handleSnap();
+              return;
+            }
             setTool(item);
             setToolParameter(item === "regular-polygon" ? 6 : item === "fixed-distance" ? 3 : item === "rotate" ? 90 : item === "dilate" ? 2 : toolParameter);
             setPendingIds([]);
@@ -367,6 +418,10 @@ export function MathLab2DPanel({
           trailing={canFinishPolygon ? (
             <Button variant="gold" size="sm" onClick={handleFinishPolygon}>
               <Waypoints className="h-3.5 w-3.5" />完成多边形
+            </Button>
+          ) : selectedIds.length > 1 ? (
+            <Button variant="gold" size="sm" onClick={handleSnap} title="合并选中的点，或把点约束到线/圆锥曲线">
+              <Magnet className="h-3.5 w-3.5" />吸附
             </Button>
           ) : undefined}
         />
@@ -391,6 +446,7 @@ export function MathLab2DPanel({
           fullscreen={Boolean(fullscreen?.active)}
           pendingIds={pendingIds}
           selectedId={selectedId}
+          selectedIds={selectedIds}
           palette={palette}
           showGrid={showGrid}
           showAxes={showAxes}
@@ -443,7 +499,7 @@ export function MathLab2DPanel({
             {algebraRows.map((row) => {
               const object = document.objects.find((item) => item.id === row.id);
               if (!object) return null;
-              const selected = selectedId === object.id;
+              const selected = selectedIds.includes(object.id);
               return (
                 <div
                   key={row.id}
@@ -460,7 +516,7 @@ export function MathLab2DPanel({
                     type="button"
                     className="min-w-0 flex-1 text-left"
                     title="选中对象"
-                    onClick={() => setSelectedId(selected ? null : object.id)}
+                    onClick={() => selectAlgebraObject(selected ? null : object.id)}
                   >
                     <span className="font-mono font-semibold text-ink-900">{row.label}</span>
                     <span className="ml-1.5 text-ink-500">{formatObjectValue(document, object)}</span>
@@ -505,7 +561,15 @@ export function MathLab2DPanel({
             />
           )}
         </Card>
+        {selectedIds.length > 1 && (
+          <Card className="flex items-center gap-2 p-3" data-testid="math-lab-2d-multi-selection">
+            <Button variant="gold" size="sm" onClick={handleSnap}><Magnet className="h-3.5 w-3.5" />吸附</Button>
+            <span className="text-xs text-ink-500">已选 {selectedIds.length} 个对象；多个点将合并，点与线或圆锥曲线将形成持久约束。</span>
+          </Card>
+        )}
       </div>
+      <span className="sr-only" data-testid="math-lab-2d-selected-ids">{selectedIds.join(",")}</span>
+      <span className="sr-only" data-testid="math-lab-2d-document">{JSON.stringify(document)}</span>
     </div>
   );
 }

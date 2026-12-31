@@ -303,6 +303,9 @@ describe("MathLabEmbedView", () => {
       expect(namedAxis.parents).toEqual(["p1", "p2"]);
       expect(namedAxis?.style).toMatchObject({ arrow: true, axis: true });
       expect(fillText.mock.calls.some((call) => call[0] === axis)).toBe(true);
+      expect(updated.geometry2d.objects.find((object) => object.id === "p2")).toMatchObject({ x: 3, y: 0 });
+      const ctx = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)?.value as Record<string, ReturnType<typeof vi.fn>>;
+      expect(ctx.lineTo.mock.calls.some(([x, y]) => Math.abs(x - 670) < 1e-6 && y === 290)).toBe(true);
     }
   });
 
@@ -328,6 +331,81 @@ describe("MathLabEmbedView", () => {
     expect(axis?.style).toMatchObject({ arrow: true, axis: true });
     const fillText = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)?.value.fillText as ReturnType<typeof vi.fn>;
     expect(fillText.mock.calls.some((call) => call[0] === "z")).toBe(true);
+  });
+
+  it("keeps 2D axis drawing finite after extreme panning", () => {
+    render(<MathLabEmbedView content={content2d} title="坐标轴溢出保护" />);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    for (let index = 1; index <= 300; index += 1) {
+      fireEvent.pointerMove(canvas, { clientX: 100 + index * 3000, clientY: 100, pointerId: 1 });
+    }
+    fireEvent.pointerUp(canvas, { clientX: 900100, clientY: 100, pointerId: 1 });
+    const ctx = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)?.value as Record<string, ReturnType<typeof vi.fn>>;
+    const lastClearIndex = ctx.clearRect.mock.calls.length - 1;
+    for (const method of ["moveTo", "lineTo", "fillText"]) {
+      ctx[method].mock.calls = ctx[method].mock.calls.slice(lastClearIndex);
+      expect(ctx[method].mock.calls.every((call) => call.slice(1).filter((value) => typeof value === "number").every(Number.isFinite))).toBe(true);
+    }
+    // 移动工具仍绘制物体，但默认x/y轴不能被错误夹到边缘。
+    expect(ctx.moveTo.mock.calls.every(([x]) => x > 0 && x < 960)).toBe(true);
+    expect(ctx.fillText.mock.calls.every(([text]) => text !== "x" && text !== "y")).toBe(true);
+  });
+
+  it("clears the multi-selection even when a construction tool is active", () => {
+    const { container } = renderWithDock(content2d);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    for (const x of [480, 624]) {
+      fireEvent.pointerDown(canvas, { clientX: x, clientY: 290, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { clientX: x, clientY: 290, pointerId: 1 });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    fireEvent.click(screen.getByRole("button", { name: "线段" }));
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "");
+    expect(useMathLabEmbedStore.getState().session?.selectedCount).toBe(0);
+    expect(container.querySelector("canvas")).toBeTruthy();
+  });
+
+  it("supports multi-select, blank clearing and snapping multiple points in the classroom dialog", () => {
+    const onElementChange = vi.fn();
+    const document: GeoDocument = {
+      objects: [
+        { id: "p1", type: "point", label: "A", kind: "free", x: 0, y: 0, parents: [], visible: true },
+        { id: "p2", type: "point", label: "B", kind: "free", x: 2, y: 0, parents: [], visible: true },
+        { id: "p3", type: "point", label: "C", kind: "free", x: 4, y: 0, parents: [], visible: true },
+        { id: "s1", type: "segment", label: "s1", kind: "two-point", parents: ["p2", "p3"], visible: true },
+      ],
+    };
+    const content = serializeMathLabExperiment(createMathLabSnapshot({ geometry2d: document }));
+    render(<>
+      <MathLabEmbedView content={content} title="上课新增数学实验" dockMode onElementChange={onElementChange} />
+      <MathLabEmbedDock />
+    </>);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    for (const x of [480, 576]) {
+      fireEvent.pointerDown(canvas, { clientX: x, clientY: 290, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { clientX: x, clientY: 290, pointerId: 1 });
+    }
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "p1,p2");
+    expect(useMathLabEmbedStore.getState().session?.selectedCount).toBe(2);
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "");
+    for (const x of [480, 576, 672]) {
+      fireEvent.pointerDown(canvas, { clientX: x, clientY: 290, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { clientX: x, clientY: 290, pointerId: 1 });
+    }
+    expect(useMathLabEmbedStore.getState().session?.selectedCount).toBe(3);
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多编辑与视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "吸附" }));
+    const updated = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0])!;
+    expect(updated.geometry2d.objects.filter((object) => object.type === "point").map((point) => point.id)).toEqual(["p1"]);
+    expect(updated.geometry2d.objects.find((object) => object.id === "s1")).toMatchObject({ parents: ["p1", "p1"] });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "p1");
+    expect(useMathLabEmbedStore.getState().session?.hint).toContain("3 个点合并");
   });
 
   it("switches back to 3D and resets local state when the experiment content changes", () => {

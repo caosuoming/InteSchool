@@ -112,6 +112,7 @@ export const MATH_LAB_2D_TOOL_GROUPS: MathLabToolGroup<Tool2D>[] = [
   { id: "lines", label: "线与特殊线", tools: tools2d(["segment", "line", "ray", "perpendicular", "parallel", "angle-bisector", "perpendicular-bisector"]) },
   { id: "circles", label: "圆与圆弧", tools: tools2d(["circle", "circle-three-point", "arc", "circle-compass", "semicircle", "sector"]) },
   { id: "polygons", label: "多边形与圆锥曲线", tools: tools2d(["polygon", "regular-polygon", "ellipse", "hyperbola", "parabola", "convex-hull"]) },
+  { id: "auxiliary", label: "辅助", tools: tools2d(["snap"]) },
   { id: "transforms", label: "图形变换", tools: tools2d(["reflect-line", "reflect-point", "rotate", "translate", "dilate"]) },
   { id: "measure", label: "度量与关系", tools: tools2d(["length", "angle", "area", "slope"]) },
 ];
