@@ -126,12 +126,40 @@ describe("StudentGradesPage", () => {
     const user = userEvent.setup();
     renderPage();
 
+    await user.click(await screen.findByRole("button", { name: "年级：高一" }));
     expect(await screen.findByText("2029届 · 高一 · 实验班")).toBeInTheDocument();
     expect(screen.queryByText("不可见学生")).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "张同学");
     expect(await screen.findByRole("button", { name: "张同学" })).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "不可见");
     expect(screen.getByText("没有找到匹配的学生")).toBeInTheDocument();
+  });
+
+  it("collapses grades and classes only in the grade-query roster, expanding matches while searching", async () => {
+    const data = queryData("teacher");
+    data.classes.push({ ...data.classes[0], id: "class-3", name: "高二(1)班", grade: "高二", access: "subject" });
+    data.exams[0].records.push({ ...data.exams[0].records[0], id: "record-3", studentId: "student-3", studentName: "王同学", studentNo: "202802", classId: "class-3", className: "高二(1)班" });
+    vi.mocked(gradeService.getQueryData).mockResolvedValue(data);
+    const user = userEvent.setup();
+    renderPage();
+
+    const grade = await screen.findByRole("button", { name: "年级：高一" });
+    expect(grade).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "年级：高二" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("button", { name: "张同学" })).not.toBeInTheDocument();
+    await user.click(grade);
+    expect(grade).toHaveAttribute("aria-expanded", "false");
+    await user.click(grade);
+    const classButton = screen.getByRole("button", { name: "高一(1)班" });
+    expect(classButton).toHaveAttribute("aria-expanded", "false");
+    await user.click(classButton);
+    expect(screen.getByRole("button", { name: "张同学" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "搜索学生" }), "王同学");
+    expect(await screen.findByRole("button", { name: "王同学" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "年级：高二" })).toHaveAttribute("aria-expanded", "true");
+    await user.clear(screen.getByRole("textbox", { name: "搜索学生" }));
+    expect(screen.getByRole("button", { name: "年级：高二" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("button", { name: "王同学" })).not.toBeInTheDocument();
   });
 
   it("labels non-unified subject rankings as class-only", async () => {

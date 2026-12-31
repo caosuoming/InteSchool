@@ -20,6 +20,8 @@ export const resourceReclassificationService = {
     return rpcCall("resourceReclassification", "listPending", [page, null]);
   },
   async assignSubjects(assignments: ResourceSubjectAssignment[]): Promise<{ updated: number; resources: ResourceSubjectAssignment[] }> {
-    return rpcCall("resourceReclassification", "assignSubjects", [assignments, null]);
+    const result = await rpcCall<{ updated: number; resources: ResourceSubjectAssignment[] }>("resourceReclassification", "assignSubjects", [assignments, null]);
+    window.dispatchEvent(new Event("inteschool:resources-reclassified"));
+    return result;
   },
 };

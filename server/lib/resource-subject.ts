@@ -146,6 +146,10 @@ function inheritedResourceSubject(state: AppState, resource: Record<string, unkn
 export function isSubjectScopedResource(state: AppState, teacher: TeacherRecord, resource: Record<string, unknown>): boolean {
   const subject = selectedSubject(teacher);
   if (!subject) return true;
+  const storedSubject = typeof resource.subject === "string" ? resource.subject.trim() : "";
+  // 用户归类/切换学科后，明确选择优先于历史目录、关联文档和跨身份继承规则。
+  if (storedSubject && resource.subjectReviewedAt) return storedSubject === subject;
+  // 未确认的旧资源保留 #1533 跨身份可用性；#1861 归类后不再跨学科显示。
   if (typeof resource.schoolId === "string" && resource.schoolId !== teacherResourceScope(teacher)) return true;
   const needsReview = resource.subjectReviewRequired === true && legacyReviewRequired(resource);
   const inferred = inferResourceSubject(state, needsReview ? { ...resource, subject: undefined } : resource);

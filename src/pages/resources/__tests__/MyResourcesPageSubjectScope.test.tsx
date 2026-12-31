@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MyResourcesPage from "@/pages/resources/MyResourcesPage";
@@ -20,6 +20,11 @@ import { resourceFolderService } from "@/services/resourceFolder";
 import { uploadFile } from "@/services/api";
 import { mockResourcePage } from "@/test/resource-page-mock";
 import type { Material, Teacher, TreeNode } from "@/types";
+import { resourceReclassificationService } from "@/services/resourceReclassification";
+
+vi.mock("@/services/resourceReclassification", () => ({
+  resourceReclassificationService: { listPending: vi.fn(), assignSubjects: vi.fn() },
+}));
 
 vi.mock("@/hooks/useSchoolResourceOptions", () => ({
   useSchoolResourceOptions: () => ({
@@ -167,7 +172,7 @@ function teacher(subject: string): Teacher {
   } as Teacher;
 }
 
-function renderPage(initialTab: "material" | "courseware" = "material") {
+function renderPage(initialTab: "material" | "courseware" | "examPaper" = "material") {
   return render(
     <MemoryRouter>
       <MyResourcesPage initialTab={initialTab} />
@@ -204,6 +209,11 @@ describe("我的资源按当前学科展示", () => {
     vi.mocked(basketService.getBasket).mockResolvedValue(null);
     vi.mocked(donationService.listTeacherDonations).mockResolvedValue([]);
     vi.mocked(resourceFolderService.listFolders).mockResolvedValue([]);
+    vi.mocked(resourceReclassificationService.listPending).mockResolvedValue({
+      items: [{ resourceType: "material", resourceId: "material-1", title: "待归类素材", subject: "数学", subjectReviewRequired: true }],
+      total: 1, page: 1, pageSize: 50, approvedSubjects: ["数学", "语文"],
+    });
+    vi.mocked(resourceReclassificationService.assignSubjects).mockResolvedValue({ updated: 1, resources: [] });
     vi.mocked(classService.listAllClasses).mockResolvedValue([]);
     vi.mocked(reflectionService.listByTeacher).mockResolvedValue([]);
     vi.mocked(lessonCoursewareService.listCoursewares).mockResolvedValue([]);
@@ -250,6 +260,25 @@ describe("我的资源按当前学科展示", () => {
 
     useAuthStore.setState({ teacher: teacher("数学") });
     await waitFor(() => expect(resourceFolderService.listFolders).toHaveBeenCalledTimes(2));
+  });
+
+  it("归类完成后重新请求当前列表和专辑，不使用旧缓存", async () => {
+    vi.mocked(materialService.listMaterials).mockResolvedValue([]);
+    vi.mocked(examPaperService.listPapers).mockResolvedValue([]);
+    useAuthStore.setState({ teacher: teacher("数学"), loading: false, error: null });
+    renderPage("examPaper");
+    await waitFor(() => expect(examPaperService.listPaperPage).toHaveBeenCalled());
+    await waitFor(() => expect(resourceFolderService.listFolders).toHaveBeenCalled());
+    const listCalls = vi.mocked(examPaperService.listPaperPage).mock.calls.length;
+    const folderCalls = vi.mocked(resourceFolderService.listFolders).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "归类待确认资源" }));
+    fireEvent.change(await screen.findByLabelText("为待归类素材选择学科"), { target: { value: "语文" } });
+    fireEvent.click(screen.getByRole("button", { name: "归类所选 1 项" }));
+    await waitFor(() => expect(resourceReclassificationService.assignSubjects).toHaveBeenCalledWith([
+      { resourceType: "material", resourceId: "material-1", subject: "语文" },
+    ]));
+    await waitFor(() => expect(vi.mocked(examPaperService.listPaperPage).mock.calls.length).toBeGreaterThan(listCalls));
+    await waitFor(() => expect(vi.mocked(resourceFolderService.listFolders).mock.calls.length).toBeGreaterThan(folderCalls));
   });
 });
 

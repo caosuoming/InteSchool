@@ -1585,9 +1585,10 @@ export class DatabaseStore {
       params.push(JSON.stringify(approvedSubjects));
       const subjectClause = `(
         (btrim(coalesce(data_json->>'subject', '')) = $${subjectParam}
-          AND NOT (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
-            AND (nullif(data_json->>'createdAt', '') IS NULL
-              OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)))
+          AND (nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NOT NULL
+            OR NOT (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+              AND (nullif(data_json->>'createdAt', '') IS NULL
+                OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz))))
         OR (
           nullif(btrim(data_json->>'subject'), '') IS NULL
           AND (
@@ -1597,6 +1598,7 @@ export class DatabaseStore {
         )
         OR (
           coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+          AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL
           AND (nullif(data_json->>'createdAt', '') IS NULL
             OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)
           AND owner_id = $${viewerParam}
@@ -1607,7 +1609,8 @@ export class DatabaseStore {
       if (filter.ownerSubjectSchoolId !== undefined) {
         params.push(filter.ownerSubjectSchoolId);
         clauses.push(`(${subjectClause} OR
-          (owner_id = $${viewerParam} AND school_id IS DISTINCT FROM $${params.length}))`);
+          (owner_id = $${viewerParam} AND school_id IS DISTINCT FROM $${params.length}
+            AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL))`);
       } else {
         clauses.push(subjectClause);
       }
