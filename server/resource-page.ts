@@ -52,10 +52,13 @@ function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): v
       .filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim()) : [];
   const approved = where.param(JSON.stringify(approvedSubjects));
   where.clauses.push(`(
-    school_id IS DISTINCT FROM ${scope}
+    (school_id IS DISTINCT FROM ${scope}
+      AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL)
     OR (btrim(coalesce(data_json->>'subject', '')) = ${selected}
-      AND NOT coalesce((data_json->>'subjectReviewRequired')::boolean, false))
+      AND (nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NOT NULL
+        OR NOT coalesce((data_json->>'subjectReviewRequired')::boolean, false)))
     OR (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
+      AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL
       AND (nullif(data_json->>'createdAt', '') IS NULL
         OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)
       AND ${selected} IN (SELECT value FROM jsonb_array_elements_text(${approved}::jsonb))
@@ -202,7 +205,9 @@ export async function searchResourcePageSql(
     SELECT id, data_json->>'createdAt' AS created_at, (
       SELECT f.id FROM app_records f WHERE f.collection = 'resourceFolders'
         AND f.owner_id = app_records.owner_id AND f.data_json->>'resourceType' = $${where.params.length + 1}
-        AND coalesce(f.data_json->'resourceIds', '[]'::jsonb) @> jsonb_build_array(app_records.id) LIMIT 1
+        AND coalesce(f.data_json->'resourceIds', '[]'::jsonb) @> jsonb_build_array(app_records.id)
+        AND btrim(coalesce(f.data_json->>'subject', '')) = btrim(coalesce(app_records.data_json->>'subject', ''))
+      LIMIT 1
     ) AS album_id FROM app_records WHERE ${condition} ORDER BY ${ordering(sortKey)}
   `, [...where.params, resourceTypeForAlbum(kind)]) : { rows: [] };
   let albums: ResourceFolder[] = [];
@@ -211,7 +216,10 @@ export async function searchResourcePageSql(
     const visibleIds = new Set(documentIds.rows.map((item) => item.id));
     albums = visibleAlbums(state, kind, teacher, visibleIds);
   }
-  const groupedIds = new Set(documentIds.rows.filter((item) => item.album_id && albums.some((album) => album.id === item.album_id)).map((item) => item.id));
+  // 只允许当前学科可见的专辑收起文档；已归类到其他学科的文档必须作为外层项返回。
+  const groupedIds = new Set(documentIds.rows.filter((item) => item.album_id
+    && albums.some((album) => album.id === item.album_id))
+    .map((item) => item.id));
   const outerRows = kind ? [
     ...albums.map((album) => ({ kind: "album" as const, id: album.id })),
     ...documentIds.rows.filter((item) => !groupedIds.has(item.id)).map((item) => ({ kind: "document" as const, id: item.id })),
@@ -244,7 +252,7 @@ export async function searchResourcePageSql(
     ? Object.fromEntries(documentIds.rows.filter((item) => item.album_id).map((item) => [item.id, item.created_at || ""]))
     : {};
   const albumTotals = Object.fromEntries(pageAlbums.map((album) => [album.id,
-    documentIds.rows.filter((item) => item.album_id === album.id).length]));
+    documentIds.rows.filter((item) => item.album_id === album.id && groupedIds.has(item.id)).length]));
   let relatedItems: ResourceRecord[] = [];
   if (items.length && (collection === "examPapers" || collection === "lectures")) {
     const relatedWhere = resourceWhere(state, collection, { ...filter, albumId: undefined }, teacher, false);
@@ -368,7 +376,10 @@ export function searchResourcePageInMemory(
   const allIds = new Set(filtered.map((item) => item.id));
   const albums = kind ? visibleAlbums(state, kind, teacher, allIds) : [];
   const membership = new Map<string, ResourceFolder>();
-  if (kind) for (const album of albums) for (const id of orderedAlbumResourceIds(state, kind, album)) membership.set(id, album);
+  if (kind) for (const album of albums) for (const id of orderedAlbumResourceIds(state, kind, album)) {
+    const member = filtered.find((item) => item.id === id) as ResourceRecord & { subject?: string } | undefined;
+    if (member && member.subject === album.subject) membership.set(id, album);
+  }
   const outerRows = kind ? [
     ...albums.map((album) => ({ kind: "album" as const, id: album.id })),
     ...filtered.filter((item) => !membership.has(item.id)).map((item) => ({ kind: "document" as const, id: item.id })),
@@ -381,7 +392,7 @@ export function searchResourcePageInMemory(
   const pageAlbumIds = new Set(outerPage.filter((item) => item.kind === "album").map((item) => item.id));
   const pageAlbums = albums.filter((album) => pageAlbumIds.has(album.id));
   const albumTotals = Object.fromEntries(pageAlbums.map((album) => [album.id,
-    orderedAlbumResourceIds(state, collection as AlbumCollection, album).filter((id) => membership.get(id) === album).length]));
+    filtered.filter((item) => membership.get(item.id) === album).length]));
   const albumResourceDates = kind ? Object.fromEntries(filtered.map((item) => [item.id, item.createdAt])) : undefined;
   const ids = new Set(roots.map((item) => item.id));
   const relatedItems = (collection === "examPapers" || collection === "lectures")

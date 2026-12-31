@@ -1314,10 +1314,8 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
       void loadAll();
     };
     window.addEventListener("extract-task-confirmed", handleExtractConfirmed);
-    window.addEventListener("inteschool:resources-reclassified", handleExtractConfirmed);
     return () => {
       window.removeEventListener("extract-task-confirmed", handleExtractConfirmed);
-      window.removeEventListener("inteschool:resources-reclassified", handleExtractConfirmed);
     };
   }, [loadAll]);
 
@@ -2552,11 +2550,6 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     tone: "teal" as const,
   });
 
-  const refreshClassifiedResources = async () => {
-    clearResourceCache();
-    await refreshResourceViews();
-    if (activeTab === "basket") await loadBaskets();
-  };
   const subjectPickerTarget = batchSubjectIds
     ? { ...subjectTarget!, subjectReviewRequired: false } : subjectTarget;
   const saveBatchSubjectSelection = async (subject: string) => {
@@ -2713,10 +2706,17 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
     }
   };
 
-  const refreshResourceViews = async () => {
+  const refreshResourceViews = useCallback(async () => {
     await loadAll();
     setResourceRefreshToken((value) => value + 1);
-  };
+  }, [loadAll]);
+
+  const refreshClassifiedResources = useCallback(async () => {
+    clearResourceCache();
+    await refreshResourceViews();
+    await loadResourceFolders().catch(() => setResourceFolders([]));
+    if (activeTab === "basket") await loadBaskets();
+  }, [activeTab, loadBaskets, loadResourceFolders, refreshResourceViews]);
 
   const handleBatchShare = async (refsOverride?: BatchResourceRef[]) => {
     if (!teacher) return;

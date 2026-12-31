@@ -33,6 +33,30 @@ function gradeClassMetadata(classInfo: GradeQueryClass, classTypes: ClassTypeCat
   };
 }
 
+export interface GradeRosterSection {
+  id: string;
+  label: string;
+  groups: StudentRosterGroup[];
+}
+
+function gradeSectionKey(group: StudentRosterGroup): string {
+  return `${group.cohortLabel || "届别未设置"}:${group.gradeLabel || "年级未设置"}`;
+}
+
+/** 只影响成绩查询的展示分组，不改变原有授权班级、已毕业标记与个人班级顺序。 */
+export function buildGradeRosterSections(groups: StudentRosterGroup[]): GradeRosterSection[] {
+  const sections = new Map<string, GradeRosterSection>();
+  for (const group of groups) {
+    if (group.classType !== "school") continue;
+    const label = group.gradeLabel || "年级未设置";
+    const id = `grade:${gradeSectionKey(group)}`;
+    const section = sections.get(id) || { id, label, groups: [] };
+    section.groups.push(group);
+    sections.set(id, section);
+  }
+  return [...sections.values()];
+}
+
 export function buildGradeRosterGroups(
   data: GradeQueryData,
   classTypes: ClassTypeCategory[],

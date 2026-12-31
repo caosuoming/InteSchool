@@ -717,7 +717,14 @@ function authorize(
   if (teacher.schoolId && RESOURCE_PAGED_CALLS.has(call)) {
     const input = (args[0] && typeof args[0] === "object" && !Array.isArray(args[0]))
       ? args[0] as Record<string, unknown> : {};
-    args = [{ ...input, schoolId: teacher.schoolId }, ...args.slice(1)];
+    // 文档归属教师而不是当前任职学校；注入当前 schoolId 会漏掉原身份资源。
+    // 具体服务的分页查询再绑定 owner_id 与当前学科，不能由客户端伪造教师。
+    if ((input.teacherId !== undefined && input.teacherId !== teacher.id)
+      || (input.schoolId !== undefined && input.schoolId !== teacher.schoolId)) {
+      throw new Error("无权以其他教师身份或学校范围查询");
+    }
+    const { schoolId: _schoolId, ...withoutSchool } = input;
+    args = [{ ...withoutSchool, teacherId: teacher.id }, ...args.slice(1)];
   }
   const params = (serviceParameters as Record<string, Record<string, readonly string[]>>)[service]?.[method] || [];
   const normalizedArgs = [...args];

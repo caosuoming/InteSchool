@@ -94,6 +94,23 @@ describe("subject-filtered indexed question pages", () => {
       ]);
       const history = await getPage("历史");
       expect(history.items.map((item) => item.id)).toEqual(["history-legacy"]);
+      await sql.query("INSERT INTO app_records VALUES ('questions', 'reviewed-history', 'school-b', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({
+        id: "reviewed-history", teacherId: owner.id, schoolId: "school-b", subject: "历史",
+        subjectReviewedAt: "2026-12-30T00:00:00Z", createdAt: "2026-01-01T00:00:00Z",
+      })]);
+      expect((await getPage("历史")).items.map((item) => item.id)).toEqual(["history-legacy", "reviewed-history"]);
+      const crossSchoolReviewed = await store.searchQuestionPage({
+        teacherId: owner.id, subject: "物理", ownerSubjectSchoolId: "school-a",
+      }, 1, 20, "newest", owner.id);
+      expect(crossSchoolReviewed.items.some((item) => item.id === "reviewed-history")).toBe(false);
+      await sql.query("INSERT INTO app_records VALUES ('questions', 'reviewed-chinese', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({
+        id: "reviewed-chinese", teacherId: owner.id, schoolId: "school-a", subject: "语文",
+        subjectReviewRequired: true, subjectReviewedAt: "2026-12-30T00:00:00Z", createdAt: "2026-01-01T00:00:00Z",
+      })]);
+      const chinese = await getPage("语文");
+      expect(chinese.items.map((item) => item.id)).toEqual(["reviewed-chinese"]);
+      expect((await getPage("数学")).items.some((item) => item.id === "reviewed-chinese")).toBe(false);
+      expect((await getPage("英语")).items.some((item) => item.id === "reviewed-chinese")).toBe(false);
     } finally {
       await sql.close();
     }

@@ -679,6 +679,7 @@ export default function StudentGradesPage() {
   const roster = useStudentRoster();
   const [classTypes, setClassTypes] = useState<ClassTypeCategory[]>([]);
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
+  const [collapsedGradeIds, setCollapsedGradeIds] = useState<Set<string>>(new Set());
   useEffect(() => {
     if (!teacher?.schoolId) return;
     let cancelled = false;
@@ -688,12 +689,15 @@ export default function StudentGradesPage() {
     return () => { cancelled = true; };
   }, [teacher?.schoolId]);
   useEffect(() => {
-    if (!studentSearch.trim() || !data) return;
-    setExpandedGroupIds((current) => new Set([
-      ...current,
-      ...buildGradeRosterGroups(data, classTypes, studentSearch).map((group) => group.id),
-    ]));
-  }, [classTypes, data, studentSearch]);
+    if (!studentSearch.trim() || !data) {
+      setExpandedGroupIds(new Set());
+      return;
+    }
+    setExpandedGroupIds(new Set(buildGradeRosterGroups(
+      data, classTypes, studentSearch, roster.classes, roster.students,
+    ).map((group) => group.id)));
+    // 搜索时临时展开，清空后恢复用户原有的年级折叠状态。
+  }, [classTypes, data, roster.classes, roster.students, studentSearch]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -784,6 +788,14 @@ export default function StudentGradesPage() {
             selectedStudentId={studentId || null}
             selectedGroupId={classId || null}
             expandedGroupIds={expandedGroupIds}
+            groupSchoolClassesByGrade
+            collapsedGradeIds={collapsedGradeIds}
+            onToggleGrade={(gradeId) => setCollapsedGradeIds((current) => {
+              const next = new Set(current);
+              if (next.has(gradeId)) next.delete(gradeId);
+              else next.add(gradeId);
+              return next;
+            })}
             followedStudentIds={new Set()}
             ignoredStudentIds={new Set()}
             followPendingStudentIds={new Set()}
