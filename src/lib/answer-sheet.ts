@@ -100,6 +100,16 @@ export const DEFAULT_ANSWER_SHEET_SETTINGS: AnswerSheetSettings = {
   questionGapPx: 0,
 };
 
+/** Only an implicit fresh card may inherit the current school's yanti number. */
+export function defaultSchoolNumberSettings(
+  current: AnswerSheetSettings,
+  schoolCode: string | undefined,
+): AnswerSheetSettings {
+  if (!schoolCode || current.studentNumberMode !== undefined
+    || (current.yantiSchoolCode && current.yantiSchoolCode !== schoolCode)) return current;
+  return { ...current, studentNumberMode: "yantiSchool", yantiSchoolCode: schoolCode };
+}
+
 export function normalizeAnswerSheetStemFontSize(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_ANSWER_SHEET_SETTINGS.stemFontSize;
   return Math.min(20, Math.max(10, Math.round(value)));

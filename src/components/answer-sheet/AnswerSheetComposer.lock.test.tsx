@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AnswerSheetComposer } from "./AnswerSheetComposer";
 
+const yantiSchoolCodeMock = vi.hoisted(() => vi.fn<() => string | undefined>(() => "01"));
+vi.mock("@/hooks/useYantiSchoolCode", () => ({ useYantiSchoolCode: yantiSchoolCodeMock }));
+
 const downloadPdfMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("@/lib/answer-sheet-export", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/answer-sheet-export")>()),
@@ -28,6 +31,37 @@ function renderComposer(props: Partial<React.ComponentProps<typeof AnswerSheetCo
 }
 
 describe("AnswerSheetComposer 版面锁定", () => {
+  it("v4 历史选项保持旧宽度回退、对齐与编号设置，不进入 v5 探针布局", () => {
+    const widths = [135, 40, 30, 40];
+    const measurement = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { width: this.dataset.testid === "choice-option-layout" ? 150
+        : this.dataset.testid === "choice-option" ? widths[Number(this.dataset.optionLayoutIndex)] : 0, height: 0 } as DOMRect;
+    });
+    try {
+      const { container } = renderComposer({
+        locked: true,
+        sourceLayoutMode: "grouped",
+        snapshot: {
+          title: "v4 编号与选项历史",
+          sourceLayoutMode: "grouped",
+          settings: { paperSize: "A4", a4Columns: 1, mode: "with-questions", studentNumberDigits: 8, studentNumberMode: "studentNo", choiceLayout: "inline" },
+          questions: [{ id: "old-choice", type: "single", stem: "旧题干", options: ["很长甲", "乙", "丙", "丁"] }],
+          layout: { version: 1, templateVersion: 4, flowKeys: ["group-heading-0", "question-old-choice"], columnKeys: [["group-heading-0", "question-old-choice"]], sheetColumnCounts: [1] },
+        },
+      });
+      const rows = screen.getAllByTestId("choice-option-row");
+      expect(rows.map((row) => Array.from(row.querySelectorAll("[data-testid='choice-option']"), (item) => item.getAttribute("data-option-layout-index"))))
+        .toEqual([["0"], ["1", "2"], ["3"]]);
+      expect(screen.getByTestId("choice-option-layout").parentElement).toHaveClass("grid");
+      expect(container.querySelector(".answer-sheet-choice-option-probe")).toBeNull();
+      expect(container.querySelector("[data-answer-sheet-template-version='4']")).toBeInTheDocument();
+      expect(container.querySelector("[data-testid='answer-sheet-student-number-column']")).toHaveTextContent("学号");
+      expect(container.querySelector("[data-testid='answer-sheet-student-number-column']")).not.toHaveTextContent("YT01");
+    } finally {
+      measurement.mockRestore();
+    }
+  });
+
   it("下载或扫描后禁用版面编辑并说明原因", () => {
     renderComposer({ locked: true, lockedReason: "答题卡已下载，不能调整答题卡版面；请先撤销下载。" });
     expect(screen.getByRole("button", { name: "编辑答题卡" })).toBeDisabled();

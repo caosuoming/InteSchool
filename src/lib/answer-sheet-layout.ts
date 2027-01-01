@@ -36,7 +36,8 @@ export function captureAnswerSheetLayout(pages: readonly HTMLElement[]): AnswerS
 export function answerSheetSnapshotTemplateVersion(
   layout: AnswerSheetLayoutSnapshot | null | undefined,
 ): AnswerSheetTemplateVersion {
-  return layout?.templateVersion === 4 ? 4 : layout?.templateVersion === 3 ? 3 : 2;
+  return layout?.templateVersion === 5 ? 5 : layout?.templateVersion === 4 ? 4
+    : layout?.templateVersion === 3 ? 3 : 2;
 }
 
 /** 快照与原始流程完全匹配才可启用，否则保留旧版兼容分页。 */
@@ -53,7 +54,8 @@ export function validAnswerSheetLayout(value: AnswerSheetLayoutSnapshot | null |
     || value.flowKeys.length === 0 || value.flowKeys.some((key) => typeof key !== "string" || !key)
     || new Set(value.flowKeys).size !== value.flowKeys.length) return false;
   if (value.templateVersion !== undefined && value.templateVersion !== 2
-    && value.templateVersion !== 3 && value.templateVersion !== 4) return false;
+    && value.templateVersion !== 3 && value.templateVersion !== 4
+    && value.templateVersion !== 5) return false;
   const flattened = value.columnKeys.flat();
   return value.columnKeys.length > 0 && value.columnKeys.every((column) => Array.isArray(column)
     && column.every((key) => typeof key === "string" && Boolean(key)))

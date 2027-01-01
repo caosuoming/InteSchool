@@ -28,7 +28,7 @@ function preview(withEmptyColumn = false): HTMLElement {
 describe("答题卡实际分栏快照", () => {
   it("保存打印时跨栏题号，并忽略非内容栏节点", () => {
     const layout = captureAnswerSheetLayout([preview()]);
-    expect(layout).toEqual({ version: 1, templateVersion: 4, flowKeys: ["heading", "question-1", "question-2", "footer"], columnKeys: [["heading", "question-1"], ["question-2", "footer"]], sheetColumnCounts: [2] });
+    expect(layout).toEqual({ version: 1, templateVersion: 5, flowKeys: ["heading", "question-1", "question-2", "footer"], columnKeys: [["heading", "question-1"], ["question-2", "footer"]], sheetColumnCounts: [2] });
     expect(validAnswerSheetLayout(layout)).toBe(true);
     expect(matchingAnswerSheetLayout(layout, layout!.flowKeys)).toEqual(layout);
     expect(matchingAnswerSheetLayout(layout, ["missing"])).toBeNull();
@@ -47,7 +47,7 @@ describe("答题卡实际分栏快照", () => {
     expect(captureAnswerSheetLayout([])).toBeNull();
     for (const layout of [
       { version: 1, templateVersion: 2, flowKeys: ["a"], columnKeys: [["b"]] },
-      { version: 1, templateVersion: 5, flowKeys: ["a"], columnKeys: [["a"]] },
+      { version: 1, templateVersion: 6, flowKeys: ["a"], columnKeys: [["a"]] },
       { version: 1, flowKeys: ["a", "a"], columnKeys: [["a"], ["a"]] },
       { version: 1, flowKeys: ["a", "b"], columnKeys: [["b"], ["a"]] },
       { version: 2, flowKeys: ["a"], columnKeys: [["a"]] },

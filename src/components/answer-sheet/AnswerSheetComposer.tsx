@@ -22,6 +22,7 @@ import {
   ANSWER_SHEET_PAPER_MM,
   buildAnswerSheetQrPayload,
   DEFAULT_ANSWER_SHEET_SETTINGS,
+  defaultSchoolNumberSettings,
   MAX_STUDENT_NUMBER_DIGITS,
   MIN_STUDENT_NUMBER_DIGITS,
   normalizeAnswerSheetStemFontSize,
@@ -42,7 +43,8 @@ import {
 } from "@/lib/answer-sheet";
 import { decorateFillBlankAnswerAreas } from "@/lib/fill-blank";
 import { downloadAnswerSheetPdf, printAnswerSheet } from "@/lib/answer-sheet-export";
-import { layoutChoiceOptions } from "@/lib/answer-sheet-choice-options";
+import { layoutChoiceOptions, layoutLegacyChoiceOptions } from "@/lib/answer-sheet-choice-options";
+import { measureNaturalChoiceOptionWidth } from "@/lib/answer-sheet-choice-option-measure";
 import type { AnswerSheetImageLayout } from "@/lib/answer-sheet";
 import { captureAnswerSheetRecognition } from "@/lib/answer-sheet-recognition";
 import type { AnswerSheetScanStructure } from "@/types/scanner";
@@ -50,7 +52,7 @@ import { EssayImages } from "./EssayImages";
 import { QuestionImages } from "./QuestionImages";
 import { AnswerSheetFiducialMarkers } from "./AnswerSheetFiducialMarkers";
 import { AnswerSheetCalibrationDots, AnswerSheetLegacyCalibrationDots } from "@/lib/answer-sheet-template";
-import { ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION, ANSWER_SHEET_CONTENT_MARGIN_MM, ANSWER_SHEET_LEGACY_TEMPLATE_VERSION, ANSWER_SHEET_PRINT_TEMPLATE_VERSION, ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
+import { ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION, ANSWER_SHEET_CHOICE_TEMPLATE_VERSION, ANSWER_SHEET_CONTENT_MARGIN_MM, ANSWER_SHEET_LEGACY_TEMPLATE_VERSION, ANSWER_SHEET_PRINT_TEMPLATE_VERSION, ANSWER_SHEET_TEMPLATE_VERSION, answerSheetPageGeometry } from "@/lib/answer-sheet-geometry";
 import { answerSheetResizeBounds, clampAnswerSheetHeight } from "@/lib/answer-sheet-resize";
 import {
   answerSheetSnapshotTemplateVersion,
@@ -742,7 +744,8 @@ function ChoiceOptions({
   onBlankLayoutChange,
   optionFiducials = false,
   alignWithStem = false,
-}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots"; optionFiducials?: boolean; alignWithStem?: boolean }) {
+  adaptive = false,
+}: ChoiceQuestionProps & { labelStyle: "brackets" | "dots"; optionFiducials?: boolean; alignWithStem?: boolean; adaptive?: boolean }) {
   const options = useMemo(
     () => question.options?.length ? question.options : (labelStyle === "brackets" ? Array(4).fill("") as string[] : []),
     [question.options, labelStyle],
@@ -758,22 +761,22 @@ function ChoiceOptions({
     const root = rootRef.current;
     if (!root) return;
     const width = root.clientWidth || root.getBoundingClientRect().width || 0;
-    const widths = options.map((_, index) => {
-      const element = optionRefs.current.get(index);
-      return element ? (element.scrollWidth || element.getBoundingClientRect().width || 0) : 0;
-    });
+    const widths = options.map((_, index) => adaptive
+      ? measureNaturalChoiceOptionWidth(root, optionRefs.current.get(index))
+      : optionRefs.current.get(index)?.scrollWidth
+        || optionRefs.current.get(index)?.getBoundingClientRect().width || 0);
     setMeasurements((previous) => (
       previous.width === width && sameNumberArray(previous.widths, widths)
         ? previous
         : { width, widths }
     ));
-  }, [options]);
+  }, [adaptive, options]);
 
   useLayoutEffect(() => {
     measure();
   }, [measure]);
 
-  const rows = layoutChoiceOptions(
+  const rows = (adaptive ? layoutChoiceOptions : layoutLegacyChoiceOptions)(
     measurements.widths.length === options.length ? measurements.widths : options.map(() => 0),
     measurements.width,
     breaks,
@@ -784,9 +787,33 @@ function ChoiceOptions({
     if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(measure);
     if (rootRef.current) observer.observe(rootRef.current);
-    optionRefs.current.forEach((element) => observer.observe(element));
+    if (!adaptive) optionRefs.current.forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [measure, rowKey]);
+  }, [adaptive, measure, rowKey]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!adaptive || !root || typeof MutationObserver === "undefined") return undefined;
+    const observer = new MutationObserver(measure);
+    root.querySelectorAll("[data-testid='choice-option']").forEach((element) => {
+      observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+    return () => observer.disconnect();
+  }, [adaptive, measure, rowKey]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!adaptive || !root) return undefined;
+    const images = Array.from(root.querySelectorAll("img"));
+    images.forEach((image) => {
+      image.addEventListener("load", measure);
+      image.addEventListener("error", measure);
+    });
+    return () => images.forEach((image) => {
+      image.removeEventListener("load", measure);
+      image.removeEventListener("error", measure);
+    });
+  }, [adaptive, measure, rowKey]);
 
   if (!options.length) return null;
 
@@ -812,6 +839,7 @@ function ChoiceOptions({
                   }}
                   className="answer-sheet-choice-option inline-flex min-w-0 items-start gap-1.5 text-xs text-ink-800"
                   data-testid="choice-option"
+                  data-option-layout-index={index}
                 >
                   <span className="shrink-0 font-mono font-semibold"
                     data-answer-sheet-choice-option={label}
@@ -836,7 +864,7 @@ function ChoiceOptions({
   );
 }
 
-function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean }) {
+function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean; adaptiveChoiceOptions?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-2" data-testid="inline-choice-question" data-answer-sheet-question>
@@ -847,12 +875,12 @@ function InlineChoiceQuestion(props: ChoiceQuestionProps & { optionFiducials?: b
           {question.stem}
         </DraggableQuestionContent>
       </div>
-      <ChoiceOptions {...props} alignWithStem={props.alignOptionsWithStem} labelStyle="brackets" />
+      <ChoiceOptions {...props} adaptive={props.adaptiveChoiceOptions} alignWithStem={props.alignOptionsWithStem} labelStyle="brackets" />
     </div>
   );
 }
 
-function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean }) {
+function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boolean; alignOptionsWithStem?: boolean; adaptiveChoiceOptions?: boolean }) {
   const { question, number, editable, imageLayouts, blankLayouts, onImageLayoutChange, onBlankLayoutChange } = props;
   return (
     <div className="space-y-1.5" data-testid="concentrated-choice-question" data-answer-sheet-question>
@@ -863,7 +891,7 @@ function ChoiceQuestionText(props: ChoiceQuestionProps & { optionFiducials?: boo
           {question.stem}
         </DraggableQuestionContent>
       </div>
-      <ChoiceOptions {...props} alignWithStem={props.alignOptionsWithStem} labelStyle="dots" />
+      <ChoiceOptions {...props} adaptive={props.adaptiveChoiceOptions} alignWithStem={props.alignOptionsWithStem} labelStyle="dots" />
     </div>
   );
 }
@@ -1165,6 +1193,13 @@ export function AnswerSheetComposer({
   const displayTypeLabels = lockedSnapshot?.questionTypeLabels || questionTypeLabels;
   const displayTotalScore = lockedSnapshot?.totalScore ?? totalScore;
   const currentYantiSchoolCode = useYantiSchoolCode();
+  useEffect(() => {
+    if (locked || !currentYantiSchoolCode) return;
+    const next = defaultSchoolNumberSettings(settings, currentYantiSchoolCode);
+    if (next === settings) return;
+    setSettings(next);
+    onSettingsChange?.(next);
+  }, [currentYantiSchoolCode, locked, onSettingsChange, settings]);
   const numberLayout = yantiNumberLayout(settings.studentNumberMode, settings.yantiSchoolCode, settings.studentNumberDigits);
   const [viewMode, setViewMode] = useState<"edit" | "preview">(initialViewMode);
   const [pageStarts, setPageStarts] = useState<number[]>([0]);
@@ -1683,6 +1718,7 @@ export function AnswerSheetComposer({
       if (settings.choiceLayout === "inline") {
         return <InlineChoiceQuestion {...item} editable={!isPreview && !locked}
           alignOptionsWithStem={templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
+          adaptiveChoiceOptions={templateVersion >= ANSWER_SHEET_CHOICE_TEMPLATE_VERSION}
           imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
@@ -1691,6 +1727,7 @@ export function AnswerSheetComposer({
       }
       return <ChoiceQuestionText {...item} editable={!isPreview && !locked}
         alignOptionsWithStem={templateVersion >= ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION}
+        adaptiveChoiceOptions={templateVersion >= ANSWER_SHEET_CHOICE_TEMPLATE_VERSION}
         imageLayouts={settings.questionImageLayouts?.[question.id]}
         blankLayouts={settings.inlineBlankLayouts?.[question.id]}
         onBlankLayoutChange={(part, index, layout) => updateInlineBlankLayout(question.id, part, index, layout)}
