@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef, useState } from "react";
 import { MathLab2DPanel } from "@/components/math-lab/MathLab2DPanel";
@@ -11,6 +11,7 @@ import {
 import { mathLabPalette, hexWithAlpha } from "@/components/math-lab/palette";
 import type { SolidDocument } from "@/lib/geometry3d";
 import { isPoint, type GeoDocument } from "@/lib/geometry2d";
+import { createMathLabSnapshot, serializeMathLabExperiment } from "@/lib/math-lab-material";
 
 function installPointerEventPolyfill() {
   if (typeof window.PointerEvent === "function") return;
@@ -146,15 +147,15 @@ describe("MathLab2DPanel", () => {
 
     // 点工具
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 20, CENTER.y - 60);
     expect(screen.getByText(/1 个对象/)).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("在画布上点击创建自由点");
 
     // 线段工具：两次点击（第二次在画布另一处创建新点并连线）
     fireEvent.click(screen.getByRole("button", { name: "线段" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 20, CENTER.y - 60);
     expect(screen.getByText(/已选 1 个对象/)).toBeInTheDocument();
-    clickCanvas(canvas, CENTER.x + 40, CENTER.y);
+    clickCanvas(canvas, CENTER.x + 60, CENTER.y - 60);
     expect(screen.getByText(/3 个对象/)).toBeInTheDocument();
 
     // 撤销 / 重做（按钮在页面顶部操作栏，状态由面板上报）
@@ -197,12 +198,13 @@ describe("MathLab2DPanel", () => {
   });
 
   it("finishes polygons, shows anchors and supports dragging free points", () => {
+    expect(typeof window.PointerEvent).toBe("function");
     render(<MathLab2DPanel appearance="dark" />);
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "多边形" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
-    clickCanvas(canvas, CENTER.x + 60, CENTER.y);
-    clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
+    clickCanvas(canvas, CENTER.x + 20, CENTER.y - 100);
+    clickCanvas(canvas, CENTER.x + 80, CENTER.y - 100);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y - 60);
     expect(screen.getByText(/已选 3 个对象/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /完成多边形/ }));
     expect(screen.getByText(/4 个对象/)).toBeInTheDocument();
@@ -213,16 +215,16 @@ describe("MathLab2DPanel", () => {
     fireEvent.click(within(firstRow).getByTitle("选中对象"));
     expect(screen.getByText(/可在画布上直接拖动/)).toBeInTheDocument();
     const before = firstRow.textContent;
-    pointer(canvas, "pointerDown", CENTER.x, CENTER.y);
-    pointer(canvas, "pointerMove", CENTER.x + 20, CENTER.y + 20);
-    pointer(canvas, "pointerUp", CENTER.x + 20, CENTER.y + 20);
+    pointer(canvas, "pointerDown", CENTER.x + 20, CENTER.y - 100);
+    pointer(canvas, "pointerMove", CENTER.x + 40, CENTER.y - 80);
+    pointer(canvas, "pointerUp", CENTER.x + 40, CENTER.y - 80);
     expect(screen.getAllByTestId(/^algebra-row-/)[0].textContent).not.toBe(before);
 
     // 度量长度：在二级工具栏选择后，点击两个已有点（B、C）
     fireEvent.click(screen.getByRole("button", { name: "度量与关系" }));
     fireEvent.click(screen.getByRole("button", { name: "度量长度" }));
-    clickCanvas(canvas, CENTER.x + 60, CENTER.y);
-    clickCanvas(canvas, CENTER.x + 30, CENTER.y + 40);
+    clickCanvas(canvas, CENTER.x + 80, CENTER.y - 100);
+    clickCanvas(canvas, CENTER.x + 30, CENTER.y - 60);
     expect(screen.getByText(/5 个对象/)).toBeInTheDocument();
     expect(screen.getAllByTestId(/^algebra-row-/).at(-1)?.textContent).toContain("m1");
   });
@@ -337,6 +339,69 @@ describe("MathLab2DPanel multi-selection", () => {
     fireEvent.click(within(screen.getByTestId("math-lab-2d-multi-selection")).getByRole("button", { name: "吸附" }));
     const result = JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!) as GeoDocument;
     expect(result.objects.find((object) => object.id === "p3")).toMatchObject({ kind: "on-curve", parents: ["s1"], x: 2, y: 0, parameter: 1 });
+  });
+
+  it("selects native axes, creates constrained axis points and preserves them through undo/redo and JSON", async () => {
+    function AxisHistoryHarness() {
+      const actionRef = useRef<MathLabPanelHandle>(null);
+      const free: GeoDocument = { objects: [
+        { id: "free", type: "point", label: "P", kind: "free", x: 4, y: 2, parents: [], visible: true },
+      ] };
+      return <>
+        <button type="button" onClick={() => actionRef.current?.undo()}>撤销轴操作</button>
+        <button type="button" onClick={() => actionRef.current?.redo()}>重做轴操作</button>
+        <MathLab2DPanel appearance="light" initialDocument={free} actionRef={actionRef} />
+      </>;
+    }
+    render(<AxisHistoryHarness />);
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    const readDocument = () => JSON.parse(screen.getByTestId("math-lab-2d-document").textContent!) as GeoDocument;
+
+    // 空白点击仍取消选择；轴自身可选择，且不会悄悄增加持久对象。
+    clickCanvas(canvas, 10, 150);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("");
+    clickCanvas(canvas, 720, 290);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("coordinate-axis-x");
+    expect(screen.getByTestId("math-lab-properties")).toHaveTextContent("x 轴（原坐标系）");
+    expect(readDocument().objects).toHaveLength(1);
+    clickCanvas(canvas, 10, 150);
+    clickCanvas(canvas, 480, 242);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("coordinate-axis-y");
+
+    // 点与 x 轴多选后形成真实约束，再撤销、重做整次事务。
+    clickCanvas(canvas, 672, 194);
+    expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("coordinate-axis-y,free");
+    clickCanvas(canvas, 480, 242); // 再次点 y 轴取消该选项，保留自由点
+    clickCanvas(canvas, 768, 290);
+    await waitFor(() => expect(screen.getByTestId("math-lab-2d-selected-ids")).toHaveTextContent("free,coordinate-axis-x"));
+    fireEvent.click(within(screen.getByTestId("math-lab-2d-multi-selection")).getByRole("button", { name: "吸附" }));
+    expect(readDocument().objects.find((object) => object.id === "free")).toMatchObject({
+      kind: "on-curve", parents: ["coordinate-axis-x"], x: 4, y: 0, parameter: 4,
+    });
+    expect(readDocument().objects.find((object) => object.id === "coordinate-axis-x")).toMatchObject({ kind: "coordinate-axis", parents: [] });
+    fireEvent.click(screen.getByRole("button", { name: "撤销轴操作" }));
+    expect(readDocument().objects).toHaveLength(1);
+    expect(readDocument().objects[0]).toMatchObject({ id: "free", kind: "free", x: 4, y: 2 });
+    fireEvent.click(screen.getByRole("button", { name: "重做轴操作" }));
+    expect(readDocument().objects.find((object) => object.id === "free")).toMatchObject({ kind: "on-curve", parents: ["coordinate-axis-x"] });
+
+    // 显式点工具也在轴上创建 on-curve 点，拖动不会离开原轴。
+    fireEvent.click(screen.getByRole("button", { name: "点" }));
+    clickCanvas(canvas, 528, 285);
+    const added = readDocument();
+    const point = added.objects.filter(isPoint).find((object) => object.id !== "free")!;
+    expect(point).toMatchObject({ kind: "on-curve", parents: ["coordinate-axis-x"], x: 1, y: 0 });
+    pointer(canvas, "pointerDown", 528, 290);
+    pointer(canvas, "pointerMove", 576, 194);
+    pointer(canvas, "pointerUp", 576, 194);
+    expect(readDocument().objects.find((object) => object.id === point.id)).toMatchObject({ x: 2, y: 0 });
+    expect(serializeMathLabExperiment(createMathLabSnapshot({ geometry2d: readDocument() }))).toContain("coordinate-axis-x");
+
+    fireEvent.click(screen.getByRole("button", { name: "选择与视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "显示/隐藏坐标轴" }));
+    expect(screen.getByRole("button", { name: "显示/隐藏坐标轴" })).toHaveAttribute("aria-pressed", "false");
+    clickCanvas(canvas, 768, 290);
+    expect(readDocument().objects.filter(isPoint)).toHaveLength(3); // 隐藏后不再命中轴，创建自由点
   });
 });
 

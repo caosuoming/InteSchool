@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import {
   addFunction,
   deleteObject,
+  findGeometryObject,
   isArc,
   isCircle,
   isConic,
@@ -177,20 +178,17 @@ export function MathLab2DPanel({
   }, []);
 
   const handleSelectObject = useCallback((objectId: string | null, additive = true) => {
-    if (!additive) {
+    if (!additive || !objectId) {
       setSelectedId(objectId);
       setSelectedIds(objectId ? [objectId] : []);
       return;
     }
-    if (!objectId) {
-      setSelectedId(null);
-      setSelectedIds([]);
-      return;
-    }
-    const next = selectedIds.includes(objectId) ? selectedIds.filter((id) => id !== objectId) : [...selectedIds, objectId];
-    setSelectedIds(next);
-    setSelectedId(next.at(-1) ?? null);
-  }, [selectedIds]);
+    setSelectedIds((current) => {
+      const next = current.includes(objectId) ? current.filter((id) => id !== objectId) : [...current, objectId];
+      setSelectedId(next.at(-1) ?? null);
+      return next;
+    });
+  }, []);
 
   const handleToolClick = useCallback((payload: GeoCanvas2DClickPayload) => {
     const result = apply2DToolClick({
@@ -385,9 +383,7 @@ export function MathLab2DPanel({
   }, [canClear, canRedo, canUndo, onHistoryStateChange]);
 
   const algebraRows = useMemo(() => geometryExpressionHint(document), [document]);
-  const selectedObject = selectedId
-    ? document.objects.find((object) => object.id === selectedId) || null
-    : null;
+  const selectedObject = findGeometryObject(document, selectedId);
   const canFinishPolygon = tool === "polygon" && pendingIds.length >= 3;
 
   return (

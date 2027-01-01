@@ -134,7 +134,8 @@ export function MathLabEmbedView({
   useEffect(() => {
     if (!onElementChange || !editingRef.current) return;
     const currentContent = JSON.stringify({ version: 1, kind: "mathLab", tab: activeTab, geometry2d: document2d, geometry3d: document3d });
-    if (currentContent === content) return;
+    if (currentContent === contentRef.current) return;
+    contentRef.current = currentContent;
     onElementChange(currentContent);
   }, [activeTab, content, document2d, document3d, onElementChange]);
 
@@ -202,6 +203,10 @@ export function MathLabEmbedView({
   }, [document2d, selected2dIds, selectedId, setDocument2d]);
 
   const handleToolClick2d = useCallback((payload: GeoCanvas2DClickPayload) => {
+    if (activeAxis?.dimension === "2d" && (payload.objectId === "coordinate-axis-x" || payload.objectId === "coordinate-axis-y")) {
+      setHint("原坐标系的 x/y 轴已可选中、取点和吸附；新建轴请先选择两个已有点");
+      return;
+    }
     if (activeAxis?.dimension === "2d" && activeAxis.axis !== "z") {
       const progress = selectCoordinateAxisPoint(pending2d, payload.pointId, activeAxis.axis);
       setPending2d(progress.pendingIds);
@@ -567,7 +572,7 @@ export function MathLabEmbedView({
       data-active-tool={activeAxis?.dimension === activeTab ? `axis-${activeAxis.axis}` : activeTab === "3d" ? tool3d : tool2d}
       aria-label={title || "数学实验"}
       data-active-session={active ? "true" : "false"}
-      data-show-axes={activeTab === "3d" ? String(showAxes) : "not-applicable"}
+      data-show-axes={String(showAxes)}
       onPointerDownCapture={() => { onActivate?.(); selectSession(sessionId); }}
       onFocusCapture={() => { onActivate?.(); selectSession(sessionId); }}
     >
@@ -603,6 +608,7 @@ export function MathLabEmbedView({
             selectedIds={selected2dIds}
             palette={palette}
             showGrid={showGrid}
+            showAxes={showAxes}
             fill
             hideControls={dockMode}
             hideHint

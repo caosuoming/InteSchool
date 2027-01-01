@@ -68,9 +68,16 @@ function renderWithDock(content: string, showModels = false) {
 beforeEach(() => {
   localStorage.clear();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeContext() as never);
+  class TestPointerEvent extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+    }
+  }
   Object.defineProperty(window, "PointerEvent", {
     configurable: true,
-    value: MouseEvent,
+    value: TestPointerEvent,
   });
   useMathLabEmbedStore.setState({ sessions: [], activeSessionId: null, session: null, dockExpanded: false, modelsExpanded: false });
 });
@@ -155,6 +162,51 @@ describe("MathLabEmbedView", () => {
     fireEvent.click(screen.getByRole("button", { name: "展开其他工具" }));
     expect(screen.getByRole("group", { name: "工具组" })).toBeInTheDocument();
     expect(screen.queryByTestId("math-lab-classroom-advanced")).not.toBeInTheDocument();
+  });
+
+  it("toggles 2D coordinate axes beside adding an experiment and constrains points on selected axes", () => {
+    const onElementChange = vi.fn();
+    render(<>
+      <MathLabEmbedView content={content2d} title="原坐标轴实验" dockMode onElementChange={onElementChange} />
+      <MathLabEmbedDock />
+    </>);
+    fireEvent.click(screen.getByRole("button", { name: "2D" }));
+    const quick = screen.getByRole("region", { name: "快捷工具区域" });
+    const buttons = Array.from(quick.querySelectorAll("button"), (button) => button.getAttribute("aria-label"));
+    expect(buttons.indexOf("隐藏坐标系")).toBeGreaterThan(buttons.indexOf("添加新实验"));
+
+    const canvas = screen.getByTestId("geo-canvas-2d");
+    fireEvent.pointerDown(canvas, { clientX: 720, clientY: 290, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 720, clientY: 290, pointerId: 1 });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-id", "coordinate-axis-x");
+    fireEvent.pointerDown(canvas, { clientX: 480, clientY: 194, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 480, clientY: 194, pointerId: 1 });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "coordinate-axis-x,coordinate-axis-y");
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 150, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 20, clientY: 150, pointerId: 1 });
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-selected-ids", "");
+
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "快捷工具" })).getByRole("button", { name: "点" }));
+    fireEvent.pointerDown(canvas, { clientX: 720, clientY: 286, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 720, clientY: 286, pointerId: 1 });
+    let saved = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0])!;
+    const created = saved.geometry2d.objects.filter((object) => object.type === "point").at(-1)!;
+    expect(created).toMatchObject({ kind: "on-curve", parents: ["coordinate-axis-x"], x: 5, y: 0 });
+    expect(saved.geometry2d.objects.find((object) => object.id === "coordinate-axis-x")).toMatchObject({ kind: "coordinate-axis", parents: [] });
+
+    fireEvent.click(screen.getByRole("button", { name: "更多编辑与视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    saved = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0])!;
+    expect(saved.geometry2d.objects.some((object) => object.id === created.id)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "重做" }));
+    saved = parseMathLabExperiment(onElementChange.mock.calls.at(-1)?.[0])!;
+    expect(saved.geometry2d.objects.find((object) => object.id === created.id)).toMatchObject({ kind: "on-curve", parents: ["coordinate-axis-x"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏坐标系" }));
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-show-axes", "false");
+    expect(useMathLabEmbedStore.getState().session?.showAxes).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "显示坐标系" }));
+    expect(screen.getByTestId("math-lab-embed")).toHaveAttribute("data-show-axes", "true");
   });
 
   it("draws with the 2D tools selected from the dock", () => {

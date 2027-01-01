@@ -250,9 +250,9 @@ export function MathLabEmbedDock({
                 </button>
                 <button type="button" aria-label="添加新实验" className="rounded px-2 py-1 text-[11px] font-medium text-gold-800 hover:bg-paper"
                   onClick={() => onAddExperiment(dimension)}><FlaskConical className="mr-0.5 inline h-3.5 w-3.5" />添加新实验</button>
-                {!toolsCollapsed && dimension === "3d" && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
+                {!toolsCollapsed && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-600 hover:bg-paper" disabled={!actions}
                   aria-label={session?.showAxes ? "隐藏坐标系" : "显示坐标系"} aria-pressed={session?.showAxes ?? true}
-                  title="一键隐藏或显示原来的三维坐标系，不影响网格与作图坐标轴"
+                  title="一键隐藏或显示原坐标系，不影响网格与作图坐标轴"
                   onClick={() => actions?.toggleAxes()}>{session?.showAxes ? <EyeOff className="mr-0.5 inline h-3.5 w-3.5" /> : <Eye className="mr-0.5 inline h-3.5 w-3.5" />}{session?.showAxes ? "隐藏坐标系" : "显示坐标系"}</button>}
                 {!toolsCollapsed && <button type="button" className="rounded px-2 py-1 text-[11px] text-ink-500 hover:bg-paper" disabled={!actions}
                   aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)}>更多编辑与视图</button>}
