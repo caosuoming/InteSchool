@@ -3,6 +3,7 @@ import {
   createObjectId,
   distance,
   dotProduct,
+  ensureNativeCoordinateAxis,
   isArc,
   isCircle,
   isConic,
@@ -72,6 +73,7 @@ export function resolvePointOnCurve(document: GeoDocument, point: PointObject): 
 
 /** 把指针位置投到对象上，并记录可随父对象变化而重算的参数。 */
 export function projectPointToCurve(document: GeoDocument, objectId: string, world: Vec2): { point: Vec2; parameter: number; branch?: number } | null {
+  document = ensureNativeCoordinateAxis(document, objectId);
   const object = document.objects.find((item) => item.id === objectId);
   if (!object) return null;
   if (isLinear(object)) {
@@ -118,6 +120,7 @@ export function projectPointToCurve(document: GeoDocument, objectId: string, wor
 }
 
 export function addPointOnCurve(document: GeoDocument, objectId: string, world: Vec2): { document: GeoDocument; id: string } | null {
+  document = ensureNativeCoordinateAxis(document, objectId);
   const projected = projectPointToCurve(document, objectId, world);
   if (!projected) return null;
   const point: PointObject = {
@@ -222,6 +225,7 @@ export interface SnapSelection2DResult {
  * 先根据选择快照计算，再统一重定向引用；不会逐对吸附导致父对象在中途变化。
  */
 export function snapSelection2D(document: GeoDocument, selectedIds: string[]): SnapSelection2DResult | null {
+  for (const id of selectedIds) document = ensureNativeCoordinateAxis(document, id);
   const selected = [...new Set(selectedIds)]
     .map((id) => document.objects.find((object) => object.id === id))
     .filter((object): object is GeoObject => Boolean(object));

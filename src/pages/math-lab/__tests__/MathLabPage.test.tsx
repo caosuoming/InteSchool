@@ -89,6 +89,8 @@ const teacher = {
 } as unknown as Teacher;
 
 const CENTER = { x: 480, y: 290 };
+// 原 x/y 轴现在可取点，通用自由作图用例避开坐标轴。
+const FREE_POINT = { x: CENTER.x + 20, y: CENTER.y - 60 };
 
 const chapterTree: TreeNode = {
   id: "root",
@@ -109,7 +111,7 @@ const knowledgeTree: TreeNode = {
   children: [{ id: "point-1", name: "单调性", type: "knowledge", count: 0, children: [] }],
 };
 
-function clickCanvas(canvas: HTMLElement, x = CENTER.x, y = CENTER.y) {
+function clickCanvas(canvas: HTMLElement, x = FREE_POINT.x, y = FREE_POINT.y) {
   fireEvent.pointerDown(canvas, { clientX: x, clientY: y, pointerId: 1, button: 0 });
   fireEvent.pointerUp(canvas, { clientX: x, clientY: y, pointerId: 1, button: 0 });
 }
@@ -285,7 +287,7 @@ describe("MathLabPage", () => {
 
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
     expect(screen.getAllByText(/1 个对象/).length).toBeGreaterThan(0);
     expect(undo).toBeEnabled();
     expect(redo).toBeDisabled();
@@ -344,7 +346,7 @@ describe("MathLabPage", () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
     expect(screen.getAllByText(/1 个对象/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTestId("math-lab-page-save"));
@@ -406,7 +408,7 @@ describe("MathLabPage", () => {
     // 添加对象后模拟创建失败
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
     vi.mocked(materialService.createMaterial).mockRejectedValueOnce(new Error("配额已满"));
     fireEvent.click(screen.getByTestId("math-lab-save-submit"));
     await waitFor(() => {
@@ -480,7 +482,7 @@ describe("MathLabPage", () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
 
     const panel = screen.getByTestId("math-lab-properties");
     expect(panel).toHaveTextContent("已选对象：A");
@@ -518,8 +520,8 @@ describe("MathLabPage", () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
-    clickCanvas(canvas, CENTER.x + 40, CENTER.y);
+    clickCanvas(canvas);
+    clickCanvas(canvas, CENTER.x + 60, CENTER.y - 60);
     const rows = screen.getAllByTestId(/^algebra-row-/);
     // 新建第二个点后它处于选中状态，重新选中第一个点再尝试重名
     fireEvent.click(within(rows[0]).getByTitle("选中对象"));
@@ -573,7 +575,7 @@ describe("MathLabPage", () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
     fireEvent.click(screen.getByTestId("math-lab-page-save"));
     fireEvent.change(await screen.findByLabelText("素材标题"), { target: { value: "无会话" } });
     fireEvent.click(screen.getByTestId("math-lab-save-submit"));
@@ -587,7 +589,7 @@ describe("MathLabPage", () => {
     renderPage();
     const canvas = screen.getByTestId("geo-canvas-2d") as HTMLCanvasElement;
     fireEvent.click(screen.getByRole("button", { name: "点" }));
-    clickCanvas(canvas, CENTER.x, CENTER.y);
+    clickCanvas(canvas);
 
     fireEvent.click(screen.getByTestId("math-lab-page-save"));
     fireEvent.change(await screen.findByLabelText("素材标题"), { target: { value: "带目录的实验" } });

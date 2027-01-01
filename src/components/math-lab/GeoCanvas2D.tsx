@@ -5,6 +5,7 @@ import {
   functionSamples,
   isCircle,
   isConic,
+  isNativeCoordinateAxis,
   resolveArcGeometry,
   isLinear,
   isPoint,
@@ -14,6 +15,7 @@ import {
   polygonPoints,
   resolveCircleGeometry,
   worldToScreen,
+  withNativeCoordinateAxes,
   type GeoDocument,
   type GeoObject,
   type Vec2,
@@ -161,7 +163,8 @@ function drawGrid(
   if (showGrid) for (const x of gridXs) {
     const screenX = transform.originX + x * transform.scale;
     const isAxis = Math.abs(x) < 1e-9;
-    ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
+    // 原生轴由 withNativeCoordinateAxes 的真实几何对象绘制，隐藏时不留下重复轴线。
+    ctx.strokeStyle = isAxis && showAxes ? palette.axis : palette.gridMinor;
     ctx.beginPath();
     ctx.moveTo(Math.round(screenX) + 0.5, 0);
     ctx.lineTo(Math.round(screenX) + 0.5, viewport.height);
@@ -170,7 +173,8 @@ function drawGrid(
   if (showGrid) for (const y of gridYs) {
     const screenY = transform.originY - y * transform.scale;
     const isAxis = Math.abs(y) < 1e-9;
-    ctx.strokeStyle = isAxis ? palette.axis : palette.gridMinor;
+    // 原生轴由 withNativeCoordinateAxes 的真实几何对象绘制，隐藏时不留下重复轴线。
+    ctx.strokeStyle = isAxis && showAxes ? palette.axis : palette.gridMinor;
     ctx.beginPath();
     ctx.moveTo(0, Math.round(screenY) + 0.5);
     ctx.lineTo(viewport.width, Math.round(screenY) + 0.5);
@@ -190,22 +194,6 @@ function drawGrid(
     ctx.fillText(formatNumber(y, 3), Math.min(Math.max(transform.originX + 5, 5), viewport.width - 30), screenY - 4);
   }
   const origin = worldToScreen({ x: 0, y: 0 }, transform);
-  if ([origin.x, origin.y].every(Number.isFinite)) {
-    ctx.strokeStyle = palette.axis;
-    ctx.lineWidth = 1.5;
-    if (origin.y >= 0 && origin.y <= viewport.height) {
-      ctx.beginPath();
-      ctx.moveTo(0, origin.y);
-      ctx.lineTo(viewport.width, origin.y);
-      ctx.stroke();
-    }
-    if (origin.x >= 0 && origin.x <= viewport.width) {
-      ctx.beginPath();
-      ctx.moveTo(origin.x, 0);
-      ctx.lineTo(origin.x, viewport.height);
-      ctx.stroke();
-    }
-  }
   ctx.fillStyle = palette.mutedText;
   ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
   if ([origin.x, origin.y].every(Number.isFinite)) {
@@ -241,12 +229,14 @@ function resolveObjectStyle(
         ? palette.circle
         : isConic(object) || object.type === "arc"
           ? palette.circle
+        : isNativeCoordinateAxis(object)
+          ? palette.axis
         : isLinear(object)
           ? palette.line
           : isPoint(object)
             ? palette.point
             : palette.measurement;
-  const fallbackLineWidth = isPolygon(object) ? 1.8 : 2;
+  const fallbackLineWidth = isPolygon(object) ? 1.8 : isNativeCoordinateAxis(object) ? 1.5 : 2;
   const fallbackPointSize = 4.5;
   const fallbackFillOpacity = isPolygon(object) ? 0.16 : undefined;
   return {
@@ -424,13 +414,13 @@ function drawObjects(
     if (isLinear(object)) {
       const bounds = linearBounds(document, object, viewport, transform);
       if (!bounds) continue;
-      ctx.setLineDash(object.type === "line" ? [8, 5] : object.kind === "parallel" || object.kind === "perpendicular" ? [6, 4] : []);
+      ctx.setLineDash(object.type === "line" && !isNativeCoordinateAxis(object) ? [8, 5] : object.kind === "parallel" || object.kind === "perpendicular" ? [6, 4] : []);
       ctx.beginPath();
       ctx.moveTo(bounds.x1, bounds.y1);
       ctx.lineTo(bounds.x2, bounds.y2);
       strokeWithSelection(ctx, palette, style.color, style.lineWidth, selected);
       ctx.setLineDash([]);
-      if (object.style?.axis) {
+      if (object.style?.axis && !isNativeCoordinateAxis(object)) {
         const from = { x: bounds.x1, y: bounds.y1 };
         const to = extendScreenAxis(from, { x: bounds.x2, y: bounds.y2 });
         ctx.strokeStyle = selected ? palette.selection : style.color;
@@ -439,7 +429,7 @@ function drawObjects(
         ctx.lineTo(to.x, to.y);
         ctx.stroke();
       }
-      if (object.type === "ray" || object.style?.arrow) {
+      if (object.type === "ray" || object.style?.arrow && !isNativeCoordinateAxis(object)) {
         drawArrowHead(
           ctx,
           { x: bounds.x1, y: bounds.y1 },
@@ -454,10 +444,16 @@ function drawObjects(
         );
       }
       if (object.style?.axisName) {
-        const label = axisLabelScreenPoint(
-          { x: bounds.x1, y: bounds.y1 },
-          { x: bounds.x2, y: bounds.y2 },
-        );
+        const nativeAxis = isNativeCoordinateAxis(object);
+        const origin = worldToScreen({ x: 0, y: 0 }, transform);
+        const label = nativeAxis
+          ? object.style.axisName === "x"
+            ? { x: viewport.width - 16, y: Math.max(14, Math.min(viewport.height - 8, origin.y - 8)) }
+            : { x: Math.max(5, Math.min(viewport.width - 16, origin.x + 8)), y: 14 }
+          : axisLabelScreenPoint(
+            { x: bounds.x1, y: bounds.y1 },
+            { x: bounds.x2, y: bounds.y2 },
+          );
         ctx.fillStyle = selected ? palette.selection : palette.text;
         ctx.font = "italic 14px ui-serif, Georgia, serif";
         ctx.fillText(object.style.axisName, label.x, label.y);
@@ -735,8 +731,9 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, viewport.width, viewport.height);
+    const drawableDocument = withNativeCoordinateAxes(document, showAxes);
     if (showGrid || showAxes) drawGrid(ctx, transform, viewport, palette, showGrid, showAxes);
-    drawObjects(ctx, document, transform, viewport, palette, selectedId, selectedIds);
+    drawObjects(ctx, drawableDocument, transform, viewport, palette, selectedId, selectedIds);
     if (tool !== "move") {
       drawPendingDraft(ctx, document, pendingIds, draft, tool, transform, palette);
     }
@@ -747,14 +744,15 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
       x: (screen.x - transform.originX) / transform.scale,
       y: (transform.originY - screen.y) / transform.scale,
     };
-    const pointHit = nearestPoint2D(document, screen, transform);
-    const objectHit = pointHit ? null : nonPointHit2D(document, screen, transform, viewport);
-    const hitId = pointHit || objectHit || hitTest2D(document, screen, transform, viewport);
-    if (!hitId) onSelectObject(null);
+    const interactiveDocument = withNativeCoordinateAxes(document, showAxes);
+    const pointHit = nearestPoint2D(interactiveDocument, screen, transform);
+    const objectHit = pointHit ? null : nonPointHit2D(interactiveDocument, screen, transform, viewport);
+    const hitId = pointHit || objectHit || hitTest2D(interactiveDocument, screen, transform, viewport);
     if (tool === "move") {
       onSelectObject(hitId);
       return;
     }
+    if (!hitId) onSelectObject(null);
     onToolClick({
       world,
       screen,
@@ -764,7 +762,7 @@ export const GeoCanvas2D = forwardRef<GeoCanvas2DHandle, GeoCanvas2DProps>(funct
       objectId: objectHit,
       hitId,
     });
-  }, [document, onSelectObject, onToolClick, tool, transform, viewport]);
+  }, [document, onSelectObject, onToolClick, showAxes, tool, transform, viewport]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (readOnly) return;

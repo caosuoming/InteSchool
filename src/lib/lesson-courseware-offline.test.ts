@@ -436,6 +436,85 @@ describe("offline lesson courseware export", () => {
     }
   });
 
+  it("selects native axes, creates persisted axis constraints and toggles the 2D coordinate system", async () => {
+    const context = new Proxy({ measureText: () => ({ width: 10 }) } as Record<string, unknown>, {
+      get: (target, property) => (property in target ? target[property as string] : vi.fn()),
+      set: (target, property, value) => { target[property as string] = value; return true; },
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    const rect = vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 320, height: 180, left: 0, top: 0, right: 320, bottom: 180, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+    const click = (target: Element, x?: number, y?: number) => {
+      if (x === undefined || y === undefined) {
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        return;
+      }
+      for (const type of ["pointerdown", "pointerup"]) {
+        const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        target.dispatchEvent(event);
+      }
+    };
+    const toolbarButton = (label: string) => Array.from(document.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === label);
+    try {
+      const content = JSON.stringify({
+        version: 1, kind: "mathLab", tab: "2d",
+        geometry2d: { objects: [{ id: "free", type: "point", label: "P", kind: "free", x: 4, y: 2, parents: [], visible: true }] },
+        geometry3d: { objects: [] },
+      });
+      const { html } = await buildOfflineLessonCoursewareHtml(lesson({
+        subject: "数学",
+        slides: [{ id: "slide-native-axis", type: "knowledge", title: "原坐标轴实验", elements: [
+          { id: "lab-native-axis", kind: "mathLab", content, title: "原坐标轴实验", x: 10, y: 10, width: 70, height: 70 },
+        ] }],
+      }));
+      document.body.innerHTML = html.match(/<body>([\s\S]*)<script>/)?.[1] ?? "";
+      new Function(html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "")();
+      click(toolbarButton("2D")!);
+      const canvas = document.querySelector(".mathlab-embed canvas")!;
+      const wrap = document.querySelector(".mathlab-embed")!;
+      click(canvas, 300, 90);
+      expect(wrap.getAttribute("data-selected-id")).toBe("coordinate-axis-x");
+      click(canvas, 20, 20);
+      expect(wrap.getAttribute("data-selected-ids")).toBe("");
+      click(canvas, 160, 45);
+      expect(wrap.getAttribute("data-selected-ids")).toBe("coordinate-axis-y");
+      click(toolbarButton("点")!);
+      click(canvas, 250, 88);
+      expect(canvas.getAttribute("data-point-constraints")).toContain(":on-curve:coordinate-axis-x:4,0");
+      const createdId = wrap.getAttribute("data-selected-id")!;
+      click(toolbarButton("移动/选择")!);
+      click(canvas, 20, 20);
+      click(canvas, 250, 45);
+      click(canvas, 295, 90);
+      expect(wrap.getAttribute("data-selected-ids")).toBe("free,coordinate-axis-x");
+      click(toolbarButton("辅助")!);
+      click(document.querySelector('input[aria-label="吸附"]')!);
+      click(toolbarButton("吸附")!);
+      expect(canvas.getAttribute("data-point-constraints")).toContain(`free:on-curve:coordinate-axis-x:4,0`);
+      click(toolbarButton("点")!);
+      click(canvas, 162, 45);
+      const yPointId = wrap.getAttribute("data-selected-id")!;
+      expect(canvas.getAttribute("data-point-constraints")).toContain(`${yPointId}:on-curve:coordinate-axis-y:0,2`);
+      click(toolbarButton("移动/选择")!);
+      click(canvas, 20, 20);
+      click(canvas, 250, 90);
+      click(canvas, 160, 45);
+      click(toolbarButton("吸附")!);
+      expect(canvas.getAttribute("data-point-constraints")).toContain(`${createdId}:intersection:coordinate-axis-x,coordinate-axis-y:0,0`);
+      click(toolbarButton("隐藏坐标系")!);
+      expect(canvas.getAttribute("data-show-axes")).toBe("false");
+      click(toolbarButton("显示坐标系")!);
+      expect(canvas.getAttribute("data-show-axes")).toBe("true");
+    } finally {
+      getContext.mockRestore();
+      raf.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
   it("keeps the offline math lab models hidden for non-math courseware", async () => {
     const noop = vi.fn();
     const context = new Proxy({ measureText: () => ({ width: 10 }) } as Record<string, unknown>, {

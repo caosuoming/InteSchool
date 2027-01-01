@@ -13,7 +13,7 @@ export type PointKind = "free" | "on-curve" | "midpoint" | "intersection" | "der
 export type DerivedPoint2DOperation =
   | "center" | "foot" | "fixed-distance" | "reflect-line" | "reflect-point"
   | "rotate" | "translate" | "dilate";
-export type LinearKind = "two-point" | "parallel" | "perpendicular" | "angle-bisector" | "perpendicular-bisector";
+export type LinearKind = "two-point" | "parallel" | "perpendicular" | "angle-bisector" | "perpendicular-bisector" | "coordinate-axis";
 export type LinearType = "segment" | "line" | "ray";
 export type MeasurementType = "length" | "angle" | "area" | "slope";
 
@@ -125,6 +125,59 @@ export interface LineGeometry {
 }
 
 export const EMPTY_DOCUMENT: GeoDocument = { objects: [] };
+
+/** 原坐标系的轴只有被用于约束时才写入文档；平时以同样的模型参与绘制和命中。 */
+export const NATIVE_COORDINATE_AXIS_IDS = {
+  x: "coordinate-axis-x",
+  y: "coordinate-axis-y",
+} as const;
+export type NativeCoordinateAxis = keyof typeof NATIVE_COORDINATE_AXIS_IDS;
+
+export function nativeCoordinateAxisName(objectId: string | null | undefined): NativeCoordinateAxis | null {
+  if (objectId === NATIVE_COORDINATE_AXIS_IDS.x) return "x";
+  if (objectId === NATIVE_COORDINATE_AXIS_IDS.y) return "y";
+  return null;
+}
+
+export function isNativeCoordinateAxis(object: GeoObject | undefined | null): object is LinearObject {
+  return Boolean(isLinear(object) && object.kind === "coordinate-axis" && nativeCoordinateAxisName(object.id));
+}
+
+export function createNativeCoordinateAxis(axis: NativeCoordinateAxis): LinearObject {
+  return {
+    id: NATIVE_COORDINATE_AXIS_IDS[axis],
+    type: "line",
+    label: `${axis} 轴`,
+    kind: "coordinate-axis",
+    parents: [],
+    visible: true,
+    style: { axis: true, axisName: axis },
+  };
+}
+
+/** 把原生轴补入约束文档；空实验及只选择轴时不会修改原文档或对象计数。 */
+export function ensureNativeCoordinateAxis(document: GeoDocument, objectId: string): GeoDocument {
+  const axis = nativeCoordinateAxisName(objectId);
+  if (!axis || document.objects.some((object) => object.id === objectId)) return document;
+  return { objects: [...document.objects, createNativeCoordinateAxis(axis)] };
+}
+
+export function findGeometryObject(document: GeoDocument, objectId: string | null): GeoObject | null {
+  if (!objectId) return null;
+  const existing = document.objects.find((object) => object.id === objectId);
+  if (existing) return existing;
+  const axis = nativeCoordinateAxisName(objectId);
+  return axis ? createNativeCoordinateAxis(axis) : null;
+}
+
+/** 画布用虚拟根对象统一原生轴与普通几何的显示、选择和命中，不持久化纯视图状态。 */
+export function withNativeCoordinateAxes(document: GeoDocument, showAxes: boolean): GeoDocument {
+  const objects = document.objects.filter((object) => showAxes || !isNativeCoordinateAxis(object));
+  if (!showAxes) return { objects };
+  let next: GeoDocument = { objects };
+  for (const id of Object.values(NATIVE_COORDINATE_AXIS_IDS)) next = ensureNativeCoordinateAxis(next, id);
+  return next;
+}
 
 let idSeed = 0;
 
@@ -316,6 +369,11 @@ export function resolveLinearGeometry(
   const map = objectMap(document);
   const object = map.get(objectId);
   if (!isLinear(object)) return null;
+  if (object.kind === "coordinate-axis") {
+    const axis = nativeCoordinateAxisName(object.id);
+    if (!axis) return null;
+    return { origin: { x: 0, y: 0 }, direction: axis === "x" ? { x: 1, y: 0 } : { x: 0, y: 1 } };
+  }
   if (object.kind === "two-point") {
     const first = pointById(document, object.parents[0]);
     const second = pointById(document, object.parents[1]);
@@ -549,6 +607,9 @@ export function objectValue(
     };
   }
   if (isLinear(object)) {
+    if (object.kind === "coordinate-axis") {
+      return { value: null, unit: "", definition: `${object.label}（原坐标系）` };
+    }
     const map = objectMap(document);
     const first = map.get(object.parents[0]);
     const second = map.get(object.parents[1]);

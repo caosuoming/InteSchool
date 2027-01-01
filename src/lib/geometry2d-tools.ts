@@ -11,6 +11,7 @@ import {
   distance,
   distanceToLine,
   distanceToSegment,
+  findGeometryObject,
   functionSamples,
   isCircle,
   isConic,
@@ -396,7 +397,7 @@ export function apply2DToolClick(input: Tool2DClickInput): Tool2DClickResult {
   let changed = false;
 
   if (tool === "point") {
-    const target = input.objectId ? document.objects.find((object) => object.id === input.objectId) : null;
+    const target = findGeometryObject(document, input.objectId);
     const added = target && (isLinear(target) || isCircle(target) || isConic(target) || target.type === "arc")
       ? addPointOnCurve(document, target.id, world)
       : null;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addCircle, addLinear, addMeasurement, addPoint, distance, isPoint, movePoint, resolveCircleGeometry,
-  pointById, rotateVector, subtractVectors, type GeoDocument,
+  ensureNativeCoordinateAxis, NATIVE_COORDINATE_AXIS_IDS, nativeCoordinateAxisName,
+  pointById, rotateVector, subtractVectors, withNativeCoordinateAxes, type GeoDocument,
 } from "@/lib/geometry2d";
 import { addPointOnCurve, snapPoints2D, snapSelection2D } from "@/lib/geometry2d-constraints";
 import { apply2DToolClick, type Tool2DClickInput } from "@/lib/geometry2d-tools";
@@ -26,6 +27,54 @@ function click(document: GeoDocument, tool: Tool2DClickInput["tool"], objectId: 
 }
 
 describe("真实曲线约束与吸附", () => {
+  it("原 x/y 轴是稳定根几何，只在形成约束时写入文档", () => {
+    const empty: GeoDocument = { objects: [] };
+    expect(withNativeCoordinateAxes(empty, false).objects).toHaveLength(0);
+    expect(withNativeCoordinateAxes(empty, true).objects.map((object) => object.id)).toEqual([
+      NATIVE_COORDINATE_AXIS_IDS.x, NATIVE_COORDINATE_AXIS_IDS.y,
+    ]);
+    expect(nativeCoordinateAxisName(NATIVE_COORDINATE_AXIS_IDS.y)).toBe("y");
+    expect(nativeCoordinateAxisName("other")).toBeNull();
+    const ensured = ensureNativeCoordinateAxis(empty, NATIVE_COORDINATE_AXIS_IDS.x);
+    expect(ensureNativeCoordinateAxis(ensured, NATIVE_COORDINATE_AXIS_IDS.x)).toBe(ensured);
+    expect(ensured.objects[0]).toMatchObject({ type: "line", kind: "coordinate-axis", parents: [] });
+    expect(withNativeCoordinateAxes(ensured, false).objects).toHaveLength(0);
+  });
+
+  it.each([
+    { axis: "x" as const, world: { x: 3, y: 0.4 }, expected: { x: 3, y: 0 }, drag: { x: 5, y: 4 } },
+    { axis: "y" as const, world: { x: -0.4, y: 2 }, expected: { x: 0, y: 2 }, drag: { x: -4, y: 5 } },
+  ])("在原 $axis 轴上创建、保存并沿轴拖动真实约束点", ({ axis, world, expected, drag }) => {
+    const id = NATIVE_COORDINATE_AXIS_IDS[axis];
+    const added = addPointOnCurve({ objects: [] }, id, world)!;
+    expect(added.document.objects.find((object) => object.id === id)).toMatchObject({ kind: "coordinate-axis", parents: [] });
+    expect(added.document.objects.find((object) => object.id === added.id)).toMatchObject({
+      kind: "on-curve", parents: [id], parameter: axis === "x" ? 3 : 2,
+    });
+    expect(pointById(added.document, added.id)).toEqual(expected);
+    const moved = movePoint(added.document, added.id, drag);
+    expect(pointById(moved, added.id)).toEqual(axis === "x" ? { x: 5, y: 0 } : { x: 0, y: 5 });
+    const restored = parseMathLabExperiment(serializeMathLabExperiment(createMathLabSnapshot({ geometry2d: moved })))!;
+    expect(pointById(restored.geometry2d, added.id)).toEqual(pointById(moved, added.id));
+    expect(restored.geometry2d.objects.find((object) => object.id === id)).toMatchObject({ kind: "coordinate-axis" });
+  });
+
+  it("自由点吸附到原轴保留约束，两个轴点合并为真实原点交点", () => {
+    const free = addPoint({ objects: [] }, { x: 3, y: 2 });
+    const snapped = snapSelection2D(free.document, [free.id, NATIVE_COORDINATE_AXIS_IDS.x])!;
+    expect(snapped.targetId).toBe(NATIVE_COORDINATE_AXIS_IDS.x);
+    expect(snapped.document.objects.find((object) => object.id === free.id)).toMatchObject({
+      kind: "on-curve", parents: [NATIVE_COORDINATE_AXIS_IDS.x], x: 3, y: 0,
+    });
+    const yPoint = addPointOnCurve(snapped.document, NATIVE_COORDINATE_AXIS_IDS.y, { x: 0, y: 0 })!;
+    const xPoint = addPointOnCurve(yPoint.document, NATIVE_COORDINATE_AXIS_IDS.x, { x: 0, y: 0 })!;
+    const origin = snapSelection2D(xPoint.document, [xPoint.id, yPoint.id])!;
+    expect(origin.document.objects.find((object) => object.id === xPoint.id)).toMatchObject({
+      kind: "intersection", parents: [NATIVE_COORDINATE_AXIS_IDS.x, NATIVE_COORDINATE_AXIS_IDS.y], x: 0, y: 0,
+    });
+    expect(pointById(origin.document, xPoint.id)).toEqual({ x: 0, y: 0 });
+  });
+
   it.each(["segment", "line", "ray"] as const)("在%s上画点并沿线拖动", (type) => {
     const { document, ids } = points({ objects: [] }, [{ x: 0, y: 0 }, { x: 4, y: 0 }]);
     const line = addLinear(document, type, ids[0], ids[1]);

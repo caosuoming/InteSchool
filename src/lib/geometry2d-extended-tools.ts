@@ -2,6 +2,7 @@ import {
   addCircle,
   addMeasurement,
   addPoint,
+  findGeometryObject,
   isCircle,
   isLinear,
   isPoint,
@@ -10,6 +11,7 @@ import {
   type GeoDocument,
 } from "./geometry2d";
 import type { Tool2DClickInput, Tool2DClickResult } from "./geometry2d-tools";
+import { addPointOnCurve } from "./geometry2d-constraints";
 import {
   addArc2D,
   addCenter2D,
@@ -42,7 +44,9 @@ function created(document: GeoDocument, id: string, pointIds?: string[]): Tool2D
 
 function pickPoint(input: Tool2DClickInput): { document: GeoDocument; id: string; changed: boolean } {
   if (input.pointId) return { document: input.document, id: input.pointId, changed: false };
-  const added = addPoint(input.document, input.world);
+  const target = findGeometryObject(input.document, input.objectId);
+  const constrained = target && (isLinear(target) || isCircle(target)) ? addPointOnCurve(input.document, target.id, input.world) : null;
+  const added = constrained || addPoint(input.document, input.world);
   return { document: added.document, id: added.id, changed: true };
 }
 

@@ -527,6 +527,14 @@ function mathLabPoint2D(objects,id){
     var object=objects[i];
     if(object.id!==id||object.type!=="point")continue;
     if(object.kind==="free")return {x:Number(object.x)||0,y:Number(object.y)||0};
+    if(object.kind==="on-curve"){
+      var projected=mathLabProjectPoint2D(objects,object.parents&&object.parents[0],object);
+      if(projected)return projected.point;
+    }
+    if(object.kind==="intersection"&&object.parents&&object.parents.length===2){
+      var firstAxis=object.parents[0],secondAxis=object.parents[1];
+      if((firstAxis==="coordinate-axis-x"&&secondAxis==="coordinate-axis-y")||(firstAxis==="coordinate-axis-y"&&secondAxis==="coordinate-axis-x"))return {x:0,y:0};
+    }
     if(object.kind==="midpoint"){
       var first=mathLabPoint2D(objects,object.parents&&object.parents[0]);
       var second=mathLabPoint2D(objects,object.parents&&object.parents[1]);
@@ -537,9 +545,15 @@ function mathLabPoint2D(objects,id){
   return null;
 }
 function mathLabResolveLinear2D(objects,id,visited){
+  objects=mathLabEnsureAxis2D(objects,id);
   var map={};objects.forEach(function(item){if(item&&item.id)map[item.id]=item;});
   var object=map[id];
   if(!object||(object.type!=="segment"&&object.type!=="line"&&object.type!=="ray"))return null;
+  if(object.kind==="coordinate-axis"){
+    if(object.id==="coordinate-axis-x")return {origin:{x:0,y:0},direction:{x:1,y:0},from:{x:0,y:0},to:{x:1,y:0}};
+    if(object.id==="coordinate-axis-y")return {origin:{x:0,y:0},direction:{x:0,y:1},from:{x:0,y:0},to:{x:0,y:1}};
+    return null;
+  }
   if(object.kind==="two-point"){
     var a=mathLabPoint2D(objects,object.parents&&object.parents[0]);
     var b=mathLabPoint2D(objects,object.parents&&object.parents[1]);
@@ -557,6 +571,44 @@ function mathLabResolveLinear2D(objects,id,visited){
   var direction=object.kind==="perpendicular"?{x:-base.direction.y,y:base.direction.x}:base.direction;
   return {origin:through,direction:direction,from:through,to:{x:through.x+direction.x,y:through.y+direction.y}};
 }
+function mathLabNativeAxis2D(id){return id==="coordinate-axis-x"?"x":id==="coordinate-axis-y"?"y":null;}
+function mathLabEnsureAxis2D(objects,id){
+  var axis=mathLabNativeAxis2D(id);if(!axis||mathLabObjectById(objects,id))return objects;
+  return objects.concat([{id:id,type:"line",label:axis+" 轴",kind:"coordinate-axis",parents:[],visible:true,style:{axis:true,axisName:axis}}]);
+}
+function mathLabProjectPoint2D(objects,id,world){
+  var object=mathLabObjectById(objects,id);if(!object)return null;
+  var geometry=mathLabResolveLinear2D(objects,id);if(!geometry)return null;
+  var parameter=(world.x-geometry.origin.x)*geometry.direction.x+(world.y-geometry.origin.y)*geometry.direction.y;
+  if(object.kind==="two-point"){
+    var length=Math.hypot(geometry.to.x-geometry.from.x,geometry.to.y-geometry.from.y);if(length<1e-9)return null;
+    parameter/=length;
+    if(object.type==="segment")parameter=Math.max(0,Math.min(1,parameter));
+  }else if(object.type==="ray")parameter=Math.max(0,parameter);
+  return {point:{x:geometry.origin.x+geometry.direction.x*parameter,y:geometry.origin.y+geometry.direction.y*parameter},parameter:parameter};
+}
+function mathLabAddPointOnCurve2D(objects,id,world){
+  objects=mathLabEnsureAxis2D(objects,id);var projected=mathLabProjectPoint2D(objects,id,world);if(!projected)return null;
+  var point={id:mathLabNewId("geo"),type:"point",label:mathLabNextLabel(objects,"P",true),kind:"on-curve",x:projected.point.x,y:projected.point.y,parents:[id],parameter:projected.parameter,visible:true};
+  return {objects:objects.concat([point]),id:point.id};
+}
+function mathLabSnapSelection2D(objects,ids){
+  var unique=ids.filter(function(id,index){return ids.indexOf(id)===index;}),points=[],targets=[];
+  unique.forEach(function(id){var object=mathLabObjectById(objects,id),axis=mathLabNativeAxis2D(id);if(axis){targets.push(id);}else if(object&&object.type==="point")points.push(object);else if(object&&(object.type==="line"||object.type==="segment"||object.type==="ray"))targets.push(id);});
+  if(points.length<1||targets.length>1||unique.length!==points.length+targets.length||targets.length===0&&points.length<2)return null;
+  var target=targets[0]||null;
+  var intersectionParents=null;
+  if(!targets.length&&points.length===2&&points[0].kind==="on-curve"&&points[1].kind==="on-curve"&&points[0].parents[0]!==points[1].parents[0])intersectionParents=[points[0].parents[0],points[1].parents[0]];
+  if(!target&&!intersectionParents){points.forEach(function(point){if(point.kind==="on-curve"){if(target&&target!==point.parents[0])target="invalid";else target=point.parents[0];}});if(target==="invalid")return null;}
+  var first=points[0],removed={};points.slice(1).forEach(function(point){removed[point.id]=true;});
+  var targetObject=mathLabObjectById(objects,target);if(targetObject&&targetObject.parents&&targetObject.parents.some(function(id){return id===first.id||removed[id];}))return null;
+  if(intersectionParents)intersectionParents.forEach(function(id){objects=mathLabEnsureAxis2D(objects,id);});
+  objects=target?mathLabEnsureAxis2D(objects,target):objects;
+  var projected=target?mathLabProjectPoint2D(objects,target,first):null;if(target&&!projected)return null;
+  var merged=intersectionParents?Object.assign({},first,{kind:"intersection",parents:intersectionParents,x:0,y:0,parameter:undefined}):Object.assign({},first,{kind:target?"on-curve":"free",parents:target?[target]:[],x:projected?projected.point.x:first.x,y:projected?projected.point.y:first.y,parameter:projected?projected.parameter:undefined});
+  var next=[];objects.forEach(function(object){if(removed[object.id])return;if(object.id===first.id){next.push(merged);return;}var copy=Object.assign({},object);if(copy.parents)copy.parents=copy.parents.map(function(id){return removed[id]?first.id:id;});next.push(copy);});
+  return {objects:next,id:first.id};
+}
 function mathLabExtendAxis(from,to,extension){var dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);if(length<1e-9)return {x:to.x,y:to.y};var amount=extension==null?14:extension;return {x:to.x+dx/length*amount,y:to.y+dy/length*amount};}
 function mathLabAxisLabel(from,to){var tip=mathLabExtendAxis(from,to,14),dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy)||1;return {x:tip.x+dy/length*12,y:tip.y-dx/length*12};}
 function mathLabDrawArrow(ctx,from,to,color){var angle=Math.atan2(to.y-from.y,to.x-from.x);ctx.beginPath();ctx.moveTo(to.x,to.y);ctx.lineTo(to.x-Math.cos(angle-.5)*10,to.y-Math.sin(angle-.5)*10);ctx.lineTo(to.x-Math.cos(angle+.5)*10,to.y-Math.sin(angle+.5)*10);ctx.closePath();ctx.fillStyle=color;ctx.fill();}
@@ -570,6 +622,7 @@ function drawMathLab2D(canvas,snapshot,palette){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.fillStyle=palette.background;ctx.fillRect(0,0,width,height);
   var objects=snapshot.objects2d;
+  if(snapshot.axesVisible!==false){objects=mathLabEnsureAxis2D(mathLabEnsureAxis2D(objects,"coordinate-axis-x"),"coordinate-axis-y");}else{objects=objects.filter(function(object){return !mathLabNativeAxis2D(object.id);});}
   var view=snapshot.view;
   var transform=view||{scale:Math.max(18,Math.min(width,height)/8),originX:width/2,originY:height/2};
   var toScreen=function(point){return {x:transform.originX+point.x*transform.scale,y:transform.originY-point.y*transform.scale};};
@@ -583,12 +636,11 @@ function drawMathLab2D(canvas,snapshot,palette){
     var sy=transform.originY-gy*transform.scale;
     ctx.beginPath();ctx.moveTo(0,sy);ctx.lineTo(width,sy);ctx.stroke();
   }
-  ctx.strokeStyle=palette.axis;ctx.lineWidth=1.2;
-  ctx.beginPath();ctx.moveTo(0,transform.originY);ctx.lineTo(width,transform.originY);
-  ctx.moveTo(transform.originX,0);ctx.lineTo(transform.originX,height);ctx.stroke();
   }
   objects.forEach(function(object){
     if(!object||object.visible===false)return;
+    var nativeAxis=mathLabNativeAxis2D(object.id);
+    var selected=nativeAxis&&snapshot.selectedAxis===nativeAxis;
     var style=object.style||{};
     var color=style.color||palette.line;
     var lineWidth=style.lineWidth||2;
@@ -619,20 +671,31 @@ function drawMathLab2D(canvas,snapshot,palette){
       return;
     }
     if(object.type==="segment"||object.type==="line"||object.type==="ray"){
+      if(selected){
+        var selectedGeometry=mathLabResolveLinear2D(objects,object.id);
+        if(selectedGeometry){
+          var selectedA=toScreen(selectedGeometry.origin),selectedB=toScreen({x:selectedGeometry.origin.x+selectedGeometry.direction.x*(width+height)/transform.scale,y:selectedGeometry.origin.y+selectedGeometry.direction.y*(width+height)/transform.scale});
+          ctx.beginPath();ctx.moveTo(selectedA.x,selectedA.y);ctx.lineTo(selectedB.x,selectedB.y);ctx.strokeStyle=palette.selection;ctx.lineWidth=7;ctx.stroke();
+        }
+      }
       var geometry=mathLabResolveLinear2D(objects,object.id);
       if(!geometry)return;
       var fromScreen=toScreen(geometry.from),toScreenPoint=toScreen(geometry.to);
-      if(object.type!=="segment"){
+      if(object.kind==="coordinate-axis"){
+        var axisSpan=width+height;
+        fromScreen=toScreen({x:geometry.origin.x-geometry.direction.x*axisSpan/transform.scale,y:geometry.origin.y-geometry.direction.y*axisSpan/transform.scale});
+        toScreenPoint=toScreen({x:geometry.origin.x+geometry.direction.x*axisSpan/transform.scale,y:geometry.origin.y+geometry.direction.y*axisSpan/transform.scale});
+      }else if(object.type!=="segment"){
         var span=width+height;
         fromScreen=toScreen({x:geometry.origin.x-geometry.direction.x*span/transform.scale,y:geometry.origin.y-geometry.direction.y*span/transform.scale});
         toScreenPoint=toScreen({x:geometry.origin.x+geometry.direction.x*span/transform.scale,y:geometry.origin.y+geometry.direction.y*span/transform.scale});
       }else if(style.axis){toScreenPoint=mathLabExtendAxis(fromScreen,toScreenPoint,14);}
-      ctx.strokeStyle=color;ctx.lineWidth=lineWidth;
-      if(object.type==="line")ctx.setLineDash([6,4]);
+      ctx.strokeStyle=selected?palette.selection:nativeAxis?palette.axis:color;ctx.lineWidth=selected?lineWidth+1:nativeAxis?1.5:lineWidth;
+      if(object.type==="line"&&!nativeAxis)ctx.setLineDash([6,4]);
       ctx.beginPath();ctx.moveTo(fromScreen.x,fromScreen.y);ctx.lineTo(toScreenPoint.x,toScreenPoint.y);ctx.stroke();
       ctx.setLineDash([]);
-      if(style.arrow)mathLabDrawArrow(ctx,fromScreen,toScreenPoint,color);
-      if(style.axisName){var labelPoint=mathLabAxisLabel(fromScreen,toScreenPoint);ctx.fillStyle=palette.text;ctx.font="italic 14px Georgia,serif";ctx.fillText(style.axisName,labelPoint.x,labelPoint.y);}
+      if(style.arrow&&!nativeAxis)mathLabDrawArrow(ctx,fromScreen,toScreenPoint,color);
+      if(style.axisName){var labelPoint=nativeAxis?{x:style.axisName==="x"?width-16:transform.originX+8,y:style.axisName==="x"?Math.max(14,Math.min(height-8,transform.originY-8)):14}:mathLabAxisLabel(fromScreen,toScreenPoint);ctx.fillStyle=palette.text;ctx.font="italic 14px Georgia,serif";ctx.fillText(style.axisName,labelPoint.x,labelPoint.y);}
       return;
     }
     if(object.type==="function"){
@@ -697,6 +760,8 @@ function mathLabHitObject2D(objects,object,screen,view){
   if(object.type==="segment"||object.type==="line"||object.type==="ray"){
     var geometry=mathLabResolveLinear2D(objects,object.id);
     if(!geometry)return false;
+    if(object.kind==="coordinate-axis")return Math.abs((screen.x-view.originX)*geometry.direction.y+(screen.y-view.originY)*geometry.direction.x)<=9;
+    if(object.type!=="segment")return Math.abs((screen.x-view.originX)*geometry.direction.y+(screen.y-view.originY)*geometry.direction.x)<=9;
     var a=toScreen(geometry.from),b=toScreen(geometry.to);
     var dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
     if(len2<1e-9)return Math.hypot(screen.x-a.x,screen.y-a.y)<=9;
@@ -746,14 +811,20 @@ function applyMathLabToolClick(snapshot,input){
   if(input.tab==="3d"){
     return {objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"可使用立体组件或空间坐标轴；复杂空间作图请在在线课堂操作"};
   }
-  if(tool==="move"){return {objects:objects,pendingIds:[],selectedId:input.pointId||input.objectId||null,changed:false,message:""};}
+  if(tool==="move"){return {objects:objects,pendingIds:[],selectedId:input.pointId||input.objectId||null,selectedIds:mathLabNativeAxis2D(input.objectId)?[input.objectId]:input.pointId?[input.pointId]:[],changed:false,message:""};}
   if(tool==="point"){
-    var addedPoint=mathLabAddPoint2D(next,world);next=addedPoint.objects;newSelected=addedPoint.id;changed=true;
-    return {objects:next,pendingIds:[],selectedId:newSelected,changed:changed,message:"已添加点"};
+    var addedPoint=input.objectId?mathLabAddPointOnCurve2D(next,input.objectId,world):null;
+    if(!addedPoint)addedPoint=mathLabAddPoint2D(next,world);
+    next=addedPoint.objects;newSelected=addedPoint.id;changed=true;
+    return {objects:next,pendingIds:[],selectedId:newSelected,changed:changed,message:input.objectId?"已创建轴或曲线上的约束点":"已添加点"};
+  }
+  if(tool==="snap"){
+    var snapped=mathLabSnapSelection2D(objects,input.selectedIds||[]);
+    return snapped?{objects:snapped.objects,pendingIds:[],selectedId:snapped.id,changed:true,message:"已合并点并形成持久曲线约束"}:{objects:objects,pendingIds:[],selectedId:selectedId,changed:false,message:"吸附需要多个点，或点与一条线"};
   }
   if(tool==="segment"||tool==="line"||tool==="ray"||tool==="circle"){
     var pickedId=input.pointId;
-    if(!pickedId){var created=mathLabAddPoint2D(next,world);next=created.objects;pickedId=created.id;changed=true;}
+    if(!pickedId){var created=input.objectId?mathLabAddPointOnCurve2D(next,input.objectId,world):null;if(!created)created=mathLabAddPoint2D(next,world);next=created.objects;pickedId=created.id;changed=true;}
     if(pending.length===0)return {objects:next,pendingIds:[pickedId],selectedId:pickedId,changed:changed,message:"请再点击一个点"};
     if(pending[0]===pickedId)return {objects:next,pendingIds:[],selectedId:pickedId,changed:changed,message:"请选择另一个点"};
     var linear={id:mathLabNewId("geo"),type:tool==="circle"?"circle":tool,label:mathLabNextLabel(next,tool==="circle"?"c":"l"),kind:tool==="circle"?undefined:"two-point",parents:[pending[0],pickedId],visible:true};
@@ -903,7 +974,7 @@ function buildMathLabModel(id,objects){
   return {objects:result.objects,pointIds:result.pointIds};
 }
 var MATH_LAB_TOOL2D=[
-  {id:"move",label:"移动/选择"},{id:"point",label:"点"},{id:"segment",label:"线段"},{id:"line",label:"直线"},
+  {id:"move",label:"移动/选择"},{id:"point",label:"点"},{id:"snap",label:"吸附"},{id:"segment",label:"线段"},{id:"line",label:"直线"},
   {id:"ray",label:"射线"},{id:"polygon",label:"多边形"},{id:"circle",label:"圆"},{id:"midpoint",label:"中点"},
   {id:"intersection",label:"交点"},{id:"perpendicular",label:"垂线"},{id:"parallel",label:"平行线"},{id:"length",label:"度量长度"},{id:"angle",label:"度量角度"},{id:"area",label:"度量面积"}
 ];
@@ -940,13 +1011,16 @@ var MathLabDock=(function(){
     var groups=tab==="2d"?[
       {id:"shapes",label:"图形",tools:pick(["move","point","segment","line","ray","polygon","circle"])},
       {id:"relations",label:"关系",tools:pick(["midpoint","intersection","perpendicular","parallel"])},
-      {id:"measures",label:"度量",tools:pick(["length","angle","area"])}
+      {id:"measures",label:"度量",tools:pick(["length","angle","area"])},
+      {id:"auxiliary",label:"辅助",tools:pick(["snap"])}
     ]:[
       {id:"shapes",label:"图形",tools:pick(["move","point","edge","face"])},
       {id:"relations",label:"关系",tools:pick(["midpoint"])},
-      {id:"measures",label:"度量",tools:pick(["distance","angle","area","volume"])}
+      {id:"measures",label:"度量",tools:pick(["distance","angle","area","volume"])},
+      {id:"auxiliary",label:"辅助",tools:[]}
     ];
-    groups.push({id:"auxiliary",label:"辅助",tools:(tab==="2d"?["x","y"]:["x","y","z"]).map(function(axis){return {id:"axis:"+axis,label:axis+"轴"};})});
+    var auxiliary=groups.filter(function(group){return group.id==="auxiliary";})[0];
+    auxiliary.tools=(tab==="2d"?["x","y"]:["x","y","z"]).map(function(axis){return {id:"axis:"+axis,label:axis+"轴"};}).concat(auxiliary.tools);
     if(tab==="3d")groups.push({id:"components",label:"组件",tools:MATH_LAB_MODELS.map(function(model){return {id:"model:"+model.id,label:model.label};})});
     return groups;
   }
@@ -963,7 +1037,7 @@ var MathLabDock=(function(){
     layout.style.cssText="display:flex;gap:16px";vertical.textContent=tab.toUpperCase()+"工具";vertical.setAttribute("data-testid","math-lab-classroom-vertical-title");vertical.style.cssText="writing-mode:vertical-rl;letter-spacing:.3em;font-weight:700;color:#8a6518;background:#fff8e7;border:1px solid #ead39b;border-radius:8px;padding:12px 8px";rows.style.cssText="flex:1;min-width:0";layout.appendChild(vertical);layout.appendChild(rows);d.appendChild(layout);
     var quickRow=row("快捷工具");quickRow.items.setAttribute("role","toolbar");quickRow.items.setAttribute("aria-label","快捷工具");rows.appendChild(quickRow.wrap);
     quickRow.wrap.appendChild(button(collapsed?"展开":"折叠",collapsed?"展开其他工具":"折叠",function(){collapsed=!collapsed;expandedGroup=null;openTools(tab);}));
-    if(tab==="3d"&&s)quickRow.wrap.appendChild(button(s.getShowAxes()?"隐藏坐标系":"显示坐标系",s.getShowAxes()?"隐藏坐标系":"显示坐标系",function(){s.toggleAxes();openTools(tab);}));
+    if(s)quickRow.wrap.appendChild(button(s.getShowAxes()?"隐藏坐标系":"显示坐标系",s.getShowAxes()?"隐藏坐标系":"显示坐标系",function(){s.toggleAxes();openTools(tab);}));
     quick[tab].forEach(function(id){quickRow.items.appendChild(button(labelFor(id),labelFor(id),function(){runQuick(id);},s&&s.getActiveAxis&&s.getActiveAxis()===id.slice(5)));});
     if(collapsed)return;
     var groupsRow=row("工具组");groupsRow.items.setAttribute("role","group");groupsRow.items.setAttribute("aria-label","工具组");rows.appendChild(groupsRow.wrap);
@@ -1009,6 +1083,7 @@ function renderMathLabEmbed(element){
   var palette={background:"#ffffff",gridMinor:"#eef2f7",axis:"#94a3b8",text:"#102a43",mutedText:"#64748b",line:"#243b53",point:"#b8842f",selection:"#b8842f",pointFill:"#ffffff",dependentPoint:"#94a3b8",polygonStroke:"#243b53",circle:"#243b53",measurement:"#475569",draft:"#b8842f"};
   canvas.setAttribute("data-math-lab-tab",activeTab);
   var selectedId=null;
+  var selectedIds=[];
   var drag=null;
   var pendingIds=[];
   var tool="move";
@@ -1019,15 +1094,19 @@ function renderMathLabEmbed(element){
   var applyToolClick=function(payload){
     var result=applyMathLabToolClick(snapshot,{
       tab:activeTab,axis:axisTool,tool:tool,pendingIds:pendingIds,world:payload.world,pointId:payload.pointId,
-      objectId:payload.objectId,selectedId:selectedId
+      objectId:payload.objectId,selectedId:selectedId,selectedIds:payload.selectedIds
     });
     pendingIds=result.pendingIds;
     selectedId=result.selectedId;
+    selectedIds=result.selectedIds||[];
+    if(selectedId&&selectedIds.length===0&&!mathLabNativeAxis2D(selectedId))selectedIds=[selectedId];
+    snapshot.selectedAxis=selectedId==="coordinate-axis-x"?"x":selectedId==="coordinate-axis-y"?"y":null;
     hint=result.message||"";
     if(result.changed){
       if(activeTab==="3d")snapshot.objects3d=result.objects;else snapshot.objects2d=result.objects;
     }
     wrap.setAttribute("data-selected-id",selectedId||"");
+    wrap.setAttribute("data-selected-ids",selectedIds.join(","));
     wrap.setAttribute("data-active-tool",tool);
     draw();
     renderDock();
@@ -1047,6 +1126,8 @@ function renderMathLabEmbed(element){
   var draw=function(){
     if(activeTab==="3d"){drawMathLab3D(canvas,snapshot.objects3d,showAxes);canvas.setAttribute("data-axis-objects",snapshot.objects3d.filter(function(o){return o.style&&o.style.axis;}).map(function(o){return o.style.axisName+":"+o.parents.join(",");}).join("|"));return;}
     canvas.setAttribute("data-axis-objects",snapshot.objects2d.filter(function(o){return o.style&&o.style.axis;}).map(function(o){return o.style.axisName+":"+o.parents.join(",");}).join("|"));
+    canvas.setAttribute("data-show-axes",String(snapshot.axesVisible!==false));
+    canvas.setAttribute("data-point-constraints",snapshot.objects2d.filter(function(o){return o.type==="point"&&(o.kind==="on-curve"||o.kind==="intersection");}).map(function(o){return o.id+":"+o.kind+":"+o.parents.join(",")+":"+o.x+","+o.y;}).join("|"));
     drawMathLab2D(canvas,snapshot,palette);
     if(selectedId){
       var ctx2=canvas.getContext("2d");
@@ -1160,6 +1241,7 @@ function renderMathLabEmbed(element){
         var sx=view.originX+point.x*view.scale,sy=view.originY-point.y*view.scale;
         if(Math.hypot(sx-screen.x,sy-screen.y)<=12)hitPointId=object.id;
       });
+      if(snapshot.axesVisible!==false&&!hitPointId){["coordinate-axis-x","coordinate-axis-y"].forEach(function(id){if(mathLabNativeAxis2D(hitObjectId))return;if(mathLabHitObject2D(snapshot.objects2d,{id:id,type:"line",kind:"coordinate-axis",parents:[],visible:true},screen,view))hitObjectId=id;});}
       if(!hitPointId){
         snapshot.objects2d.forEach(function(object){
           if(!object||object.visible===false||object.type==="point")return;
@@ -1168,7 +1250,12 @@ function renderMathLabEmbed(element){
       }
       if(tool==="move"){
         selectedId=hitPointId||hitObjectId;
+        var selectionIndex=selectedId?selectedIds.indexOf(selectedId):-1;
+        if(!selectedId)selectedIds=[];else if(selectionIndex>=0)selectedIds.splice(selectionIndex,1);else selectedIds.push(selectedId);
+        selectedId=selectedIds.length?selectedIds[selectedIds.length-1]:null;
+        snapshot.selectedAxis=selectedId==="coordinate-axis-x"?"x":selectedId==="coordinate-axis-y"?"y":null;
         wrap.setAttribute("data-selected-id",selectedId||"");
+        wrap.setAttribute("data-selected-ids",selectedIds.join(","));
         draw();
       } else {
         applyToolClick({
@@ -1197,12 +1284,13 @@ function renderMathLabEmbed(element){
     getTab:function(){return activeTab;},
     setTab:function(next){activeTab=next;axisTool=null;pendingIds=[];selectedId=null;hint="";wrap.setAttribute("data-math-lab-tab",next);canvas.setAttribute("data-math-lab-tab",next);wrap.setAttribute("data-selected-id","");draw();renderDock();},
     getTool:function(){return tool;},
-    setTool:function(next){tool=next;axisTool=null;pendingIds=[];hint="";wrap.setAttribute("data-active-tool",next);draw();renderDock();},
+    setTool:function(next){tool=next;axisTool=null;pendingIds=[];hint="";wrap.setAttribute("data-active-tool",next);if(next==="snap"){applyToolClick({world:{x:0,y:0},pointId:null,objectId:null,selectedIds:selectedIds.slice()});return;}draw();renderDock();},
     getPendingIds:function(){return pendingIds;},
+    snap2d:function(){if(activeTab!=="2d")return;applyToolClick({world:{x:0,y:0},pointId:null,objectId:null,selectedIds:selectedIds.slice()});},
     getHint:function(){return hint;},
     getShowGrid:function(){return snapshot.gridVisible!==false;},
-    getShowAxes:function(){return showAxes;},
-    toggleAxes:function(){showAxes=!showAxes;draw();renderDock();},
+    getShowAxes:function(){return activeTab==="2d"?snapshot.axesVisible!==false:showAxes;},
+    toggleAxes:function(){if(activeTab==="2d")snapshot.axesVisible=snapshot.axesVisible===false;else showAxes=!showAxes;draw();renderDock();},
     toggleGrid:function(){snapshot.gridVisible=snapshot.gridVisible===false;draw();renderDock();},
     zoomIn:function(){zoomBy(1.2);},
     zoomOut:function(){zoomBy(1/1.2);},
