@@ -103,7 +103,7 @@ describe("subject scoped RPC", () => {
     expect(other.items.map((q) => q.id)).toEqual(["legacy"]);
   });
 
-  it("includes the user's other-school questions on the first page without exposing another user's", async () => {
+  it("keeps other-school questions subject-scoped without exposing another user's", async () => {
     const { state, store } = fixture();
     (state.questions as Array<Record<string, unknown>>).push(
       { id: "other-school", teacherId: teacher.id, schoolId: "school-2", subject: "数学",
@@ -116,27 +116,28 @@ describe("subject scoped RPC", () => {
     const filter = { teacherId: teacher.id };
     const page = await invokeRpc(store, session, "question", "listQuestionPage",
       [filter, 1, 20, "newest", null]) as { items: Array<{ id: string }>; total: number };
-    expect(page.total).toBe(3);
-    expect(page.items.map((item) => item.id)).toEqual(["other-school", "english", "legacy"]);
+    expect(page.total).toBe(2);
+    expect(page.items.map((item) => item.id)).toEqual(["english", "legacy"]);
     const listed = await invokeRpc(store, session, "question", "listQuestions", [filter]) as Array<{ id: string }>;
-    expect(listed.map((item) => item.id)).toEqual(["legacy", "english", "other-school"]);
+    expect(listed.map((item) => item.id)).toEqual(["legacy", "english"]);
     const referenced = await invokeRpc(store, session, "question", "listQuestions", [{
       ids: ["other-school", "foreign"],
     }]) as Array<{ id: string }>;
     expect(referenced.map((item) => item.id)).toEqual(["other-school"]);
 
-    // A different school context must retain ownership while preserving same-school subject filters.
+    // 换到原学校并选择英语后，两校同学科题仍可见，数学题不会混入。
+    state.teachers[0].affiliations[0].subject = "英语";
     state.teachers[0].schoolId = "school-2";
-    state.teachers[0].subject = "数学";
+    state.teachers[0].subject = "英语";
     state.teachers[0].affiliations = [{
-      id: "aff-2", schoolId: "school-2", subject: "数学", isCurrent: true, status: "active",
+      id: "aff-2", schoolId: "school-2", subject: "英语", isCurrent: true, status: "active",
       subjects: ["数学", "英语"],
     }];
     state.teachers[0].currentAffiliationId = "aff-2";
     const afterSwitch = await invokeRpc(store, session, "question", "listQuestionPage",
       [filter, 1, 20, "newest", null]) as { items: Array<{ id: string }>; total: number };
-    expect(afterSwitch.total).toBe(3);
-    expect(afterSwitch.items.map((item) => item.id)).toEqual(["other-school", "english", "legacy"]);
+    expect(afterSwitch.total).toBe(2);
+    expect(afterSwitch.items.map((item) => item.id)).toEqual(["english", "legacy"]);
   });
 
   it("scopes baskets and persists the active subject on newly created records", async () => {

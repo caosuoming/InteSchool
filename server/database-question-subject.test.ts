@@ -78,12 +78,12 @@ describe("subject-filtered indexed question pages", () => {
 
       await sql.query("INSERT INTO app_records VALUES ('questions', 'foreign-review', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({ id: "foreign-review", teacherId: owner.id, schoolId: "school-a", subject: "英语", subjectReviewRequired: true, createdAt: "2026-01-01T00:00:00Z" })]);
       const crossSchool = await store.searchQuestionPage({
-        teacherId: owner.id, subject: "物理", ownerSubjectSchoolId: "school-a",
+        teacherId: owner.id, subject: "物理",
       }, 1, 20, "newest", owner.id);
       const personalReview = await getPage("英语");
       expect(personalReview.items.map((item) => item.id)).toContain("foreign-review");
       expect(crossSchool.items.map((item) => item.id).sort()).toEqual([
-        "empty-subject", "history-legacy", "math-legacy", "physics-explicit", "unknown-legacy",
+        "empty-subject", "foreign-review", "math-legacy", "physics-explicit", "unknown-legacy",
       ]);
       const math = await getPage("数学");
       expect(math.total).toBe(2);
@@ -100,7 +100,7 @@ describe("subject-filtered indexed question pages", () => {
       })]);
       expect((await getPage("历史")).items.map((item) => item.id)).toEqual(["history-legacy", "reviewed-history"]);
       const crossSchoolReviewed = await store.searchQuestionPage({
-        teacherId: owner.id, subject: "物理", ownerSubjectSchoolId: "school-a",
+        teacherId: owner.id, subject: "物理",
       }, 1, 20, "newest", owner.id);
       expect(crossSchoolReviewed.items.some((item) => item.id === "reviewed-history")).toBe(false);
       await sql.query("INSERT INTO app_records VALUES ('questions', 'reviewed-chinese', 'school-a', 'teacher-1', $1::jsonb, '2026-01-01T00:00:00Z')", [JSON.stringify({

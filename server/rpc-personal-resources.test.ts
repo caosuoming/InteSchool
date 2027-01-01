@@ -111,8 +111,8 @@ describe("personal resource RPC authorization", () => {
     const teacher = appState.teachers[0];
     teacher.schoolId = "school-a";
     teacher.affiliations = [
-      { id: "a", schoolId: "school-a", subject: "数学", status: "active", isCurrent: true },
-      { id: "b", schoolId: "school-b", subject: "英语", status: "active", isCurrent: false },
+      { id: "a", schoolId: "school-a", subject: "数学", subjects: ["数学"], status: "active", isCurrent: true },
+      { id: "b", schoolId: "school-b", subject: "数学", subjects: ["数学", "英语"], status: "active", isCurrent: false },
     ];
     teacher.currentAffiliationId = "a";
     const store = storeFor(appState);
@@ -131,6 +131,12 @@ describe("personal resource RPC authorization", () => {
     teacher.currentAffiliationId = "b";
     teacher.affiliations[0].isCurrent = false;
     teacher.affiliations[1].isCurrent = true;
+    teacher.affiliations[1].subject = "英语";
+    expect(await invokeRpc(store, session(), "lecture", "listLectures", [{
+      teacherId: teacher.id,
+    }])).toEqual([]);
+    teacher.subject = "数学";
+    teacher.affiliations[1].subject = "数学";
     const listed = await invokeRpc(store, session(), "lecture", "listLectures", [{
       teacherId: teacher.id,
     }]) as Lecture[];

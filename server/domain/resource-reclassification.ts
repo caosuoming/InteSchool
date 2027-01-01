@@ -1,10 +1,12 @@
 import { db } from "../runtime-db.js";
 import type { AppState, TeacherRecord } from "../types.js";
 import {
+  approvedResourceSubjects,
   inferResourceSubject,
-  teacherResourceScope,
   type SUBJECT_RESOURCE_COLLECTIONS,
 } from "../lib/resource-subject.js";
+
+export { approvedResourceSubjects } from "../lib/resource-subject.js";
 
 export const RESOURCE_SUBJECT_TYPES = [
   "question", "examPaper", "lecture", "courseware", "material", "resourceFolder", "basket",
@@ -74,32 +76,15 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function activeAffiliation(teacher: TeacherRecord): Record<string, unknown> | undefined {
-  const affiliations = teacher.affiliations || [];
-  const current = affiliations.find((item) => item.id === teacher.currentAffiliationId)
-    || affiliations.find((item) => item.isCurrent);
-  return current;
-}
-
-/** Approved subjects come from the server-side active affiliation, never from the request. */
-export function approvedResourceSubjects(teacher: TeacherRecord): string[] {
-  const affiliation = activeAffiliation(teacher);
-  if (!affiliation || (affiliation.status && affiliation.status !== "active") || affiliation.platformContext === true) return [];
-  const subjects = Array.isArray(affiliation.subjects) ? affiliation.subjects : [];
-  const approved = subjects.length ? subjects : [affiliation.subject];
-  return [...new Set(approved.map(text).filter(Boolean))];
-}
-
-function ownedCurrentScopeResource(
+function ownedTeacherResource(
   teacher: TeacherRecord,
   resource: Record<string, unknown> | undefined,
 ): resource is Record<string, unknown> {
-  if (!resource || resource.teacherId !== teacher.id || text(resource.id) === "") return false;
-  return resource.schoolId === teacherResourceScope(teacher) || resource.schoolId == null;
+  return Boolean(resource && resource.teacherId === teacher.id && text(resource.id));
 }
 
 function assertAssignable(teacher: TeacherRecord, resource: Record<string, unknown>, subject: string): void {
-  if (!ownedCurrentScopeResource(teacher, resource)) throw new Error("资源不存在或不属于当前教师身份");
+  if (!ownedTeacherResource(teacher, resource)) throw new Error("资源不存在或不属于当前教师身份");
   if (!approvedResourceSubjects(teacher).includes(subject)) {
     throw new Error("只能归类到当前身份已获批的任教学科");
   }
@@ -122,7 +107,7 @@ export function listResourcesRequiringSubjectReview(state: AppState, teacher: Te
   for (const resourceType of RESOURCE_SUBJECT_TYPES) {
     const collection = COLLECTIONS[resourceType];
     for (const resource of records(state, collection)) {
-      if (!ownedCurrentScopeResource(teacher, resource)
+      if (!ownedTeacherResource(teacher, resource)
         || (!requiresSubjectSelection(state, resource) && !sourceHasPendingReview(state, resource))) continue;
       result.push({
         resourceType,

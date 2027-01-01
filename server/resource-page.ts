@@ -2,7 +2,7 @@ import type { Courseware, DocumentRecord, ExamPaper, Lecture, Material, Resource
 import type { SqlClient } from "./sql-client.js";
 import type { AppState, TeacherRecord } from "./types.js";
 import { projectResourceListItem } from "./lib/resource-list-projection.js";
-import { isSubjectScopedResource, resourceSubject, selectedSubject, teacherResourceScope } from "./lib/resource-subject.js";
+import { isSubjectScopedResource, legacyResourceSubjectsBySchool, resourceSubject, selectedSubject } from "./lib/resource-subject.js";
 import { albumCollection, orderedAlbumResourceIds, resourceTypeForAlbum, visibleAlbums, type AlbumCollection } from "./resource-albums.js";
 
 export type ResourceCollection = "questions" | "examPapers" | "lectures" | "coursewares" | "materials" | "documents" | "answerSheets";
@@ -40,29 +40,26 @@ function selectedAlbum(
 function subjectClause(where: Where, state: AppState, teacher: TeacherRecord): void {
   const subject = selectedSubject(teacher);
   if (!subject) return;
-  const scope = where.param(teacherResourceScope(teacher));
   const selected = where.param(subject);
   const schoolIds = [...new Set((teacher.affiliations || []).map((item) => item.schoolId).filter((id): id is string => typeof id === "string"))];
   const inherited = where.param(schoolIds.filter((id) => resourceSubject(state, { teacherId: teacher.id, schoolId: id }) === subject));
   const inheritedElsewhere = resourceSubject(state, { teacherId: teacher.id }) === subject
     ? ` OR NOT coalesce(school_id = ANY(${where.param(schoolIds)}::text[]), false)` : "";
-  const affiliation = teacher.affiliations.find((item) => item.id === teacher.currentAffiliationId) || teacher.affiliations.find((item) => item.isCurrent);
-  const approvedSubjects = affiliation && (!affiliation.status || affiliation.status === "active")
-    ? (Array.isArray(affiliation?.subjects) && affiliation.subjects.length ? affiliation.subjects : [affiliation?.subject])
-      .filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim()) : [];
-  const approved = where.param(JSON.stringify(approvedSubjects));
+  const approvedBySchool = where.param(JSON.stringify(legacyResourceSubjectsBySchool(teacher)));
   where.clauses.push(`(
-    (school_id IS DISTINCT FROM ${scope}
-      AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL)
-    OR (btrim(coalesce(data_json->>'subject', '')) = ${selected}
+    (btrim(coalesce(data_json->>'subject', '')) = ${selected}
       AND (nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NOT NULL
         OR NOT coalesce((data_json->>'subjectReviewRequired')::boolean, false)))
+    OR (nullif(btrim(data_json->>'subject'), '') IS NULL
+      AND (school_id = ANY(${inherited}::text[])${inheritedElsewhere}))
     OR (coalesce((data_json->>'subjectReviewRequired')::boolean, false)
       AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL
       AND (nullif(data_json->>'createdAt', '') IS NULL
         OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)
-      AND ${selected} IN (SELECT value FROM jsonb_array_elements_text(${approved}::jsonb))
-      AND (school_id = ANY(${inherited}::text[])${inheritedElsewhere}))
+      AND (school_id = ANY(${inherited}::text[])
+        OR EXISTS (SELECT 1 FROM jsonb_each(${approvedBySchool}::jsonb) AS approved_school(school_id, subjects)
+          WHERE approved_school.school_id = app_records.school_id
+            AND approved_school.subjects ? ${selected})))
   )`);
 }
 

@@ -325,18 +325,19 @@ describe("资源展示按当前学科隔离", () => {
     expect(page.total).toBe(1);
   });
 
-  it("其他身份范围的资源保持可见，不因学科过滤而丢失", async () => {
+  it("其他身份范围的同学科资源保持可见，异学科仍被隔离", async () => {
     const { state, store } = fixture();
     (state.materials as Array<Record<string, unknown>>).push(
+      material("other-school-yuwen", "语文", { schoolId: "school-2" }),
       material("other-school-math", "数学", { schoolId: "school-2" }),
-      material("personal-math", "数学", { schoolId: "personal-directory:teacher-1" }),
-      material("same-school-math", "数学"),
+      material("personal-yuwen", "语文", { schoolId: "personal-directory:teacher-1" }),
+      material("same-school-yuwen", "语文"),
     );
 
     const listed = await invokeRpc(store, session, "material", "listMaterials",
       [{ teacherId: "teacher-1" }]) as Array<{ id: string }>;
     expect(listed.map((item) => item.id).sort())
-      .toEqual(["other-school-math", "personal-math"]);
+      .toEqual(["other-school-yuwen", "personal-yuwen", "same-school-yuwen"]);
   });
 });
 
@@ -501,15 +502,14 @@ describe("跨学科写入被服务端拒绝", () => {
     expect(updated.title).toBe("改名");
   });
 
-  it("其他学科的资源不影响已存在的跨身份资源", async () => {
+  it("原学校的其他学科资源也不得绕过写入保护", async () => {
     const { state, store } = fixture();
     (state.materials as Array<Record<string, unknown>>).push(
       material("other-school-math", "数学", { schoolId: "school-2" }),
     );
 
-    const updated = await invokeRpc(store, session, "material", "updateMaterial",
-      ["other-school-math", { title: "改名" }]) as { title: string };
-    expect(updated.title).toBe("改名");
+    await expect(invokeRpc(store, session, "material", "updateMaterial",
+      ["other-school-math", { title: "改名" }])).rejects.toThrow("该资源不属于当前学科");
   });
 });
 

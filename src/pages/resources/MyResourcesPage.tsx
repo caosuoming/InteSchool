@@ -3388,7 +3388,6 @@ export default function MyResourcesPage({ initialTab = "question" }: MyResources
             {selectedResourceStudentIds.length > 0 && <span>({selectedResourceStudentIds.length}人)</span>}
           </Button>
         )}
-        action={<Button variant="outline" size="sm" onClick={() => setShowSubjectClassification(true)}><Tags className="w-3.5 h-3.5" />学科归类</Button>}
         icon={<Library className="w-5 h-5" />}
       />
 
