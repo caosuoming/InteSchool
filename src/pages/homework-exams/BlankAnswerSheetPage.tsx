@@ -1,6 +1,6 @@
 import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
 import { yantiNumberLayout } from "@/lib/yanti-number";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, Download, Printer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -126,6 +126,12 @@ export default function BlankAnswerSheetPage() {
     sections: DEFAULT_BLANK_ANSWER_SHEET.sections.map((section) => ({ ...section })),
     essaySpaceByQuestion: {},
   }));
+  const [identityModeExplicit, setIdentityModeExplicit] = useState(false);
+  useEffect(() => {
+    if (!yantiSchoolCode || identityModeExplicit) return;
+    setConfig((current) => current.identityMode === DEFAULT_BLANK_ANSWER_SHEET.identityMode
+      ? { ...current, identityMode: "yantiSchool", yantiSchoolCode } : current);
+  }, [identityModeExplicit, yantiSchoolCode]);
   const [exporting, setExporting] = useState(false);
   const pagesRef = useRef<HTMLDivElement>(null);
   const pages = useMemo(() => paginateBlankAnswerSheet(config), [config]);
@@ -135,6 +141,7 @@ export default function BlankAnswerSheetPage() {
   const essayFirstNumber = totalQuestions - essayCount + 1;
 
   const update = <K extends keyof BlankAnswerSheetConfig>(key: K, value: BlankAnswerSheetConfig[K]) => {
+    if (key === "identityMode") setIdentityModeExplicit(true);
     setConfig((current) => ({ ...current, [key]: value }));
   };
   const updateSection = (type: BlankQuestionType, key: "count" | "score", value: number) => {
@@ -237,8 +244,8 @@ export default function BlankAnswerSheetPage() {
               <div className="blank-sheet-radio-list">
                 <label><input type="radio" name="blank-identity" checked={config.identityMode === "barcode"} onChange={() => update("identityMode", "barcode")} />条形码粘贴区</label>
                 <label><input type="radio" name="blank-identity" checked={config.identityMode === "examNumber"} onChange={() => update("identityMode", "examNumber")} />学号填涂区</label>
-                {yantiSchoolCode && <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiSchool"} onChange={() => setConfig((current) => ({ ...current, identityMode: "yantiSchool", yantiSchoolCode }))} />校内研题号（YT{yantiSchoolCode}）</label>}
-                <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiJoint"} onChange={() => setConfig((current) => ({ ...current, identityMode: "yantiJoint", examNumberDigits: 8 }))} />联考研题号</label>
+                {yantiSchoolCode && <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiSchool"} onChange={() => { setIdentityModeExplicit(true); setConfig((current) => ({ ...current, identityMode: "yantiSchool", yantiSchoolCode })); }} />校内研题号（YT{yantiSchoolCode}）</label>}
+                <label><input type="radio" name="blank-identity" checked={config.identityMode === "yantiJoint"} onChange={() => { setIdentityModeExplicit(true); setConfig((current) => ({ ...current, identityMode: "yantiJoint", examNumberDigits: 8 })); }} />联考研题号</label>
               </div>
               {(config.identityMode === "examNumber" || config.identityMode === "yantiJoint") && (
                 <Input label={config.identityMode === "yantiJoint" ? "联考研题号位数" : "学号位数"} type="number" min={config.identityMode === "yantiJoint" ? 8 : 4} max={config.identityMode === "yantiJoint" ? 12 : 10} step={1} value={config.examNumberDigits}

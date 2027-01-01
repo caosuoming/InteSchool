@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSheetComposer } from "./AnswerSheetComposer";
+import { measureNaturalChoiceOptionWidth } from "@/lib/answer-sheet-choice-option-measure";
+
+const yantiSchoolCodeMock = vi.hoisted(() => vi.fn<() => string | undefined>(() => undefined));
+vi.mock("@/hooks/useYantiSchoolCode", () => ({ useYantiSchoolCode: yantiSchoolCodeMock }));
 
 const downloadPdfMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("@/lib/answer-sheet-export", async (importOriginal) => ({
@@ -31,6 +35,77 @@ function renderComposer(props: Partial<React.ComponentProps<typeof AnswerSheetCo
 }
 
 describe("AnswerSheetComposer", () => {
+  beforeEach(() => {
+    yantiSchoolCodeMock.mockReset().mockReturnValue(undefined);
+  });
+
+  it.each([undefined, "01"])("uses school yanti number only when a code is available: %s", async (code) => {
+    yantiSchoolCodeMock.mockReturnValue(code);
+    const onSettingsChange = vi.fn();
+    renderComposer({ onSettingsChange });
+    expect(screen.getByLabelText("考生编号")).toHaveValue(code ? "yantiSchool" : "studentNo");
+    await waitFor(() => {
+      if (code) expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({
+        studentNumberMode: "yantiSchool", yantiSchoolCode: code,
+      }));
+      else expect(onSettingsChange).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["studentNo", "yantiJoint"] as const)("preserves explicit %s numbering after the school code loads", async (mode) => {
+    yantiSchoolCodeMock.mockReturnValue("01");
+    const onSettingsChange = vi.fn();
+    renderComposer({ initialSettings: { studentNumberMode: mode }, onSettingsChange });
+    expect(screen.getByLabelText("考生编号")).toHaveValue(mode);
+    await waitFor(() => expect(onSettingsChange).not.toHaveBeenCalled());
+  });
+
+  it("measures rich choice content off-grid and removes every temporary probe", () => {
+    const root = document.createElement("div");
+    const option = document.createElement("div");
+    option.innerHTML = '<span>[A]</span><div class="answer-sheet-question-content"><div class="question-rich-content"><p>长选项</p><span class="answer-sheet-inline-image" style="max-width: 45%"><img alt="选项图片"></span></div></div>';
+    const sourceImage = option.querySelector("img")!;
+    Object.defineProperties(sourceImage, { naturalWidth: { value: 640 }, naturalHeight: { value: 320 } });
+    root.append(option);
+    document.body.append(root);
+    try {
+      const measurement = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("answer-sheet-choice-option-probe") ? 360 : 50;
+      });
+      expect(measureNaturalChoiceOptionWidth(root, option)).toBe(360);
+      expect(root.querySelector(".answer-sheet-choice-option-probe")).toBeNull();
+      expect(root.children).toHaveLength(1);
+      expect(option.querySelector<HTMLElement>(".answer-sheet-inline-image")?.style.maxWidth).toBe("45%");
+      const cloneNode = HTMLElement.prototype.cloneNode;
+      let clonedImage: HTMLImageElement | undefined;
+      vi.spyOn(HTMLElement.prototype, "cloneNode").mockImplementation(function (this: HTMLElement, deep?: boolean) {
+        const clone = cloneNode.call(this, deep) as HTMLElement;
+        if (this === option) clonedImage = clone.querySelector("img") ?? undefined;
+        return clone;
+      });
+      expect(measureNaturalChoiceOptionWidth(root, option)).toBe(360);
+      expect(clonedImage).toMatchObject({ width: 640, height: 320 });
+      expect(measureNaturalChoiceOptionWidth(root)).toBe(0);
+      measurement.mockRestore();
+    } finally {
+      root.remove();
+    }
+  });
+
+  it("splits only AB when its content wraps and keeps CD together", () => {
+    const widths = [135, 40, 30, 40];
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return {
+        width: this.dataset.testid === "choice-option-layout" ? 150
+          : this.dataset.optionLayoutIndex !== undefined ? widths[Number(this.dataset.optionLayoutIndex)] : 0,
+        height: 0,
+      } as DOMRect;
+    });
+    renderComposer({ initialSettings: { mode: "with-questions" }, questions: [questions[0]] });
+    expect(screen.getAllByTestId("choice-option-row").map((row) => row.children.length)).toEqual([1, 1, 2]);
+    expect(screen.getAllByTestId("choice-option").map((option) => option.dataset.optionLayoutIndex)).toEqual(["0", "1", "2", "3"]);
+  });
+
   it("records a successful PDF export and exposes explicit invalidation", async () => {
     const onExport = vi.fn().mockResolvedValue(undefined);
     const onInvalidate = vi.fn().mockResolvedValue(undefined);
@@ -123,7 +198,7 @@ describe("AnswerSheetComposer", () => {
     }
     const paper = container.querySelector<HTMLElement>(".answer-sheet-paper")!;
     expect(paper.style.padding).toBe("20mm 15mm");
-    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "4");
+    expect(paper).toHaveAttribute("data-answer-sheet-template-version", "5");
   });
 
   it.each(["blank", "with-questions"] as const)("prints the full score after every essay number in %s mode", (mode) => {
@@ -1256,7 +1331,7 @@ describe("AnswerSheetComposer", () => {
     const measurement = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return {
         width: this.dataset.testid === "choice-option-layout" ? 150
-          : this.dataset.testid === "choice-option" ? 60 : 0,
+          : this.dataset.testid === "choice-option" || this.dataset.optionLayoutIndex !== undefined ? 60 : 0,
         height: 0,
       } as DOMRect;
     });
@@ -1271,6 +1346,8 @@ describe("AnswerSheetComposer", () => {
       expect(rows[0].querySelectorAll('[data-testid="choice-option"]')).toHaveLength(2);
       expect(rows[1].querySelectorAll('[data-testid="choice-option"]')).toHaveLength(2);
       expect(container.querySelectorAll(".answer-sheet-choice-option-content")).toHaveLength(4);
+      expect(container.querySelector(".answer-sheet-choice-option-probe")).toBeNull();
+      expect(screen.getByTestId("choice-option-layout").parentElement).toHaveClass("grid");
     } finally {
       measurement.mockRestore();
     }

@@ -1,10 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import BlankAnswerSheetPage from "./BlankAnswerSheetPage";
+import { useYantiSchoolCode } from "@/hooks/useYantiSchoolCode";
 import { matchBlankAnswerSheetStudent } from "@/lib/blank-answer-sheet-identity";
 import { DEFAULT_BLANK_ANSWER_SHEET } from "@/lib/blank-answer-sheet";
 import type { Student } from "@/types";
+
+vi.mock("@/hooks/useYantiSchoolCode", () => ({ useYantiSchoolCode: vi.fn() }));
+const schoolCodeMock = vi.mocked(useYantiSchoolCode);
 
 function mount() {
   return render(<MemoryRouter><BlankAnswerSheetPage /></MemoryRouter>);
@@ -26,6 +30,20 @@ describe("空白答题卡身份匹配", () => {
 });
 
 describe("独立空白答题卡制作", () => {
+  beforeEach(() => schoolCodeMock.mockReset().mockReturnValue(undefined));
+
+  it("defaults a fresh sheet to school yanti number when a school code exists", async () => {
+    schoolCodeMock.mockReturnValue("01");
+    mount();
+    expect(await screen.findByRole("radio", { name: "校内研题号（YT01）" })).toBeChecked();
+    expect(screen.getAllByLabelText("6位研题号填涂区").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("radio", { name: "学号填涂区" }));
+    expect(screen.getByRole("radio", { name: "学号填涂区" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "联考研题号" }));
+    expect(screen.getByRole("radio", { name: "联考研题号" })).toBeChecked();
+    expect(screen.getAllByLabelText("8位研题号填涂区").length).toBeGreaterThan(0);
+  });
+
   it("generates a printable sheet without any exam record", () => {
     const { container } = mount();
     expect(screen.getByRole("heading", { name: "制作空白答题卡" })).toBeInTheDocument();

@@ -1,9 +1,10 @@
 /** 新版答题卡的物理版面。未标记模板版本的冻结快照一律沿用 #1853 的 v2。 */
-export const ANSWER_SHEET_TEMPLATE_VERSION = 4 as const;
+export const ANSWER_SHEET_TEMPLATE_VERSION = 5 as const;
+export const ANSWER_SHEET_CHOICE_TEMPLATE_VERSION = 5 as const;
 export const ANSWER_SHEET_ALIGNED_TEMPLATE_VERSION = 4 as const;
 export const ANSWER_SHEET_PRINT_TEMPLATE_VERSION = 3 as const;
 export const ANSWER_SHEET_LEGACY_TEMPLATE_VERSION = 2 as const;
-export type AnswerSheetTemplateVersion = 2 | 3 | 4;
+export type AnswerSheetTemplateVersion = 2 | 3 | 4 | 5;
 export const ANSWER_SHEET_CONTENT_MARGIN_MM = 15;
 export const ANSWER_SHEET_FIDUCIAL_SIZE_MM = 10;
 export const ANSWER_SHEET_FIDUCIAL_INSET_MM = 10;
