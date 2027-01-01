@@ -63,7 +63,7 @@ export function ResourceSubjectClassificationModal({ onClose, onSaved }: {
       const result = await resourceReclassificationService.assignSubjects(assignments);
       await onSaved();
       toast.success(`已归类 ${result.updated} 个资源`, "后续列表将按新学科展示");
-      await load(page);
+      onClose();
     } catch (error) {
       toast.error("资源归类失败", error instanceof Error ? error.message : undefined);
     } finally { setSaving(false); }

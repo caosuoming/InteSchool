@@ -26,15 +26,18 @@ beforeEach(() => {
 });
 
 describe("issue #1861 subject classification UI", () => {
-  it("allows single selection and quick batch classification using only approved subjects", async () => {
+  it("closes after confirmed classification and refreshes without reopening pending items", async () => {
     const onSaved = vi.fn().mockResolvedValue(undefined);
-    render(<ResourceSubjectClassificationModal onClose={vi.fn()} onSaved={onSaved} />);
+    const onClose = vi.fn();
+    render(<ResourceSubjectClassificationModal onClose={onClose} onSaved={onSaved} />);
     expect(await screen.findByText("历史素材")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "英语" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("为历史素材选择学科"), { target: { value: "语文" } });
     fireEvent.click(screen.getByRole("button", { name: "归类所选 1 项" }));
     await waitFor(() => expect(resourceReclassificationService.assignSubjects).toHaveBeenCalledWith([{ resourceType: "material", resourceId: "material-1", subject: "语文" }]));
-    expect(onSaved).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(resourceReclassificationService.listPending).toHaveBeenCalledOnce();
   });
 
   it("applies one approved subject to every pending item on the current page", async () => {

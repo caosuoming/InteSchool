@@ -651,7 +651,7 @@ function validateEmbeddedIdentity(
 
 // Snapshot identity changes whenever question records change. Mutable test/write
 // snapshots are not cached, so authorization cannot observe stale scope flags.
-type QuestionScopeIndex = Map<string, { subjects: Set<string>; schools: Set<string> }>;
+type QuestionScopeIndex = Map<string, { subjects: Set<string> }>;
 const questionScopeIndexes = new WeakMap<object, QuestionScopeIndex>();
 
 function questionScopeIndex(questions: AppState["questions"]): QuestionScopeIndex {
@@ -662,11 +662,10 @@ function questionScopeIndex(questions: AppState["questions"]): QuestionScopeInde
   for (const item of questions) {
     let entry = index.get(item.teacherId);
     if (!entry) {
-      entry = { subjects: new Set(), schools: new Set() };
+      entry = { subjects: new Set() };
       index.set(item.teacherId, entry);
     }
     if (item.subject) entry.subjects.add(item.subject);
-    entry.schools.add(item.schoolId);
   }
   if (Object.isFrozen(questions)) questionScopeIndexes.set(questions, index);
   return index;
@@ -700,13 +699,7 @@ function authorize(
     // originating subject differs from the currently selected affiliation.
     const referencesById = Array.isArray(filter.ids) && filter.ids.length > 0;
     if (!referencesById && subject && (multipleSubjects || hasOtherSubjectRecords)) {
-      const hasCrossSchoolResources = filter.teacherId === teacher.id
-        && !!scope && [...scope.schools].some((schoolId) => schoolId !== teacher.schoolId);
-      args = [{
-        ...filter,
-        subject,
-        ...(hasCrossSchoolResources ? { ownerSubjectSchoolId: teacher.schoolId } : {}),
-      }, ...args.slice(1)];
+      args = [{ ...filter, subject }, ...args.slice(1)];
     }
   }
   // 资源分页/题卡库的持久化查询在服务端绑定当前教师，不接受伪造的查询身份。

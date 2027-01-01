@@ -223,9 +223,7 @@ function matchFilter(q: Question, filter: QuestionFilter, viewerTeacherId?: stri
   const viewer = viewerId ? state.teachers.find((teacher) => teacher.id === viewerId) : undefined;
   if (filter.subject && !(viewer
     ? isSubjectScopedResource(state, viewer, q as unknown as Record<string, unknown>)
-    : resourceSubject(state, q as unknown as Record<string, unknown>) === filter.subject)
-    && !(filter.ownerSubjectSchoolId !== undefined && q.teacherId === filter.teacherId
-      && q.schoolId !== filter.ownerSubjectSchoolId)) return false;
+    : resourceSubject(state, q as unknown as Record<string, unknown>) === filter.subject)) return false;
   if (filter.keyword) {
     const keywords = filter.keyword.toLowerCase().split(/\s+/).filter(Boolean);
     const searchFields = filter.searchFields?.length

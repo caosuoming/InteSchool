@@ -130,7 +130,7 @@ describe("issue #1861 user-confirmed resource subject classification", () => {
     } finally { await pglite.close(); }
   });
 
-  it("keeps personal resources owned by their teacher and returns only approved options", async () => {
+  it("keeps personal and original-school resources owned by their teacher and returns only approved options", async () => {
     const owner = teacher();
     owner.schoolId = null;
     owner.affiliations[0].schoolId = null;
@@ -141,7 +141,7 @@ describe("issue #1861 user-confirmed resource subject classification", () => {
       session, "resourceReclassification", "listPending", [1, null]) as { approvedSubjects: string[]; items: Array<{ resourceId: string }> };
     expect(result.approvedSubjects).toEqual(["数学", "语文"]);
     expect(result.items.map((item) => item.resourceId)).toContain("source");
-    expect(result.items.some((item) => item.resourceId === "copy")).toBe(false);
+    expect(result.items.some((item) => item.resourceId === "copy")).toBe(true);
   });
 
   it("does not expose other scopes, unapproved affiliations, or the full subject catalog", async () => {

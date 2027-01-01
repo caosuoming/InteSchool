@@ -175,7 +175,7 @@ describe("issue #1868 unfiltered album visibility and confirmed subjects", () =>
     });
   }, 30_000);
 
-  it("keeps unconfirmed original-school resources visible but excludes reviewed other subjects in SQL and memory", async () => {
+  it("applies the same subject rules to unconfirmed and reviewed original-school resources in SQL and memory", async () => {
     const { state, owner } = fixture();
     const legacy = paper("unconfirmed-other-subject", "school-old", "数学", true);
     const confirmed = { ...paper("confirmed-other-subject", "school-old", "数学"), subjectReviewedAt: reviewed } as ExamPaper;
@@ -183,12 +183,12 @@ describe("issue #1868 unfiltered album visibility and confirmed subjects", () =>
     const chineseOwner = teacher("语文");
     state.teachers = [chineseOwner];
     const memory = searchResourcePageInMemory(state, "examPapers", {}, 1, 200, "updated", chineseOwner);
-    expect(memory.items.some((item) => item.id === legacy.id)).toBe(true);
+    expect(memory.items.some((item) => item.id === legacy.id)).toBe(false);
     expect(memory.items.some((item) => item.id === confirmed.id)).toBe(false);
     await withDatabase(state, async (sql) => {
       const chinese = await searchResourcePageSql(sql, state, "examPapers", {}, 1, 200, "updated", chineseOwner);
       expect(chinese.items.map((item) => item.id)).toEqual(memory.items.map((item) => item.id));
-      expect(chinese.items.some((item) => item.id === legacy.id)).toBe(true);
+      expect(chinese.items.some((item) => item.id === legacy.id)).toBe(false);
       expect(chinese.items.some((item) => item.id === confirmed.id)).toBe(false);
       state.teachers = [owner];
       const math = await searchResourcePageSql(sql, state, "examPapers", {}, 1, 200, "updated", owner);

@@ -26,7 +26,7 @@ import { initializeTeacherDirectories } from "./domain/knowledge.js";
 import { createStateDraft } from "./state-draft.js";
 import { hashPassword, verifyPassword } from "./lib/password.js";
 import { createSqlClient, type SqlClient, type SqlConnection } from "./sql-client.js";
-import { backfillResourceSubjectsByInference, resourceSubject, teacherResourceScope } from "./lib/resource-subject.js";
+import { backfillResourceSubjectsByInference, legacyResourceSubjectsBySchool, resourceSubject } from "./lib/resource-subject.js";
 import { resourceWhere, searchResourcePageSql, type ResourceCollection, type ResourcePageResult } from "./resource-page.js";
 import type { ResourceFilter, ResourceSortKey } from "../src/types/index.js";
 
@@ -1576,13 +1576,9 @@ export class DatabaseStore {
       const legacySchoolsParam = params.length;
       if (inheritedOtherSchools) params.push(affiliatedSchoolIds);
       const otherSchoolsParam = params.length;
-      const ownerScopeParam = filter.ownerSubjectSchoolId !== undefined ? params.length + 1 : 0;
-      const reviewScopeParam = params.length + 1;
-      if (!ownerScopeParam) params.push(owner ? teacherResourceScope(owner) : filter.ownerSubjectSchoolId);
-      const currentAffiliation = owner?.affiliations.find((item) => item.id === owner.currentAffiliationId) || owner?.affiliations.find((item) => item.isCurrent);
-      const approvedSubjects = Array.isArray(currentAffiliation?.subjects) ? currentAffiliation.subjects.filter((item): item is string => typeof item === "string") : [];
+      const legacySubjectBySchool = legacyResourceSubjectsBySchool(owner || { affiliations: [] } as unknown as TeacherRecord);
       const approvedSubjectsParam = params.length + 1;
-      params.push(JSON.stringify(approvedSubjects));
+      params.push(JSON.stringify(legacySubjectBySchool));
       const subjectClause = `(
         (btrim(coalesce(data_json->>'subject', '')) = $${subjectParam}
           AND (nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NOT NULL
@@ -1602,18 +1598,11 @@ export class DatabaseStore {
           AND (nullif(data_json->>'createdAt', '') IS NULL
             OR nullif(data_json->>'createdAt', '')::timestamptz < '2026-12-25T01:40:03Z'::timestamptz)
           AND owner_id = $${viewerParam}
-          AND school_id IS NOT DISTINCT FROM $${ownerScopeParam || reviewScopeParam}
-          AND $${approvedSubjectsParam}::jsonb ? $${subjectParam}
+          AND EXISTS (SELECT 1 FROM jsonb_each($${approvedSubjectsParam}::jsonb) AS approved_school(school_id, subjects)
+            WHERE approved_school.school_id = app_records.school_id AND approved_school.subjects ? $${subjectParam})
         )
       )`;
-      if (filter.ownerSubjectSchoolId !== undefined) {
-        params.push(filter.ownerSubjectSchoolId);
-        clauses.push(`(${subjectClause} OR
-          (owner_id = $${viewerParam} AND school_id IS DISTINCT FROM $${params.length}
-            AND nullif(btrim(data_json->>'subjectReviewedAt'), '') IS NULL))`);
-      } else {
-        clauses.push(subjectClause);
-      }
+      clauses.push(subjectClause);
     }
 
     const directoryFields = {

@@ -37,6 +37,27 @@ function affiliationSubjects(owner: TeacherRecord, affiliation: Affiliation | un
   return [...new Set(values.filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.trim()))];
 }
 
+/** Per-school approved subjects used by both SQL resource queries and memory inference. */
+export function legacyResourceSubjectsBySchool(teacher: TeacherRecord): Record<string, string[]> {
+  return Object.fromEntries((teacher.affiliations || [])
+    .filter((affiliation) => affiliation.schoolId && (!affiliation.status || affiliation.status === "active") && !affiliation.platformContext)
+    .map((affiliation) => {
+      const subjects = Array.isArray(affiliation.subjects) && affiliation.subjects.length ? affiliation.subjects : [affiliation.subject];
+      return [affiliation.schoolId, subjects.filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.trim())];
+    }));
+}
+
+/** Approved subjects always come from the server-side active affiliation. */
+export function approvedResourceSubjects(teacher: TeacherRecord): string[] {
+  const affiliations = teacher.affiliations || [];
+  const affiliation = affiliations.find((item) => item.id === teacher.currentAffiliationId)
+    || affiliations.find((item) => item.isCurrent);
+  if (!affiliation || (affiliation.status && affiliation.status !== "active") || affiliation.platformContext === true) return [];
+  const subjects = Array.isArray(affiliation.subjects) ? affiliation.subjects : [];
+  const approved = subjects.length ? subjects : [affiliation.subject];
+  return [...new Set(approved.map((value) => typeof value === "string" ? value.trim() : "").filter(Boolean))];
+}
+
 function stringIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
 }
@@ -147,10 +168,9 @@ export function isSubjectScopedResource(state: AppState, teacher: TeacherRecord,
   const subject = selectedSubject(teacher);
   if (!subject) return true;
   const storedSubject = typeof resource.subject === "string" ? resource.subject.trim() : "";
-  // 用户归类/切换学科后，明确选择优先于历史目录、关联文档和跨身份继承规则。
+  // 已确认的学科优先于历史目录、关联文档和跨身份继承规则。
   if (storedSubject && resource.subjectReviewedAt) return storedSubject === subject;
-  // 未确认的旧资源保留 #1533 跨身份可用性；#1861 归类后不再跨学科显示。
-  if (typeof resource.schoolId === "string" && resource.schoolId !== teacherResourceScope(teacher)) return true;
+  // 资源归属于教师本人，不归属于上传时的学校身份；不同学校也必须经过同一学科判定。
   const needsReview = resource.subjectReviewRequired === true && legacyReviewRequired(resource);
   const inferred = inferResourceSubject(state, needsReview ? { ...resource, subject: undefined } : resource);
   if (inferred) return inferred === subject;

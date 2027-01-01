@@ -271,6 +271,7 @@ describe("我的资源按当前学科展示", () => {
     await waitFor(() => expect(resourceFolderService.listFolders).toHaveBeenCalled());
     const listCalls = vi.mocked(examPaperService.listPaperPage).mock.calls.length;
     const folderCalls = vi.mocked(resourceFolderService.listFolders).mock.calls.length;
+    expect(screen.queryByRole("button", { name: "学科归类" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "归类待确认资源" }));
     fireEvent.change(await screen.findByLabelText("为待归类素材选择学科"), { target: { value: "语文" } });
     fireEvent.click(screen.getByRole("button", { name: "归类所选 1 项" }));
@@ -279,6 +280,7 @@ describe("我的资源按当前学科展示", () => {
     ]));
     await waitFor(() => expect(vi.mocked(examPaperService.listPaperPage).mock.calls.length).toBeGreaterThan(listCalls));
     await waitFor(() => expect(vi.mocked(resourceFolderService.listFolders).mock.calls.length).toBeGreaterThan(folderCalls));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
 
